@@ -49,6 +49,8 @@ services:
 networks:
   vlan-corp:
     driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-vlancorp
   vlan-quarantine:
     driver: bridge
   vlan-mgmt:
