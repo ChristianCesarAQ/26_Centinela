@@ -1,23 +1,55 @@
 # Centinela-IA
 
-Sistema de monitoreo de red en tiempo real que detecta anomalias (Isolation Forest),
-consulta contexto via RAG y decide/ejecuta contencion automatica (LangGraph + MCP)
-en una VLAN de cuarentena, con cifrado hibrido (RSA/ECC + AES-256).
+Sistema de detección de anomalías de red y contención automatizada asistida por IA. Captura tráfico en tiempo real, puntúa comportamiento anómalo con Isolation Forest y, en su diseño completo, recupera contexto organizacional vía RAG, razona con un agente orquestado en LangGraph y ejecuta contención mediante un servidor MCP con comandos autenticados (ECDSA) sobre una VLAN de cuarentena.
+
+## Esquema de seguridad (diseño)
+
+El diseño criptográfico usa el patrón híbrido estándar: **ECC (ECDSA, curva
+P-256)** para firmar y autenticar cada comando de contención antes de su
+ejecución (con protección anti-repetición vía timestamp + nonce), y **AES-256-GCM**
+para cifrar en reposo la bitácora de incidentes. Este componente está en fase de
+diseño.
+
+## Integrantes
+
+| Apellidos y nombres            |
+| ------------------------------ |
+| Aguirre Quispe Rosa María      |
+| Aguirre Quispe Christian Cesar |
+| Alviz Mamani Antonela Melani   |
+| Paredes Olanda Emerson Juan    |
+
+## Tecnologías utilizadas
+
+| Componente                             | Tecnología                      | Versión                                          |
+| -------------------------------------- | ------------------------------- | ------------------------------------------------ |
+| Orquestación                           | Docker Compose                  | —                                                |
+| Sensor de tráfico                      | Python                          | 3.11-slim                                        |
+| Captura de paquetes                    | Scapy                           | 2.7.0                                            |
+| Backend / API                          | Python + FastAPI + Uvicorn      | python 3.11-slim,fastapi 0.141.1, uvicorn 0.53.0 |
+| Detección de anomalías (en desarrollo) | scikit-learn (Isolation Forest) | —                                                |
+| Frontend                               | React + Vite + Tailwind CSS     | React 19.2.8, Vite 8.3.0, Tailwind 4.3.3         |
+| Runtime frontend                       | Node.js                         | 22-slim                                          |
+| Generador de ataque                    | nmap sobre kali-rolling         | —                                                |
+| Razonamiento (en desarrollo)           | LangGraph + RAG (Chroma)        | —                                                |
+| Actuación (planeado)                   | Servidor MCP                    | —                                                |
+| Seguridad (planeado)                   | ECC (ECDSA P-256) + AES-256-GCM | —                                                |
 
 ## Estructura del proyecto
+
 ```
 Centinela/
-├── backend/ # FastAPI + MCP server + LangGraph + RAG (Chroma)
+├── backend/ # FastAPI + MCP server + agente LangGraph + RAG (Chroma)
 ├── sensor/ # Captura de trafico (scapy) + Isolation Forest
 ├── attacker/ # Contenedor con nmap para pruebas de ataque
 ├── frontend/ # React + Vite + Tailwind (panel de alertas)
-├── docs/ # Documentacion tecnica
+├── docs/ # Documentacion técnica
 └── docker-compose.yml
 ```
 
 ## Requisitos previos
 
-- Docker Desktop instalado
+- Docker Desktop (o Docker Engine) instalado
 - Git
 
 ## Setup rapido (primera vez)
@@ -29,14 +61,27 @@ docker compose up -d --build
 ```
 
 Esto levanta:
+
 - `backend` en http://localhost:8000 (API)
 - `frontend` en http://localhost:5173 (panel React)
 - `sensor` capturando trafico en la red `vlan-corp`
 - `client-a` y `client-b`, hosts de prueba
+
+Verifica que todo esté arriba con:
+
+```bash
+docker compose ps
+```
 
 ## Probar un ataque simulado
 
 ```bash
 docker compose --profile attack up -d --build attacker
 docker exec -it attacker ./scan.sh client-b
+```
+
+Con esto corriendo, revisa los logs del sensor para confirmar la captura:
+
+```bash
+docker compose logs -f sensor
 ```
