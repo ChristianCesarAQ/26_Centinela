@@ -1,5 +1,1 @@
-#!/bin/bash
-set -e
-TARGET="${1:-client-b}"
-echo "Escaneando $TARGET ..."
-nmap -p 1-1000 "$TARGET"
+IyEvYmluL2Jhc2gKc2V0IC1lClRBUkdFVD0iJHsxOi1jbGllbnQtYn0iCmVjaG8gIkVzY2FuZWFuZG8gJFRBUkdFVCAuLi4iCm5tYXAgLXAgMS0xMDAwICIkVEFSR0VUIgo=
