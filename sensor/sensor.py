@@ -2,11 +2,11 @@ from scapy.all import sniff
 from features import FlowAggregator
 
 
-def on_window_closed(src_ip, vector):
+def on_window_update(src_ip, vector):
     print(f"[{src_ip}] {vector}")
 
 
-aggregator = FlowAggregator(on_window_closed)
+aggregator = FlowAggregator(on_window_update)
 
 
 def handle_packet(packet):
