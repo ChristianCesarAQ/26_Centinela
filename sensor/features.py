@@ -1,45 +1,81 @@
 """
-features.py - Agregador de flujos de red por ventana deslizante
-
-Agrupa los paquetes que captura el sensor en ventanas de duración fija,
-por IP de origen, y calcula el vector de 6 atributos. Este vector es la entrada que usará el detector de anomalías
-(Isolation Forest, sensor/model.py)
+Agrega por IP de origen los paquetes recibidos durante una ventana deslizante.
+Cada segundo emite los seis atributos calculados sobre los últimos 10 segundos
 """
 
 import threading
-from collections import defaultdict
+import time
+from collections import Counter, defaultdict, deque
 from scapy.all import IP, TCP
 
 WINDOW_SECONDS = 10
+SLIDE_SECONDS = 1
 
 
 class FlowWindow:
-    """Acumula estadisticas de un host (una IP origen) dentro de una ventana"""
+    """Mantiene las estadísticas de una IP origen dentro de una ventana móvil"""
 
     def __init__(self):
-        self.dst_ports = set()
-        self.dst_ips = set()
+        self._packets = deque()
+        self._dst_ports = Counter()
+        self._dst_ips = Counter()
         self.syn_count = 0
         self.synack_count = 0
         self.pkt_count = 0
         self.total_bytes = 0
 
-    def add_packet(self, packet):
-        self.pkt_count += 1
-        self.total_bytes += len(packet)
+    def add_packet(self, packet, timestamp=None):
+        if timestamp is None:
+            timestamp = time.monotonic()
 
-        if packet.haslayer(IP):
-            self.dst_ips.add(packet[IP].dst)
+        dst_ip = packet[IP].dst if packet.haslayer(IP) else None
+        dst_port = None
+        is_syn = False
+        is_synack = False
 
         if packet.haslayer(TCP):
-            self.dst_ports.add(packet[TCP].dport)
+            dst_port = packet[TCP].dport
             flags = packet[TCP].flags
-            # SYN activo y ACK apagado: intento de abrir una conexión nueva
-            if flags & 0x02 and not flags & 0x10:
-                self.syn_count += 1
-            # SYN y ACK activos a la vez: respuesta SYN-ACK de un puerto abierto
-            if flags & 0x02 and flags & 0x10:
-                self.synack_count += 1
+            # SYN sin ACK: intento de iniciar una conexión.
+            is_syn = bool(flags & 0x02 and not flags & 0x10)
+            # SYN con ACK: respuesta a un intento de conexión.
+            is_synack = bool(flags & 0x02 and flags & 0x10)
+
+        packet_size = len(packet)
+        self._packets.append(
+            (timestamp, packet_size, dst_ip, dst_port, is_syn, is_synack)
+        )
+        self.pkt_count += 1
+        self.total_bytes += packet_size
+
+        if dst_ip is not None:
+            self._dst_ips[dst_ip] += 1
+
+        if dst_port is not None:
+            self._dst_ports[dst_port] += 1
+        self.syn_count += is_syn
+        self.synack_count += is_synack
+
+    def expire_before(self, cutoff):
+        """Retira paquetes anteriores al inicio de la ventana activa"""
+        while self._packets and self._packets[0][0] < cutoff:
+            _, packet_size, dst_ip, dst_port, is_syn, is_synack = (
+                self._packets.popleft()
+            )
+            self.pkt_count -= 1
+            self.total_bytes -= packet_size
+            self.syn_count -= is_syn
+            self.synack_count -= is_synack
+
+            if dst_ip is not None:
+                self._dst_ips[dst_ip] -= 1
+                if self._dst_ips[dst_ip] == 0:
+                    del self._dst_ips[dst_ip]
+
+            if dst_port is not None:
+                self._dst_ports[dst_port] -= 1
+                if self._dst_ports[dst_port] == 0:
+                    del self._dst_ports[dst_port]
 
     def to_vector(self):
         mean_pkt_size = self.total_bytes / self.pkt_count if self.pkt_count else 0.0
@@ -51,8 +87,8 @@ class FlowWindow:
             self.synack_count if self.synack_count else float(self.syn_count)
         )
         return {
-            "dst_ports_distinct": len(self.dst_ports),
-            "dst_ips_distinct": len(self.dst_ips),
+            "dst_ports_distinct": len(self._dst_ports),
+            "dst_ips_distinct": len(self._dst_ips),
             "syn_count": self.syn_count,
             "syn_ack_ratio": round(syn_ack_ratio, 3),
             "pkt_count": self.pkt_count,
@@ -62,40 +98,77 @@ class FlowWindow:
 
 class FlowAggregator:
     """
-    Mantiene una FlowWindow por IP origen y la cierra cada WINDOW_SECONDS,
-    entregando el vector resultante a on_window_closed(src_ip, vector).
+    Mantiene una ventana móvil por IP origen y emite sus vectores periódicamente
     """
 
-    def __init__(self, on_window_closed, window_seconds=WINDOW_SECONDS):
+    def __init__(
+        self,
+        on_window_update,
+        window_seconds=WINDOW_SECONDS,
+        slide_seconds=SLIDE_SECONDS,
+    ):
+        if window_seconds <= 0:
+            raise ValueError("window_seconds debe ser mayor que cero")
+        if slide_seconds <= 0 or slide_seconds > window_seconds:
+            raise ValueError(
+                "slide_seconds debe ser mayor que cero y no superar window_seconds"
+            )
+
         self.window_seconds = window_seconds
-        self.on_window_closed = on_window_closed
+        self.slide_seconds = slide_seconds
+        self.on_window_update = on_window_update
         self._windows = defaultdict(FlowWindow)
         self._lock = threading.Lock()
+        self._timer = None
+        self._running = False
 
     def start(self):
+        with self._lock:
+            if self._running:
+                return
+            self._running = True
         self._schedule_flush()
+
+    def stop(self):
+        with self._lock:
+            self._running = False
+            timer = self._timer
+            self._timer = None
+        if timer is not None:
+            timer.cancel()
 
     def handle_packet(self, packet):
         if not packet.haslayer(IP):
             return
         src_ip = packet[IP].src
-        # Lock necesario: este método lo llama el hilo de sniff() de scapy,
-        # mientras _flush() corre en un hilo aparte (el del Timer) cada 10s.
-        # Sin el lock, ambos podrían escribir el mismo diccionario a la vez.
+        timestamp = time.monotonic()
         with self._lock:
-            self._windows[src_ip].add_packet(packet)
+            self._windows[src_ip].add_packet(packet, timestamp)
 
     def _schedule_flush(self):
-        timer = threading.Timer(self.window_seconds, self._flush)
+        timer = threading.Timer(self.slide_seconds, self._flush)
         timer.daemon = True
+        with self._lock:
+            if not self._running:
+                return
+            self._timer = timer
         timer.start()
 
     def _flush(self):
-        with self._lock:
-            windows, self._windows = self._windows, defaultdict(FlowWindow)
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        updates = []
 
-        for src_ip, window in windows.items():
-            if window.pkt_count > 0:
-                self.on_window_closed(src_ip, window.to_vector())
+        try:
+            with self._lock:
+                for src_ip, window in list(self._windows.items()):
+                    window.expire_before(cutoff)
+                    if window.pkt_count:
+                        updates.append((src_ip, window.to_vector()))
+                    else:
+                        del self._windows[src_ip]
 
-        self._schedule_flush()
+            for src_ip, vector in updates:
+                self.on_window_update(src_ip, vector)
+        finally:
+            self._schedule_flush()
