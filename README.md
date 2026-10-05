@@ -30,7 +30,7 @@ diseño.
 | Detección de anomalías (en desarrollo) | scikit-learn (Isolation Forest) | 1.9.1                                            |
 | Frontend                               | React + Vite + Tailwind CSS     | React 19.2.8, Vite 8.3.0, Tailwind 4.3.3         |
 | Runtime frontend                       | Node.js                         | 22-slim                                          |
-| Generador de ataque                    | nmap sobre kali-rolling         | —                                                |
+| Generador de ataque                    | nmap sobre kali-rolling         | Nmap 7.99                                       |
 | Razonamiento (en desarrollo)           | LangGraph + RAG (Chroma)        | LangGraph 1.2.12, ChromaDB 1.5.9, Sentence Transformers 6.1.0, PyTorch 2.14.1+cpu, OpenAI 3.24.0 |
 | Actuación (planeado)                   | Servidor MCP + Docker SDK       | MCP 2.3.0, Docker SDK 7.2.0                      |
 | Seguridad (planeado)                   | ECC (ECDSA P-256) + AES-256-GCM | —                                                |
