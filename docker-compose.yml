@@ -12,6 +12,20 @@ services:
     command: sleep infinity
     networks:
       - vlan-corp
+      
+  client-c:
+    image: alpine:3.19
+    container_name: client-c
+    command: sleep infinity
+    networks:
+      - vlan-corp
+
+  client-d:
+    image: alpine:3.19
+    container_name: client-d
+    command: sleep infinity
+    networks:
+      - vlan-corp
 
   backend:
     build: ./backend
