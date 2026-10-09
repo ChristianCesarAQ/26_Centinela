@@ -14,7 +14,6 @@ dist/
 *.key
 
 # local  (dataset, training data, vectorial DB)
-sensor/data/
 sensor/models/*.pkl
 backend/chroma_data/
 
