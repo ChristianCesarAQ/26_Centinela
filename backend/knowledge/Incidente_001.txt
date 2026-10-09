@@ -1,0 +1,22 @@
+INCIDENTE Incidente_001
+Fecha: 2026-09-20 14:32
+Host origen: attacker (172.18.0.5)
+Host destino: client-b (172.18.0.3)
+
+DESCRIPCIÓN
+El sensor detectó que el host attacker contactó 152 puertos distintos de
+client-b en una ventana de 10 segundos, con 152 paquetes SYN y sin
+respuestas SYN-ACK. El tamaño medio de paquete fue de 58 bytes. El
+comportamiento es un escaneo de puertos con nmap. Score de anomalía alto.
+
+ACCIÓN TOMADA
+Se aisló attacker en vlan-quarantine durante 30 minutos. Ninguno de los
+hosts afectados estaba en la lista protegida.
+
+RESULTADO
+Confirmado como escaneo. Sin daño: todos los puertos de client-b estaban
+cerrados. El host volvió a vlan-corp al vencer el TTL.
+
+LECCIÓN
+Un escaneo de puertos con dst_ports_distinct en cientos y syn_count
+similar es una señal clara. Se puede contener de forma autónoma.
