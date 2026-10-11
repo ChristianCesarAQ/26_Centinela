@@ -1,0 +1,24 @@
+INCIDENTE Incidente_002
+Fecha: 2026-09-22 02:10
+Host origen: client-a (172.18.0.2)
+Host destino: client-b (172.18.0.3)
+
+DESCRIPCIÓN
+El sensor detectó que client-a envió 4800 paquetes a client-b en una
+ventana de 10 segundos, con un tamaño medio de paquete de 1400 bytes.
+Solo se contactó 1 puerto y 1 IP destino, con syn_count de 2. El volumen
+de tráfico fue alto, pero no hubo exploración de puertos. Score de
+anomalía medio por el volumen.
+
+ACCIÓN TOMADA
+No se aisló ningún host. Se registró el evento en la bitácora.
+
+RESULTADO
+Falsa alarma. Era la copia de seguridad nocturna programada de client-a
+hacia client-b. La transferencia terminó sola en pocos minutos.
+
+LECCIÓN
+Mucho tráfico hacia un único puerto y un único destino, con paquetes
+grandes, es una transferencia de datos y no un escaneo. Un pkt_count alto
+por sí solo no justifica aislar. Revisar dst_ports_distinct y
+dst_ips_distinct antes de actuar.

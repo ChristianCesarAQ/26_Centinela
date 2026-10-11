@@ -1,0 +1,24 @@
+INCIDENTE INC-004
+Fecha: 2026-09-28 16:20
+Host origen: backend (contenedor "backend")
+Hosts destino: 12 hosts distintos de vlan-corp
+
+DESCRIPCIÓN
+El sensor detectó que el backend contactó 12 IPs distintas en una ventana
+de 10 segundos (dst_ips_distinct alto), con pkt_count elevado. El patrón
+se parece a un barrido de red. Score de anomalía alto.
+
+ACCIÓN TOMADA
+El motor de políticas vetó el aislamiento: el backend está en la lista de
+hosts protegidos y nunca se aísla, sin importar el score. Se registró el
+evento y se notificó al administrador.
+
+RESULTADO
+Falsa alarma. El backend estaba consultando el estado de todos los
+contenedores para actualizar el panel de hosts.
+
+LECCIÓN
+Los hosts protegidos (puerta de enlace, DNS, backend, sensor) no se aíslan
+aunque el score sea alto. El veto del motor de políticas se aplica siempre,
+incluso si la decisión parece clara. Ante una anomalía en un host protegido,
+solo registrar y avisar al administrador.

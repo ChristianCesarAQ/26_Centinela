@@ -1,0 +1,47 @@
+POLÍTICA DE CONTENCIÓN DE HOSTS - Centinela-IA
+Versión 1.0
+
+1. OBJETIVO
+Esta política define cuándo y cómo se aísla un host de la red corporativa
+(vlan-corp) moviéndolo a la red de cuarentena (vlan-quarantine).
+
+2. HOSTS PROTEGIDOS (NUNCA SE AÍSLAN)
+- La puerta de enlace de la red.
+- El servidor DNS.
+- El backend de Centinela-IA (contenedor "backend").
+- El sensor (contenedor "sensor").
+Ninguna decisión del sistema, aunque tenga confianza alta, puede aislar
+estos hosts.
+
+3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN
+- Escaneo de puertos: un host contacta muchos puertos distintos de uno o
+  varios destinos en pocos segundos (dst_ports_distinct muy alto con
+  syn_count alto y pkt_count alto).
+- Barrido de red: un host contacta muchas IPs distintas (dst_ips_distinct
+  alto).
+- Ráfaga de conexiones sin respuesta: syn_ack_ratio muy alto.
+
+4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA
+- Score alto: se puede aislar de forma autónoma si el host no está en la
+  lista protegida y no se superó el límite de acciones por hora.
+- Score medio: el sistema propone el aislamiento y espera la aprobación
+  de un administrador.
+- Score bajo: solo se registra el evento en la bitácora.
+
+5. DURACIÓN Y REVERSIÓN
+- La cuarentena dura 30 minutos por defecto (TTL).
+- Al vencer el TTL el host vuelve a vlan-corp, salvo que un administrador
+  lo extienda.
+- Toda cuarentena debe ser reversible.
+
+6. LÍMITES
+- Máximo 3 aislamientos autónomos por hora. Superado el límite, toda
+  acción pasa a aprobación del administrador.
+
+7. FALSOS POSITIVOS CONOCIDOS
+- Copias de seguridad, actualizaciones masivas y pruebas autorizadas
+  pueden generar mucho tráfico legítimo. Antes de aislar, comparar con
+  incidentes previos del mismo host.
+
+8. REGISTRO
+Toda acción, propuesta o evento queda en la bitácora de incidentes.
