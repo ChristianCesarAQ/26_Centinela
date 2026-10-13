@@ -1,0 +1,22 @@
+// Valores fijos del panel. Se centralizan aquí para no repetirlos
+// en cada componente y cambiarlos en un solo lugar.
+
+// Umbrales de decisión del agente (tres bandas de confianza del dossier):
+//   score < confirm            -> solo se registra
+//   confirm <= score < auto    -> se propone al administrador
+//   score >= auto              -> contención automática
+export const SCORE_THRESHOLDS = { confirm: 0.6, auto: 0.85 };
+
+// Tiempo tras el cual una contención se revierte sola (30 min)
+export const CONTAINMENT_TTL_SECONDS = 30 * 60;
+
+// Nombres de los segmentos de red del laboratorio
+export const SEGMENTS = {
+  corp: "vlan-corp",
+  mgmt: "vlan-mgmt",
+  quarantine: "vlan-quarantine",
+};
+
+// [DEMO] Mientras no exista el backend, los servicios usan datos mock.
+// Cuando las rutas de FastAPI estén listas, se pondrá en false.
+export const USE_MOCK = true;

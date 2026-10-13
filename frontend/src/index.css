@@ -1,1 +1,94 @@
 @import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   Colores del panel.
+   Se declaran como variables CSS: el tema claro es el de :root y el
+   oscuro lo sobrescribe. Así cambiar de tema solo cambia estas variables.
+   ------------------------------------------------------------------ */
+:root {
+  --bg: #e6eaee;
+  --surface: #ffffff;
+  --surface-2: #f5f7f9;
+  --ink: #17232e;
+  --muted: #5a6a78;
+  --line: #d3dae1;
+  --accent: #1d5b78;
+  --accent-soft: #dceaf0;
+  --warn: #9a6512;
+  --warn-soft: #f6e9cf;
+  --danger: #a3382b;
+  --danger-soft: #f5ddd9;
+  --ok: #2f6f5b;
+  --ok-soft: #d9ebe4;
+  --nav: #12202b;
+}
+
+/* Tema oscuro automático (según el sistema), salvo que el usuario fuerce el claro */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1820;
+    --surface: #15232d;
+    --surface-2: #1a2b36;
+    --ink: #e3e9ee;
+    --muted: #93a3b0;
+    --line: #2a3c48;
+    --accent: #6fb0cb;
+    --accent-soft: #1b3542;
+    --warn: #e0a64a;
+    --warn-soft: #3a2e17;
+    --danger: #e27c6d;
+    --danger-soft: #3d1f1b;
+    --ok: #6fbe9f;
+    --ok-soft: #183329;
+  }
+}
+
+/* Tema oscuro forzado con el botón "Cambiar tema" */
+:root[data-theme="dark"] {
+  --bg: #0e1820;
+  --surface: #15232d;
+  --surface-2: #1a2b36;
+  --ink: #e3e9ee;
+  --muted: #93a3b0;
+  --line: #2a3c48;
+  --accent: #6fb0cb;
+  --accent-soft: #1b3542;
+  --warn: #e0a64a;
+  --warn-soft: #3a2e17;
+  --danger: #e27c6d;
+  --danger-soft: #3d1f1b;
+  --ok: #6fbe9f;
+  --ok-soft: #183329;
+}
+
+/* Le dice a Tailwind que estas variables son colores y fuentes suyos.
+   "inline" hace que Tailwind lea la variable en tiempo real, por eso
+   los colores cambian al cambiar de tema. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-nav: var(--nav);
+
+  /* Fuentes del sistema: funcionan sin internet */
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums; /* los números alinean en columnas */
+}
