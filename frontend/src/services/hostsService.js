@@ -33,3 +33,17 @@ export async function releaseHost(hostId) {
   // TODO(backend): POST /hosts/{id}/release
   throw new Error("releaseHost: API real aún no implementada");
 }
+
+// [DEMO] Solo para el mock: alertsService lo usa para que aprobar o revertir
+// una alerta mueva al host de segmento, como haría el backend real.
+export function setMockHostStatus(hostId, status) {
+  mockState = mockState.map((host) =>
+    host.id === hostId
+      ? {
+          ...host,
+          status,
+          segments: status === "quarantined" ? ["vlan-quarantine"] : ["vlan-corp"],
+        }
+      : host,
+  );
+}
