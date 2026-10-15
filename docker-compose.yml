@@ -16,6 +16,12 @@ services:
   backend:
     build: ./backend
     container_name: backend
+    environment:
+      - HF_HUB_OFFLINE=1           # el modelo viene dentro de la imagen: nada se descarga en ejecución
+      - TRANSFORMERS_OFFLINE=1
+      - ANONYMIZED_TELEMETRY=False # Chroma sin telemetría
+    volumes:
+      - chroma-data:/app/chroma_data   # índice vectorial persistente entre reinicios
     ports:
       - "8000:8000"
     networks:
@@ -37,7 +43,7 @@ services:
     profiles: [ "attack" ] # ataque solo cuando se active el perfil
     networks:
       - vlan-corp
-  
+
   frontend:
     build: ./frontend
     container_name: frontend
@@ -55,3 +61,6 @@ networks:
     driver: bridge
   vlan-mgmt:
     driver: bridge
+
+volumes:
+  chroma-data:

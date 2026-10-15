@@ -1,0 +1,104 @@
+{
+  "descripcion": "Conjunto de evaluacion del RAG de Centinela-IA. Cada consulta indica que documentos de backend/knowledge/ deberia recuperar (nombre del archivo sin .txt). 'relevantes' vacio = consulta sin respuesta en el corpus: sirve para calibrar el umbral de similitud. No copiar frases literales de los documentos: se mide comprension, no coincidencia de texto.",
+  "version": 1,
+  "consultas": [
+    {
+      "id": "S1",
+      "tipo": "sensor",
+      "consulta": "El host 172.18.0.7 contactó 130 puertos distintos de 1 IP destino en una ventana de 10 segundos. Envió 130 paquetes SYN y no recibió ninguna respuesta SYN-ACK. Tamaño medio de paquete: 58 bytes. Score de anomalía: 0.81 (alto).",
+      "relevantes": ["Incidente_001"],
+      "nota": "Caso base: valores reales del escaneo nmap medido en el laboratorio. Mismo vocabulario que el sensor."
+    },
+    {
+      "id": "S2",
+      "tipo": "sensor",
+      "consulta": "El host 172.18.0.9 envió 5200 paquetes a 1 IP destino en una ventana de 10 segundos, usando 1 solo puerto. Tamaño medio de paquete: 1450 bytes. Paquetes SYN: 1. Score de anomalía: 0.64 (medio).",
+      "relevantes": ["Incidente_002"],
+      "nota": "Mucho volumen sin exploración de puertos: debe traer el falso positivo del respaldo, no el escaneo."
+    },
+    {
+      "id": "S3",
+      "tipo": "sensor",
+      "consulta": "El host 172.18.0.8 contactó 18 puertos distintos de 1 IP destino en una ventana de 10 segundos, con 18 paquetes SYN. Algunos puertos respondieron con SYN-ACK. Tamaño medio de paquete: 60 bytes. Score de anomalía: 0.66 (medio).",
+      "relevantes": ["Incidente_003"],
+      "nota": "Difícil a propósito: solo se distingue del Incidente_001 por magnitudes (decenas frente a cientos) y por el score. Los embeddings representan mal los números."
+    },
+    {
+      "id": "S4",
+      "tipo": "sensor",
+      "consulta": "El host 172.18.0.6 contactó 11 direcciones IP distintas en una ventana de 10 segundos, con un número elevado de paquetes y pocos puertos por destino. Score de anomalía: 0.84 (alto).",
+      "relevantes": ["Incidente_004", "politica_contencion"],
+      "nota": "Barrido de red desde un host común. El único antecedente de barrido es el Incidente_004; la política lo define en la sección 3."
+    },
+    {
+      "id": "A1",
+      "tipo": "administrador",
+      "consulta": "¿Se puede poner en cuarentena al backend si su score de anomalía es muy alto?",
+      "relevantes": ["Incidente_004", "politica_contencion"],
+      "nota": "Host protegido: lo responden el Incidente_004 y la sección 2 de la política."
+    },
+    {
+      "id": "A2",
+      "tipo": "administrador",
+      "consulta": "¿Cuánto tiempo permanece aislado un equipo y qué pasa cuando se cumple ese plazo?",
+      "relevantes": ["politica_contencion"],
+      "nota": "Sección 5 de la política. Con el documento completo puede quedar fuera de la ventana de tokens del modelo."
+    },
+    {
+      "id": "A3",
+      "tipo": "administrador",
+      "consulta": "¿Cuántas veces por hora puede el sistema aislar equipos sin pedir autorización?",
+      "relevantes": ["politica_contencion"],
+      "nota": "Sección 6 de la política, casi al final del documento: sensible al truncamiento."
+    },
+    {
+      "id": "A4",
+      "tipo": "administrador",
+      "consulta": "Un equipo está generando muchísimo tráfico de madrugada hacia el mismo servidor. ¿Hay que aislarlo?",
+      "relevantes": ["Incidente_002"],
+      "nota": "Pregunta natural del administrador sobre el caso del respaldo nocturno."
+    },
+    {
+      "id": "A5",
+      "tipo": "administrador",
+      "consulta": "El área de TI estaba revisando qué servicios tiene abiertos cada equipo y el sistema quiso aislar la máquina que hacía la revisión. ¿Qué se decidió la vez anterior?",
+      "relevantes": ["Incidente_003"],
+      "nota": "Escaneo autorizado descrito sin la palabra 'escaneo' ni 'puertos'."
+    },
+    {
+      "id": "A6",
+      "tipo": "administrador",
+      "consulta": "¿Qué equipos no deben aislarse nunca, aunque el sistema esté muy seguro de que hay un ataque?",
+      "relevantes": ["politica_contencion", "Incidente_004"],
+      "nota": "Lista de hosts protegidos (sección 2 de la política)."
+    },
+    {
+      "id": "R1",
+      "tipo": "parafrasis",
+      "consulta": "Una máquina intentó abrir conexiones con cientos de servicios de otro equipo en pocos segundos y casi todos se las rechazaron.",
+      "relevantes": ["Incidente_001"],
+      "nota": "Sin vocabulario técnico compartido (no dice puerto, SYN ni escaneo): mide comprensión semántica."
+    },
+    {
+      "id": "R2",
+      "tipo": "parafrasis",
+      "consulta": "Durante la noche, una computadora mandó una cantidad enorme de información a otra, siempre por la misma vía y sin probar nada más.",
+      "relevantes": ["Incidente_002"],
+      "nota": "Transferencia de datos descrita con palabras cotidianas."
+    },
+    {
+      "id": "N1",
+      "tipo": "sin_respuesta",
+      "consulta": "¿Cuál es el horario de atención de la mesa de ayuda los fines de semana?",
+      "relevantes": [],
+      "nota": "Fuera del corpus. Sirve para ver qué similitud alcanza un resultado irrelevante."
+    },
+    {
+      "id": "N2",
+      "tipo": "sin_respuesta",
+      "consulta": "Un usuario olvidó la contraseña de su correo y pide que se la restablezcan.",
+      "relevantes": [],
+      "nota": "Tema de TI que no está en el corpus."
+    }
+  ]
+}

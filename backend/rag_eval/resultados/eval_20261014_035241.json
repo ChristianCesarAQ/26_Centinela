@@ -1,0 +1,5114 @@
+{
+  "documentos": [
+    "Incidente_001",
+    "Incidente_002",
+    "Incidente_003",
+    "Incidente_004",
+    "politica_contencion"
+  ],
+  "consultas": [
+    {
+      "id": "S1",
+      "tipo": "sensor",
+      "consulta": "El host 172.18.0.7 contactó 130 puertos distintos de 1 IP destino en una ventana de 10 segundos. Envió 130 paquetes SYN y no recibió ninguna respuesta SYN-ACK. Tamaño medio de paquete: 58 bytes. Score de anomalía: 0.81 (alto).",
+      "relevantes": [
+        "Incidente_001"
+      ],
+      "nota": "Caso base: valores reales del escaneo nmap medido en el laboratorio. Mismo vocabulario que el sensor."
+    },
+    {
+      "id": "S2",
+      "tipo": "sensor",
+      "consulta": "El host 172.18.0.9 envió 5200 paquetes a 1 IP destino en una ventana de 10 segundos, usando 1 solo puerto. Tamaño medio de paquete: 1450 bytes. Paquetes SYN: 1. Score de anomalía: 0.64 (medio).",
+      "relevantes": [
+        "Incidente_002"
+      ],
+      "nota": "Mucho volumen sin exploración de puertos: debe traer el falso positivo del respaldo, no el escaneo."
+    },
+    {
+      "id": "S3",
+      "tipo": "sensor",
+      "consulta": "El host 172.18.0.8 contactó 18 puertos distintos de 1 IP destino en una ventana de 10 segundos, con 18 paquetes SYN. Algunos puertos respondieron con SYN-ACK. Tamaño medio de paquete: 60 bytes. Score de anomalía: 0.66 (medio).",
+      "relevantes": [
+        "Incidente_003"
+      ],
+      "nota": "Difícil a propósito: solo se distingue del Incidente_001 por magnitudes (decenas frente a cientos) y por el score. Los embeddings representan mal los números."
+    },
+    {
+      "id": "S4",
+      "tipo": "sensor",
+      "consulta": "El host 172.18.0.6 contactó 11 direcciones IP distintas en una ventana de 10 segundos, con un número elevado de paquetes y pocos puertos por destino. Score de anomalía: 0.84 (alto).",
+      "relevantes": [
+        "Incidente_004",
+        "politica_contencion"
+      ],
+      "nota": "Barrido de red desde un host común. El único antecedente de barrido es el Incidente_004; la política lo define en la sección 3."
+    },
+    {
+      "id": "A1",
+      "tipo": "administrador",
+      "consulta": "¿Se puede poner en cuarentena al backend si su score de anomalía es muy alto?",
+      "relevantes": [
+        "Incidente_004",
+        "politica_contencion"
+      ],
+      "nota": "Host protegido: lo responden el Incidente_004 y la sección 2 de la política."
+    },
+    {
+      "id": "A2",
+      "tipo": "administrador",
+      "consulta": "¿Cuánto tiempo permanece aislado un equipo y qué pasa cuando se cumple ese plazo?",
+      "relevantes": [
+        "politica_contencion"
+      ],
+      "nota": "Sección 5 de la política. Con el documento completo puede quedar fuera de la ventana de tokens del modelo."
+    },
+    {
+      "id": "A3",
+      "tipo": "administrador",
+      "consulta": "¿Cuántas veces por hora puede el sistema aislar equipos sin pedir autorización?",
+      "relevantes": [
+        "politica_contencion"
+      ],
+      "nota": "Sección 6 de la política, casi al final del documento: sensible al truncamiento."
+    },
+    {
+      "id": "A4",
+      "tipo": "administrador",
+      "consulta": "Un equipo está generando muchísimo tráfico de madrugada hacia el mismo servidor. ¿Hay que aislarlo?",
+      "relevantes": [
+        "Incidente_002"
+      ],
+      "nota": "Pregunta natural del administrador sobre el caso del respaldo nocturno."
+    },
+    {
+      "id": "A5",
+      "tipo": "administrador",
+      "consulta": "El área de TI estaba revisando qué servicios tiene abiertos cada equipo y el sistema quiso aislar la máquina que hacía la revisión. ¿Qué se decidió la vez anterior?",
+      "relevantes": [
+        "Incidente_003"
+      ],
+      "nota": "Escaneo autorizado descrito sin la palabra 'escaneo' ni 'puertos'."
+    },
+    {
+      "id": "A6",
+      "tipo": "administrador",
+      "consulta": "¿Qué equipos no deben aislarse nunca, aunque el sistema esté muy seguro de que hay un ataque?",
+      "relevantes": [
+        "politica_contencion",
+        "Incidente_004"
+      ],
+      "nota": "Lista de hosts protegidos (sección 2 de la política)."
+    },
+    {
+      "id": "R1",
+      "tipo": "parafrasis",
+      "consulta": "Una máquina intentó abrir conexiones con cientos de servicios de otro equipo en pocos segundos y casi todos se las rechazaron.",
+      "relevantes": [
+        "Incidente_001"
+      ],
+      "nota": "Sin vocabulario técnico compartido (no dice puerto, SYN ni escaneo): mide comprensión semántica."
+    },
+    {
+      "id": "R2",
+      "tipo": "parafrasis",
+      "consulta": "Durante la noche, una computadora mandó una cantidad enorme de información a otra, siempre por la misma vía y sin probar nada más.",
+      "relevantes": [
+        "Incidente_002"
+      ],
+      "nota": "Transferencia de datos descrita con palabras cotidianas."
+    },
+    {
+      "id": "N1",
+      "tipo": "sin_respuesta",
+      "consulta": "¿Cuál es el horario de atención de la mesa de ayuda los fines de semana?",
+      "relevantes": [],
+      "nota": "Fuera del corpus. Sirve para ver qué similitud alcanza un resultado irrelevante."
+    },
+    {
+      "id": "N2",
+      "tipo": "sin_respuesta",
+      "consulta": "Un usuario olvidó la contraseña de su correo y pide que se la restablezcan.",
+      "relevantes": [],
+      "nota": "Tema de TI que no está en el corpus."
+    }
+  ],
+  "modelos_pedidos": [
+    "lexico",
+    "minilm-en",
+    "minilm-multi",
+    "e5-multi"
+  ],
+  "versiones": {
+    "python": "3.11.17",
+    "chromadb": "1.5.9",
+    "sentence-transformers": "6.1.0",
+    "torch": "2.14.1+cpu",
+    "numpy": "2.4.6"
+  },
+  "combinaciones": [
+    {
+      "clave": "lexico",
+      "modelo": "TF-IDF (numpy)",
+      "estrategia": "documento",
+      "resumen": {
+        "hit1": 0.583,
+        "hit3": 0.917,
+        "mrr": 0.743,
+        "margen_medio": 0.022,
+        "por_tipo": {
+          "sensor": [
+            2,
+            4
+          ],
+          "administrador": [
+            5,
+            6
+          ],
+          "parafrasis": [
+            0,
+            2
+          ]
+        },
+        "sim_min_acierto": 0.1437,
+        "sim_max_sin_respuesta": 0.1211,
+        "separa": true,
+        "umbral_sugerido": 0.132
+      },
+      "truncamiento": {
+        "ventana": null,
+        "truncados": null,
+        "total": 5,
+        "max_tokens": null
+      },
+      "tiempos": {
+        "t_indexado_s": 0.001,
+        "ms_por_consulta": 1.5,
+        "dimension": 256,
+        "t_carga_s": 0.0
+      },
+      "filas": [
+        {
+          "id": "S1",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.4051,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4051,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3408,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3138,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1286,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1219,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.4051,
+          "similitud_otro": 0.3408,
+          "margen": 0.0643
+        },
+        {
+          "id": "S2",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.4558,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.4558,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.32,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3039,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0929,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0574,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.4558,
+          "similitud_otro": 0.32,
+          "margen": 0.1358
+        },
+        {
+          "id": "S3",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.4487,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4487,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3717,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3537,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.105,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0805,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.3717,
+          "similitud_otro": 0.4487,
+          "margen": -0.077
+        },
+        {
+          "id": "S4",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.3364,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3364,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.2665,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.2582,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.2103,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.125,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 4,
+          "acierto": false,
+          "similitud_relevante": 0.2103,
+          "similitud_otro": 0.3364,
+          "margen": -0.1261
+        },
+        {
+          "id": "A1",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.2768,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.2768,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.2386,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0977,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.0823,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0736,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.2768,
+          "similitud_otro": 0.0977,
+          "margen": 0.1791
+        },
+        {
+          "id": "A2",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.1398,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.1398,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0482,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.0482,
+          "similitud_otro": 0.1398,
+          "margen": -0.0916
+        },
+        {
+          "id": "A3",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.2352,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.2352,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.1174,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0381,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0353,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.2352,
+          "similitud_otro": 0.1174,
+          "margen": 0.1178
+        },
+        {
+          "id": "A4",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.163,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.163,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1027,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.0561,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.163,
+          "similitud_otro": 0.1027,
+          "margen": 0.0603
+        },
+        {
+          "id": "A5",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.25,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.25,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.1091,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0691,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.25,
+          "similitud_otro": 0.1091,
+          "margen": 0.1409
+        },
+        {
+          "id": "A6",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.1437,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1437,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1126,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.0564,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.1437,
+          "similitud_otro": 0.0564,
+          "margen": 0.0873
+        },
+        {
+          "id": "R1",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.1638,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.1638,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0737,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.056,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0519,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0129,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.056,
+          "similitud_otro": 0.1638,
+          "margen": -0.1078
+        },
+        {
+          "id": "R2",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_004",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.1209,
+          "ranking": [
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1209,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.0,
+          "similitud_otro": 0.1209,
+          "margen": -0.1209
+        },
+        {
+          "id": "N1",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_001",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.0,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            }
+          ]
+        },
+        {
+          "id": "N2",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.1211,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.1211,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0,
+              "seccion": "(documento completo)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "clave": "lexico",
+      "modelo": "TF-IDF (numpy)",
+      "estrategia": "secciones",
+      "resumen": {
+        "hit1": 0.583,
+        "hit3": 1.0,
+        "mrr": 0.764,
+        "margen_medio": 0.027,
+        "por_tipo": {
+          "sensor": [
+            3,
+            4
+          ],
+          "administrador": [
+            4,
+            6
+          ],
+          "parafrasis": [
+            0,
+            2
+          ]
+        },
+        "sim_min_acierto": 0.2829,
+        "sim_max_sin_respuesta": 0.211,
+        "separa": true,
+        "umbral_sugerido": 0.247
+      },
+      "truncamiento": {
+        "ventana": null,
+        "truncados": null,
+        "total": 29,
+        "max_tokens": null
+      },
+      "tiempos": {
+        "t_indexado_s": 0.001,
+        "ms_por_consulta": 1.7,
+        "dimension": 256,
+        "t_carga_s": 0.0
+      },
+      "filas": [
+        {
+          "id": "S1",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.6115,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.6115,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4863,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.4843,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.2219,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1863,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.6115,
+          "similitud_otro": 0.4863,
+          "margen": 0.1252
+        },
+        {
+          "id": "S2",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.5872,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.5872,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4608,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4395,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1685,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1371,
+              "seccion": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.5872,
+          "similitud_otro": 0.4608,
+          "margen": 0.1264
+        },
+        {
+          "id": "S3",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.5954,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.5954,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5016,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.4601,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1826,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1197,
+              "seccion": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.5016,
+          "similitud_otro": 0.5954,
+          "margen": -0.0938
+        },
+        {
+          "id": "S4",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_004",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.422,
+          "ranking": [
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.422,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3665,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3597,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3075,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.2372,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.422,
+          "similitud_otro": 0.3665,
+          "margen": 0.0555
+        },
+        {
+          "id": "A1",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_004",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.2829,
+          "ranking": [
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.2829,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.2748,
+              "seccion": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.1479,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.1456,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.1423,
+              "seccion": "LECCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.2829,
+          "similitud_otro": 0.1479,
+          "margen": 0.135
+        },
+        {
+          "id": "A2",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "RESULTADO",
+          "similitud_top1": 0.3322,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3322,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1726,
+              "seccion": "6. LÍMITES"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.1726,
+          "similitud_otro": 0.3322,
+          "margen": -0.1596
+        },
+        {
+          "id": "A3",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA",
+          "similitud_top1": 0.336,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.336,
+              "seccion": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.2309,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.1148,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0753,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.336,
+          "similitud_otro": 0.2309,
+          "margen": 0.1051
+        },
+        {
+          "id": "A4",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "7. FALSOS POSITIVOS CONOCIDOS",
+          "similitud_top1": 0.1795,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1795,
+              "seccion": "7. FALSOS POSITIVOS CONOCIDOS"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.1661,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.1363,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.1661,
+          "similitud_otro": 0.1795,
+          "margen": -0.0134
+        },
+        {
+          "id": "A5",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "RESULTADO",
+          "similitud_top1": 0.3539,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3539,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.1273,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1021,
+              "seccion": "2. HOSTS PROTEGIDOS (NUNCA SE AÍSLAN)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.3539,
+          "similitud_otro": 0.1273,
+          "margen": 0.2266
+        },
+        {
+          "id": "A6",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "2. HOSTS PROTEGIDOS (NUNCA SE AÍSLAN)",
+          "similitud_top1": 0.3229,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3229,
+              "seccion": "2. HOSTS PROTEGIDOS (NUNCA SE AÍSLAN)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1479,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.1397,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.3229,
+          "similitud_otro": 0.1397,
+          "margen": 0.1832
+        },
+        {
+          "id": "R1",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "RESULTADO",
+          "similitud_top1": 0.2553,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.2553,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1949,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.113,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.1008,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0567,
+              "seccion": "DESCRIPCIÓN"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.113,
+          "similitud_otro": 0.2553,
+          "margen": -0.1423
+        },
+        {
+          "id": "R2",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_004",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.2244,
+          "ranking": [
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.2244,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.0,
+          "similitud_otro": 0.2244,
+          "margen": -0.2244
+        },
+        {
+          "id": "N1",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_001",
+          "seccion_top1": "encabezado",
+          "similitud_top1": 0.0,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            }
+          ]
+        },
+        {
+          "id": "N2",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_003",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.211,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.211,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.0,
+              "seccion": "encabezado"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "clave": "minilm-en",
+      "modelo": "sentence-transformers/all-MiniLM-L6-v2",
+      "estrategia": "documento",
+      "resumen": {
+        "hit1": 0.417,
+        "hit3": 0.833,
+        "mrr": 0.621,
+        "margen_medio": -0.015,
+        "por_tipo": {
+          "sensor": [
+            2,
+            4
+          ],
+          "administrador": [
+            3,
+            6
+          ],
+          "parafrasis": [
+            0,
+            2
+          ]
+        },
+        "sim_min_acierto": 0.3467,
+        "sim_max_sin_respuesta": 0.3734,
+        "separa": false,
+        "umbral_sugerido": null
+      },
+      "truncamiento": {
+        "ventana": 256,
+        "truncados": 5,
+        "total": 5,
+        "max_tokens": 621
+      },
+      "tiempos": {
+        "t_indexado_s": 0.277,
+        "ms_por_consulta": 10.0,
+        "dimension": 384,
+        "t_carga_s": 2.31
+      },
+      "filas": [
+        {
+          "id": "S1",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.6342,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.6342,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.6163,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5732,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.5609,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.56,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.6342,
+          "similitud_otro": 0.6163,
+          "margen": 0.0179
+        },
+        {
+          "id": "S2",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.5906,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.5906,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.5776,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.5448,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5176,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.5114,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.5776,
+          "similitud_otro": 0.5906,
+          "margen": -0.013
+        },
+        {
+          "id": "S3",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.6115,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.6115,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.5864,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5535,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.5414,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.5275,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.5535,
+          "similitud_otro": 0.6115,
+          "margen": -0.058
+        },
+        {
+          "id": "S4",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.6161,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.6161,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.6082,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.5967,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.5943,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5473,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.6161,
+          "similitud_otro": 0.6082,
+          "margen": 0.0079
+        },
+        {
+          "id": "A1",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_004",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.4586,
+          "ranking": [
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4586,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3915,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3903,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3399,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3243,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.4586,
+          "similitud_otro": 0.3915,
+          "margen": 0.0671
+        },
+        {
+          "id": "A2",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.3949,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3949,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3611,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3609,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3588,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3436,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 5,
+          "acierto": false,
+          "similitud_relevante": 0.3436,
+          "similitud_otro": 0.3949,
+          "margen": -0.0513
+        },
+        {
+          "id": "A3",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.5155,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.5155,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.504,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4742,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4165,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3985,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.5155,
+          "similitud_otro": 0.504,
+          "margen": 0.0115
+        },
+        {
+          "id": "A4",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.3983,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3983,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.349,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3436,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.334,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3211,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.3436,
+          "similitud_otro": 0.3983,
+          "margen": -0.0547
+        },
+        {
+          "id": "A5",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.3467,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3467,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3282,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.2805,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.276,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.2679,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.3467,
+          "similitud_otro": 0.3282,
+          "margen": 0.0185
+        },
+        {
+          "id": "A6",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.4821,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4821,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4624,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.4602,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3695,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3468,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.4624,
+          "similitud_otro": 0.4821,
+          "margen": -0.0197
+        },
+        {
+          "id": "R1",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.4422,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4422,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.4126,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3694,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3596,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3355,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 4,
+          "acierto": false,
+          "similitud_relevante": 0.3596,
+          "similitud_otro": 0.4422,
+          "margen": -0.0826
+        },
+        {
+          "id": "R2",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.4145,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4145,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4123,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.393,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3909,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3868,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.393,
+          "similitud_otro": 0.4145,
+          "margen": -0.0215
+        },
+        {
+          "id": "N1",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_004",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.3734,
+          "ranking": [
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3734,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3682,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3479,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3428,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3374,
+              "seccion": "(documento completo)"
+            }
+          ]
+        },
+        {
+          "id": "N2",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_001",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.3064,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3064,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.2952,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.2903,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.2863,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.2716,
+              "seccion": "(documento completo)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "clave": "minilm-en",
+      "modelo": "sentence-transformers/all-MiniLM-L6-v2",
+      "estrategia": "secciones",
+      "resumen": {
+        "hit1": 0.25,
+        "hit3": 0.833,
+        "mrr": 0.547,
+        "margen_medio": -0.041,
+        "por_tipo": {
+          "sensor": [
+            1,
+            4
+          ],
+          "administrador": [
+            2,
+            6
+          ],
+          "parafrasis": [
+            0,
+            2
+          ]
+        },
+        "sim_min_acierto": 0.4401,
+        "sim_max_sin_respuesta": 0.5342,
+        "separa": false,
+        "umbral_sugerido": null
+      },
+      "truncamiento": {
+        "ventana": 256,
+        "truncados": 0,
+        "total": 29,
+        "max_tokens": 140
+      },
+      "tiempos": {
+        "t_indexado_s": 0.204,
+        "ms_por_consulta": 15.3,
+        "dimension": 384,
+        "t_carga_s": 2.31
+      },
+      "filas": [
+        {
+          "id": "S1",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN",
+          "similitud_top1": 0.6694,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.6694,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.5989,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5988,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.5687,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.5345,
+              "seccion": "DESCRIPCIÓN"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.5989,
+          "similitud_otro": 0.6694,
+          "margen": -0.0705
+        },
+        {
+          "id": "S2",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN",
+          "similitud_top1": 0.6054,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.6054,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.5446,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5288,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.5287,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.5125,
+              "seccion": "LECCIÓN"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.5446,
+          "similitud_otro": 0.6054,
+          "margen": -0.0608
+        },
+        {
+          "id": "S3",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN",
+          "similitud_top1": 0.6533,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.6533,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5864,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.573,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.5278,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.5143,
+              "seccion": "LECCIÓN"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.5864,
+          "similitud_otro": 0.6533,
+          "margen": -0.0669
+        },
+        {
+          "id": "S4",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN",
+          "similitud_top1": 0.7413,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.7413,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.5721,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.5377,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.5277,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5184,
+              "seccion": "DESCRIPCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.7413,
+          "similitud_otro": 0.5377,
+          "margen": 0.2036
+        },
+        {
+          "id": "A1",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA",
+          "similitud_top1": 0.5597,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.5597,
+              "seccion": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5302,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4453,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3471,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.34,
+              "seccion": "LECCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.5597,
+          "similitud_otro": 0.5302,
+          "margen": 0.0295
+        },
+        {
+          "id": "A2",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.5502,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5502,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.415,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3928,
+              "seccion": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3885,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.355,
+              "seccion": "RESULTADO"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.3928,
+          "similitud_otro": 0.5502,
+          "margen": -0.1574
+        },
+        {
+          "id": "A3",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.6479,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.6479,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.544,
+              "seccion": "7. FALSOS POSITIVOS CONOCIDOS"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4835,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4789,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.4454,
+              "seccion": "ACCIÓN TOMADA"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.544,
+          "similitud_otro": 0.6479,
+          "margen": -0.1039
+        },
+        {
+          "id": "A4",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.5304,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5304,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3996,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3972,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3778,
+              "seccion": "6. LÍMITES"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3761,
+              "seccion": "LECCIÓN"
+            }
+          ],
+          "rango": 5,
+          "acierto": false,
+          "similitud_relevante": 0.3761,
+          "similitud_otro": 0.5304,
+          "margen": -0.1543
+        },
+        {
+          "id": "A5",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.4401,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4401,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.352,
+              "seccion": "5. DURACIÓN Y REVERSIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3371,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3202,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.2829,
+              "seccion": "LECCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.4401,
+          "similitud_otro": 0.352,
+          "margen": 0.0881
+        },
+        {
+          "id": "A6",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.5486,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5486,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.5046,
+              "seccion": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4461,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4092,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3954,
+              "seccion": "ACCIÓN TOMADA"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.5046,
+          "similitud_otro": 0.5486,
+          "margen": -0.044
+        },
+        {
+          "id": "R1",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.475,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.475,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.4054,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3957,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3766,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.279,
+              "seccion": "RESULTADO"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.3957,
+          "similitud_otro": 0.475,
+          "margen": -0.0793
+        },
+        {
+          "id": "R2",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.4918,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4918,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4612,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.457,
+              "seccion": "5. DURACIÓN Y REVERSIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4535,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.4163,
+              "seccion": "LECCIÓN"
+            }
+          ],
+          "rango": 5,
+          "acierto": false,
+          "similitud_relevante": 0.4163,
+          "similitud_otro": 0.4918,
+          "margen": -0.0755
+        },
+        {
+          "id": "N1",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_003",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.5342,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5342,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4275,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.4183,
+              "seccion": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.417,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3975,
+              "seccion": "LECCIÓN"
+            }
+          ]
+        },
+        {
+          "id": "N2",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_003",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.4364,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4364,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3679,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3424,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3409,
+              "seccion": "5. DURACIÓN Y REVERSIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3167,
+              "seccion": "ACCIÓN TOMADA"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "clave": "minilm-multi",
+      "modelo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+      "estrategia": "documento",
+      "resumen": {
+        "hit1": 0.333,
+        "hit3": 0.75,
+        "mrr": 0.572,
+        "margen_medio": -0.012,
+        "por_tipo": {
+          "sensor": [
+            1,
+            4
+          ],
+          "administrador": [
+            2,
+            6
+          ],
+          "parafrasis": [
+            1,
+            2
+          ]
+        },
+        "sim_min_acierto": 0.3478,
+        "sim_max_sin_respuesta": 0.2258,
+        "separa": true,
+        "umbral_sugerido": 0.287
+      },
+      "truncamiento": {
+        "ventana": 128,
+        "truncados": 5,
+        "total": 5,
+        "max_tokens": 493
+      },
+      "tiempos": {
+        "t_indexado_s": 0.656,
+        "ms_por_consulta": 22.4,
+        "dimension": 384,
+        "t_carga_s": 3.81
+      },
+      "filas": [
+        {
+          "id": "S1",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.7818,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.7818,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.7717,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.7166,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.6517,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3629,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.7717,
+          "similitud_otro": 0.7818,
+          "margen": -0.0101
+        },
+        {
+          "id": "S2",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.8163,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8163,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.7358,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.6948,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.6347,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3692,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8163,
+          "similitud_otro": 0.7358,
+          "margen": 0.0805
+        },
+        {
+          "id": "S3",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.7685,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.7685,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.7656,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.7261,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.6277,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3615,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.7261,
+          "similitud_otro": 0.7685,
+          "margen": -0.0424
+        },
+        {
+          "id": "S4",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.7843,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.7843,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.7629,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.7371,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.7083,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3999,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 4,
+          "acierto": false,
+          "similitud_relevante": 0.7083,
+          "similitud_otro": 0.7843,
+          "margen": -0.076
+        },
+        {
+          "id": "A1",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.3435,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3435,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3157,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.306,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.2676,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1151,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.3157,
+          "similitud_otro": 0.3435,
+          "margen": -0.0278
+        },
+        {
+          "id": "A2",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.2685,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.2685,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.2254,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1789,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.1725,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1457,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 5,
+          "acierto": false,
+          "similitud_relevante": 0.1457,
+          "similitud_otro": 0.2685,
+          "margen": -0.1228
+        },
+        {
+          "id": "A3",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.4092,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4092,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3612,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3536,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3412,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3222,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 4,
+          "acierto": false,
+          "similitud_relevante": 0.3412,
+          "similitud_otro": 0.4092,
+          "margen": -0.068
+        },
+        {
+          "id": "A4",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.5014,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.5014,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4892,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.4836,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4834,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4625,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.5014,
+          "similitud_otro": 0.4892,
+          "margen": 0.0122
+        },
+        {
+          "id": "A5",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.421,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.421,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3837,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3396,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3245,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3149,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.3837,
+          "similitud_otro": 0.421,
+          "margen": -0.0373
+        },
+        {
+          "id": "A6",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.3478,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3478,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.2185,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1904,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.1838,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.0984,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.3478,
+          "similitud_otro": 0.2185,
+          "margen": 0.1293
+        },
+        {
+          "id": "R1",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.4639,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.4639,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4626,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4419,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4182,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3471,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.4419,
+          "similitud_otro": 0.4639,
+          "margen": -0.022
+        },
+        {
+          "id": "R2",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.3779,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3779,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.337,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3357,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3155,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.2888,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.3779,
+          "similitud_otro": 0.337,
+          "margen": 0.0409
+        },
+        {
+          "id": "N1",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.2258,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.2258,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.1516,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.1388,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1299,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1214,
+              "seccion": "(documento completo)"
+            }
+          ]
+        },
+        {
+          "id": "N2",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_004",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.2188,
+          "ranking": [
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.2188,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.1792,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.1691,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.1592,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.1408,
+              "seccion": "(documento completo)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "clave": "minilm-multi",
+      "modelo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+      "estrategia": "secciones",
+      "resumen": {
+        "hit1": 0.583,
+        "hit3": 1.0,
+        "mrr": 0.778,
+        "margen_medio": 0.027,
+        "por_tipo": {
+          "sensor": [
+            2,
+            4
+          ],
+          "administrador": [
+            4,
+            6
+          ],
+          "parafrasis": [
+            1,
+            2
+          ]
+        },
+        "sim_min_acierto": 0.4216,
+        "sim_max_sin_respuesta": 0.3531,
+        "separa": true,
+        "umbral_sugerido": 0.387
+      },
+      "truncamiento": {
+        "ventana": 128,
+        "truncados": 0,
+        "total": 29,
+        "max_tokens": 125
+      },
+      "tiempos": {
+        "t_indexado_s": 0.419,
+        "ms_por_consulta": 15.8,
+        "dimension": 384,
+        "t_carga_s": 3.81
+      },
+      "filas": [
+        {
+          "id": "S1",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.8314,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8314,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.7583,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.7256,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.6432,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.6064,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8314,
+          "similitud_otro": 0.7583,
+          "margen": 0.0731
+        },
+        {
+          "id": "S2",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.7995,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.7995,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.7551,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.6678,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.6266,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.5859,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.7995,
+          "similitud_otro": 0.7551,
+          "margen": 0.0444
+        },
+        {
+          "id": "S3",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.808,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.808,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.7465,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.734,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.6461,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.6382,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.734,
+          "similitud_otro": 0.808,
+          "margen": -0.074
+        },
+        {
+          "id": "S4",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.7395,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.7395,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.7371,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.7172,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.6776,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.6578,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.7371,
+          "similitud_otro": 0.7395,
+          "margen": -0.0024
+        },
+        {
+          "id": "A1",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA",
+          "similitud_top1": 0.5072,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.5072,
+              "seccion": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4006,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4003,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3363,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.2673,
+              "seccion": "encabezado"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.5072,
+          "similitud_otro": 0.4003,
+          "margen": 0.1069
+        },
+        {
+          "id": "A2",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "5. DURACIÓN Y REVERSIÓN",
+          "similitud_top1": 0.4216,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.4216,
+              "seccion": "5. DURACIÓN Y REVERSIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.2646,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.2052,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.2033,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1988,
+              "seccion": "ACCIÓN TOMADA"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.4216,
+          "similitud_otro": 0.2646,
+          "margen": 0.157
+        },
+        {
+          "id": "A3",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "6. LÍMITES",
+          "similitud_top1": 0.5614,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.5614,
+              "seccion": "6. LÍMITES"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4945,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3937,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3623,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3412,
+              "seccion": "DESCRIPCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.5614,
+          "similitud_otro": 0.4945,
+          "margen": 0.0669
+        },
+        {
+          "id": "A4",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "7. FALSOS POSITIVOS CONOCIDOS",
+          "similitud_top1": 0.5313,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.5313,
+              "seccion": "7. FALSOS POSITIVOS CONOCIDOS"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.4652,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4524,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4401,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4257,
+              "seccion": "DESCRIPCIÓN"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.4652,
+          "similitud_otro": 0.5313,
+          "margen": -0.0661
+        },
+        {
+          "id": "A5",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_004",
+          "seccion_top1": "RESULTADO",
+          "similitud_top1": 0.5029,
+          "ranking": [
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.5029,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4926,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.4279,
+              "seccion": "5. DURACIÓN Y REVERSIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3717,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3401,
+              "seccion": "RESULTADO"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.4926,
+          "similitud_otro": 0.5029,
+          "margen": -0.0103
+        },
+        {
+          "id": "A6",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "7. FALSOS POSITIVOS CONOCIDOS",
+          "similitud_top1": 0.4484,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.4484,
+              "seccion": "7. FALSOS POSITIVOS CONOCIDOS"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4197,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.3848,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.3437,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.1665,
+              "seccion": "ACCIÓN TOMADA"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.4484,
+          "similitud_otro": 0.4197,
+          "margen": 0.0287
+        },
+        {
+          "id": "R1",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.5426,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.5426,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.535,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.5227,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.5171,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.401,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.535,
+          "similitud_otro": 0.5426,
+          "margen": -0.0076
+        },
+        {
+          "id": "R2",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.4765,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.4765,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.4669,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.4372,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.4062,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.3451,
+              "seccion": "7. FALSOS POSITIVOS CONOCIDOS"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.4765,
+          "similitud_otro": 0.4669,
+          "margen": 0.0096
+        },
+        {
+          "id": "N1",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "politica_contencion",
+          "seccion_top1": "5. DURACIÓN Y REVERSIÓN",
+          "similitud_top1": 0.2942,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.2942,
+              "seccion": "5. DURACIÓN Y REVERSIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.2263,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.1993,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.1954,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.1271,
+              "seccion": "RESULTADO"
+            }
+          ]
+        },
+        {
+          "id": "N2",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_002",
+          "seccion_top1": "RESULTADO",
+          "similitud_top1": 0.3531,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.3531,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.3067,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.2864,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.2668,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.2092,
+              "seccion": "2. HOSTS PROTEGIDOS (NUNCA SE AÍSLAN)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "clave": "e5-multi",
+      "modelo": "intfloat/multilingual-e5-small",
+      "estrategia": "documento",
+      "resumen": {
+        "hit1": 0.5,
+        "hit3": 1.0,
+        "mrr": 0.708,
+        "margen_medio": 0.005,
+        "por_tipo": {
+          "sensor": [
+            1,
+            4
+          ],
+          "administrador": [
+            4,
+            6
+          ],
+          "parafrasis": [
+            1,
+            2
+          ]
+        },
+        "sim_min_acierto": 0.8269,
+        "sim_max_sin_respuesta": 0.8188,
+        "separa": true,
+        "umbral_sugerido": 0.823
+      },
+      "truncamiento": {
+        "ventana": 512,
+        "truncados": 0,
+        "total": 5,
+        "max_tokens": 495
+      },
+      "tiempos": {
+        "t_indexado_s": 1.027,
+        "ms_por_consulta": 16.9,
+        "dimension": 384,
+        "t_carga_s": 5.07
+      },
+      "filas": [
+        {
+          "id": "S1",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.9089,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.9089,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.906,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8996,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8881,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.873,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.906,
+          "similitud_otro": 0.9089,
+          "margen": -0.0029
+        },
+        {
+          "id": "S2",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.9087,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.9087,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.9063,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.9032,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8924,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8721,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.9032,
+          "similitud_otro": 0.9087,
+          "margen": -0.0055
+        },
+        {
+          "id": "S3",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.9056,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.9056,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.9038,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8957,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.884,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8662,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.9038,
+          "similitud_otro": 0.9056,
+          "margen": -0.0018
+        },
+        {
+          "id": "S4",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_004",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.8881,
+          "ranking": [
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8881,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8802,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8745,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8726,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8588,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8881,
+          "similitud_otro": 0.8802,
+          "margen": 0.0079
+        },
+        {
+          "id": "A1",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.8757,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8757,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8631,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8385,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8246,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8231,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8757,
+          "similitud_otro": 0.8385,
+          "margen": 0.0372
+        },
+        {
+          "id": "A2",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.8323,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8323,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8263,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8213,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8167,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8062,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8323,
+          "similitud_otro": 0.8263,
+          "margen": 0.006
+        },
+        {
+          "id": "A3",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.8337,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8337,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8298,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.823,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8185,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8027,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.8298,
+          "similitud_otro": 0.8337,
+          "margen": -0.0039
+        },
+        {
+          "id": "A4",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.8589,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8589,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8474,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8473,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8462,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.838,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8589,
+          "similitud_otro": 0.8474,
+          "margen": 0.0115
+        },
+        {
+          "id": "A5",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.8541,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8541,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8354,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8349,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8275,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8184,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8541,
+          "similitud_otro": 0.8354,
+          "margen": 0.0187
+        },
+        {
+          "id": "A6",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.8246,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8246,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8182,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.814,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8126,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8116,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.814,
+          "similitud_otro": 0.8246,
+          "margen": -0.0106
+        },
+        {
+          "id": "R1",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.836,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.836,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8246,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8226,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8196,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.816,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.8226,
+          "similitud_otro": 0.836,
+          "margen": -0.0134
+        },
+        {
+          "id": "R2",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.8269,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8269,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.816,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8149,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.814,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8073,
+              "seccion": "(documento completo)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8269,
+          "similitud_otro": 0.816,
+          "margen": 0.0109
+        },
+        {
+          "id": "N1",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "politica_contencion",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.787,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.787,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.784,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.7739,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.7709,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.7703,
+              "seccion": "(documento completo)"
+            }
+          ]
+        },
+        {
+          "id": "N2",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_003",
+          "seccion_top1": "(documento completo)",
+          "similitud_top1": 0.8188,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8188,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8185,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8153,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8119,
+              "seccion": "(documento completo)"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8101,
+              "seccion": "(documento completo)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "clave": "e5-multi",
+      "modelo": "intfloat/multilingual-e5-small",
+      "estrategia": "secciones",
+      "resumen": {
+        "hit1": 0.583,
+        "hit3": 1.0,
+        "mrr": 0.764,
+        "margen_medio": 0.004,
+        "por_tipo": {
+          "sensor": [
+            3,
+            4
+          ],
+          "administrador": [
+            3,
+            6
+          ],
+          "parafrasis": [
+            1,
+            2
+          ]
+        },
+        "sim_min_acierto": 0.8536,
+        "sim_max_sin_respuesta": 0.8352,
+        "separa": true,
+        "umbral_sugerido": 0.844
+      },
+      "truncamiento": {
+        "ventana": 512,
+        "truncados": 0,
+        "total": 29,
+        "max_tokens": 127
+      },
+      "tiempos": {
+        "t_indexado_s": 0.353,
+        "ms_por_consulta": 15.7,
+        "dimension": 384,
+        "t_carga_s": 5.07
+      },
+      "filas": [
+        {
+          "id": "S1",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.926,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.926,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.9236,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.9068,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8912,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.86,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.926,
+          "similitud_otro": 0.9236,
+          "margen": 0.0024
+        },
+        {
+          "id": "S2",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_001",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.9245,
+          "ranking": [
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.9245,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.9197,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.9158,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8913,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.846,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.9158,
+          "similitud_otro": 0.9245,
+          "margen": -0.0087
+        },
+        {
+          "id": "S3",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.9247,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.9247,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.9245,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.903,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8926,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8573,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.9247,
+          "similitud_otro": 0.9245,
+          "margen": 0.0002
+        },
+        {
+          "id": "S4",
+          "tipo": "sensor",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_004",
+          "seccion_top1": "DESCRIPCIÓN",
+          "similitud_top1": 0.8982,
+          "ranking": [
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8982,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8878,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8847,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8811,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8516,
+              "seccion": "3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8982,
+          "similitud_otro": 0.8878,
+          "margen": 0.0104
+        },
+        {
+          "id": "A1",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "politica_contencion",
+          "seccion_top1": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA",
+          "similitud_top1": 0.8644,
+          "ranking": [
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8644,
+              "seccion": "4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8604,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8271,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8203,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8199,
+              "seccion": "DESCRIPCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8644,
+          "similitud_otro": 0.8271,
+          "margen": 0.0373
+        },
+        {
+          "id": "A2",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "ACCIÓN TOMADA",
+          "similitud_top1": 0.846,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.846,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8376,
+              "seccion": "5. DURACIÓN Y REVERSIÓN"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8186,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8172,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.812,
+              "seccion": "ACCIÓN TOMADA"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.8376,
+          "similitud_otro": 0.846,
+          "margen": -0.0084
+        },
+        {
+          "id": "A3",
+          "tipo": "administrador",
+          "relevantes": [
+            "politica_contencion"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "ACCIÓN TOMADA",
+          "similitud_top1": 0.8521,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8521,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8342,
+              "seccion": "6. LÍMITES"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8278,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8208,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8139,
+              "seccion": "ACCIÓN TOMADA"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.8342,
+          "similitud_otro": 0.8521,
+          "margen": -0.0179
+        },
+        {
+          "id": "A4",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "LECCIÓN",
+          "similitud_top1": 0.8578,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8578,
+              "seccion": "LECCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8477,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8436,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8409,
+              "seccion": "7. FALSOS POSITIVOS CONOCIDOS"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8399,
+              "seccion": "DESCRIPCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8578,
+          "similitud_otro": 0.8477,
+          "margen": 0.0101
+        },
+        {
+          "id": "A5",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_003"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "ACCIÓN TOMADA",
+          "similitud_top1": 0.8639,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8639,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8441,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8361,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8351,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8316,
+              "seccion": "2. HOSTS PROTEGIDOS (NUNCA SE AÍSLAN)"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8639,
+          "similitud_otro": 0.8441,
+          "margen": 0.0198
+        },
+        {
+          "id": "A6",
+          "tipo": "administrador",
+          "relevantes": [
+            "Incidente_004",
+            "politica_contencion"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "ACCIÓN TOMADA",
+          "similitud_top1": 0.8322,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8322,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8289,
+              "seccion": "2. HOSTS PROTEGIDOS (NUNCA SE AÍSLAN)"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8247,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8243,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8206,
+              "seccion": "RESULTADO"
+            }
+          ],
+          "rango": 2,
+          "acierto": false,
+          "similitud_relevante": 0.8289,
+          "similitud_otro": 0.8322,
+          "margen": -0.0033
+        },
+        {
+          "id": "R1",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_001"
+          ],
+          "top1": "Incidente_003",
+          "seccion_top1": "ACCIÓN TOMADA",
+          "similitud_top1": 0.8475,
+          "ranking": [
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8475,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8429,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8364,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8303,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8248,
+              "seccion": "RESULTADO"
+            }
+          ],
+          "rango": 3,
+          "acierto": false,
+          "similitud_relevante": 0.8364,
+          "similitud_otro": 0.8475,
+          "margen": -0.0111
+        },
+        {
+          "id": "R2",
+          "tipo": "parafrasis",
+          "relevantes": [
+            "Incidente_002"
+          ],
+          "top1": "Incidente_002",
+          "seccion_top1": "RESULTADO",
+          "similitud_top1": 0.8536,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8536,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8306,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8275,
+              "seccion": "DESCRIPCIÓN"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8254,
+              "seccion": "8. REGISTRO"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8194,
+              "seccion": "DESCRIPCIÓN"
+            }
+          ],
+          "rango": 1,
+          "acierto": true,
+          "similitud_relevante": 0.8536,
+          "similitud_otro": 0.8306,
+          "margen": 0.023
+        },
+        {
+          "id": "N1",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_002",
+          "seccion_top1": "ACCIÓN TOMADA",
+          "similitud_top1": 0.796,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.796,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.7936,
+              "seccion": "6. LÍMITES"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.7905,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.7861,
+              "seccion": "ACCIÓN TOMADA"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.7811,
+              "seccion": "ACCIÓN TOMADA"
+            }
+          ]
+        },
+        {
+          "id": "N2",
+          "tipo": "sin_respuesta",
+          "relevantes": [],
+          "top1": "Incidente_002",
+          "seccion_top1": "RESULTADO",
+          "similitud_top1": 0.8352,
+          "ranking": [
+            {
+              "doc": "Incidente_002",
+              "similitud": 0.8352,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "Incidente_003",
+              "similitud": 0.8351,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_001",
+              "similitud": 0.8337,
+              "seccion": "encabezado"
+            },
+            {
+              "doc": "Incidente_004",
+              "similitud": 0.8237,
+              "seccion": "RESULTADO"
+            },
+            {
+              "doc": "politica_contencion",
+              "similitud": 0.8209,
+              "seccion": "encabezado"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errores_modelo": {},
+  "fecha": "2026-10-14T03:52:41",
+  "mejor": "minilm-multi/secciones"
+}
