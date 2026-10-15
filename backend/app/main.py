@@ -2,7 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.rag import KnowledgeBase, RagConfig, SearchResult
 
@@ -47,11 +47,21 @@ class RagQuery(BaseModel):
     )
     top_k: int | None = Field(default=None, ge=1, le=10, description="Documentos a devolver (por defecto 3)")
 
+    @field_validator("text")
+    @classmethod
+    def text_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("La consulta no puede estar vacía")
+        return value
+
 
 def _knowledge_base() -> KnowledgeBase:
     kb = app.state.kb
     if kb is None:
-        raise HTTPException(status_code=503, detail=f"RAG no disponible: {app.state.rag_error}")
+        raise HTTPException(
+            status_code=503,
+            detail="RAG no disponible temporalmente",
+        )
     return kb
 
 
@@ -65,5 +75,5 @@ def rag_query(query: RagQuery):
 def rag_status():
     """Estado de la base de conocimiento: modelo, documentos, índice y parámetros."""
     if app.state.kb is None:
-        return {"available": False, "error": app.state.rag_error}
+        return {"available": False, "error": "RAG no disponible temporalmente"}
     return {"available": True, **app.state.kb.status()}

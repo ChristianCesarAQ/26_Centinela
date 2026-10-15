@@ -229,8 +229,16 @@ class ApiTests(TempDirTest):
                 self.assertEqual(client.get("/health").status_code, 200)
                 r = client.post("/rag/query", json={"text": "escaneo de puertos"})
                 self.assertEqual(r.status_code, 503)
-                self.assertIn("falta el modelo", r.json()["detail"])
+                self.assertEqual(r.json()["detail"], "RAG no disponible temporalmente")
                 self.assertFalse(client.get("/rag/status").json()["available"])
+
+    def test_blank_query_is_rejected(self):
+        with mock.patch.object(main, "build_knowledge_base", return_value=mock.Mock()):
+            with TestClient(main.app) as client:
+                self.assertEqual(
+                    client.post("/rag/query", json={"text": "   "}).status_code,
+                    422,
+                )
 
 
 if __name__ == "__main__":
