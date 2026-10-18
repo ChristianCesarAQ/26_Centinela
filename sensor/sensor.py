@@ -1,9 +1,31 @@
+import time
+
 from scapy.all import sniff
+
 from features import FlowAggregator
+from model import score_vector
+
+ANOMALY_LOG_INTERVAL = 30
+_log_state = {}
 
 
 def on_window_update(src_ip, vector):
-    print(f"[{src_ip}] {vector}")
+    result = score_vector(vector)
+    label = "ANOMALÍA" if result["prediction"] == -1 else "normal"
+    now = time.monotonic()
+
+    previous = _log_state.get(src_ip)
+    first_sample = previous is None
+    label_changed = previous is not None and previous[0] != label
+    anomaly_reminder = (
+        label == "ANOMALÍA"
+        and previous is not None
+        and now - previous[1] >= ANOMALY_LOG_INTERVAL
+    )
+
+    if first_sample or label_changed or anomaly_reminder:
+        print(f"[{src_ip}] {label} score={result['score']:.4f} {vector}")
+        _log_state[src_ip] = (label, now)
 
 
 aggregator = FlowAggregator(on_window_update)
