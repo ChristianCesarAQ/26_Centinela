@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .venv/
 .env
+chroma_data/
+rag_eval/resultados/
+tests/
