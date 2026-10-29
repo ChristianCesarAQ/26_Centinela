@@ -130,6 +130,35 @@ class CorpusTests(TempDirTest):
             load_documents(self.tmp / "no_existe")
 
 
+class RagConfigTests(unittest.TestCase):
+    def test_defaults_are_valid(self):
+        config = RagConfig()
+        self.assertEqual(config.top_k, 3)
+        self.assertEqual(config.rrf_k, 60)
+
+    def test_invalid_values_are_rejected(self):
+        invalid = (
+            {"model_name": ""},
+            {"collection": "   "},
+            {"top_k": 0},
+            {"top_k": True},
+            {"rrf_k": 0},
+            {"rrf_k": 1.5},
+            {"threshold": -0.1},
+            {"threshold": 1.1},
+            {"threshold": float("nan")},
+            {"threshold": float("inf")},
+        )
+        for overrides in invalid:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError):
+                    RagConfig(**overrides)
+
+    def test_ephemeral_chroma_is_explicit(self):
+        config = RagConfig(chroma_dir=None)
+        self.assertIsNone(config.chroma_dir)
+
+
 class LexicalTests(unittest.TestCase):
     def test_accents_are_ignored_and_no_overlap_scores_zero(self):
         index = TfidfIndex(["DESCRIPCIÓN del escaneo de puertos", "copia de seguridad nocturna"])
