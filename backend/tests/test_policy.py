@@ -65,13 +65,14 @@ class PolicyEngineTests(unittest.TestCase):
 
     def test_action_limit_is_recorded_after_execution(self):
         engine = self.engine()
-        self.assertEqual(
-            engine.evaluate(proposal()).decision.type,
-            DecisionType.AUTONOMOUS,
-        )
-        engine.record_autonomous_action()
+        for _ in range(3):
+            self.assertEqual(
+                engine.evaluate(proposal()).decision.type,
+                DecisionType.AUTONOMOUS,
+            )
+            engine.record_autonomous_action()
         result = engine.evaluate(proposal())
-        self.assertEqual(result.decision.type, DecisionType.AUTONOMOUS)
+        self.assertEqual(result.decision.type, DecisionType.APPROVAL_REQUIRED)
 
     def test_invalid_proposals_are_rejected(self):
         invalid = (
@@ -99,9 +100,38 @@ class PolicyEngineTests(unittest.TestCase):
         result = self.engine().evaluate(proposal(host_id="BACKEND"))
         self.assertEqual(result.decision.type, DecisionType.REJECTED)
 
+    def test_protected_host_matching_ignores_surrounding_whitespace(self):
+        result = self.engine().evaluate(proposal(host_id=" backend "))
+        self.assertEqual(result.decision.type, DecisionType.REJECTED)
+
+    def test_non_finite_scores_are_rejected(self):
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                result = self.engine().evaluate(proposal(anomaly_score=value))
+                self.assertEqual(result.decision.type, DecisionType.REJECTED)
+
+    def test_invalid_runtime_types_are_rejected(self):
+        invalid = (
+            proposal(anomaly_score="0.9"),
+            proposal(confidence=True),
+            proposal(ttl_min=True),
+            proposal(reversible=1),
+            proposal(host_exists="yes"),
+        )
+        for candidate in invalid:
+            with self.subTest(candidate=candidate):
+                self.assertEqual(
+                    self.engine().evaluate(candidate).decision.type,
+                    DecisionType.REJECTED,
+                )
+
     def test_invalid_configuration_is_rejected(self):
         with self.assertRaises(ValueError):
             PolicyEngine(config=PolicyConfig(max_ttl_min=10))
+
+    def test_empty_protected_hosts_are_rejected(self):
+        with self.assertRaises(ValueError):
+            PolicyEngine(config=PolicyConfig(protected_hosts=frozenset()))
 
 
 if __name__ == "__main__":

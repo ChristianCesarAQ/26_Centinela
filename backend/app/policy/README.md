@@ -28,9 +28,13 @@ autonomous / approval_required / log_only / rejected
 - `gateway`, `dns`, `backend` y `sensor` están protegidos y siempre se rechazan.
 - El host debe existir.
 - El score de anomalía y la confianza deben estar entre `0` y `1`.
+- Los valores no numéricos, booleanos y no finitos se rechazan sin lanzar una
+  excepción durante la evaluación.
 - La acción debe ser reversible.
 - El TTL por defecto es de 30 minutos.
 - El TTL explícito debe estar entre 1 y 30 minutos.
+- Los hosts protegidos se comparan sin distinguir mayúsculas y minúsculas ni
+  espacios externos; una configuración sin hosts protegidos es inválida.
 - Score alto (`>= 0.70`) y confianza alta (`>= 0.85`) permiten una acción
   autónoma si no se superaron 3 acciones autónomas en la última hora.
 - Score y confianza medios (`>= 0.40` y `>= 0.60`) requieren aprobación.
@@ -73,6 +77,10 @@ administrador, y volver a validar el estado del host antes de actuar.
 Después de una ejecución exitosa, la capa de actuación debe llamar a
 `record_autonomous_action()` para actualizar el límite horario. Evaluar una
 propuesta no consume el límite por sí solo.
+
+El límite se protege con un bloqueo dentro del proceso. La reserva atómica
+entre varios procesos y la persistencia después de reinicios quedan pendientes
+para la integración futura con almacenamiento compartido.
 
 `host_exists` debe provenir de un inventario confiable o de una consulta a la
 capa de actuación; no debe aceptarse como una afirmación sin verificar del LLM.
