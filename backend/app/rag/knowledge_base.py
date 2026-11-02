@@ -118,8 +118,16 @@ class KnowledgeBase:
         t0 = time.perf_counter()
         self.config = config
         self.documents = {d.id: d for d in load_documents(config.knowledge_dir)}
-        self.fragments: list[Fragment] = [f for d in self.documents.values() for f in split_sections(d)]
         self.embedder = embedder or SentenceTransformerEmbedder(config.model_name)
+        self.fragments: list[Fragment] = [
+            f
+            for d in self.documents.values()
+            for f in split_sections(
+                d,
+                max_tokens=self.embedder.max_tokens,
+                count_tokens=self.embedder.count_tokens,
+            )
+        ]
         self.client = client or self._make_client(config)
         self.fingerprint = self._fingerprint()
         self.collection, self.reindexed = self._sync_collection()

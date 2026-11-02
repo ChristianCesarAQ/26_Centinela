@@ -130,6 +130,35 @@ class CorpusTests(TempDirTest):
             load_documents(self.tmp / "no_existe")
 
 
+class RagConfigTests(unittest.TestCase):
+    def test_defaults_are_valid(self):
+        config = RagConfig()
+        self.assertEqual(config.top_k, 3)
+        self.assertEqual(config.rrf_k, 60)
+
+    def test_invalid_values_are_rejected(self):
+        invalid = (
+            {"model_name": ""},
+            {"collection": "   "},
+            {"top_k": 0},
+            {"top_k": True},
+            {"rrf_k": 0},
+            {"rrf_k": 1.5},
+            {"threshold": -0.1},
+            {"threshold": 1.1},
+            {"threshold": float("nan")},
+            {"threshold": float("inf")},
+        )
+        for overrides in invalid:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError):
+                    RagConfig(**overrides)
+
+    def test_ephemeral_chroma_is_explicit(self):
+        config = RagConfig(chroma_dir=None)
+        self.assertIsNone(config.chroma_dir)
+
+
 class LexicalTests(unittest.TestCase):
     def test_accents_are_ignored_and_no_overlap_scores_zero(self):
         index = TfidfIndex(["DESCRIPCIÓN del escaneo de puertos", "copia de seguridad nocturna"])
@@ -205,8 +234,31 @@ class KnowledgeBaseTests(TempDirTest):
 
     def test_fragments_longer_than_window_are_reported(self):
         kb = KnowledgeBase(self.config(), embedder=FakeEmbedder(max_tokens=8))
-        self.assertTrue(kb.over_window)
-        self.assertEqual(kb.status()["fragments_over_window"], kb.over_window)
+        self.assertFalse(kb.over_window)
+        self.assertGreater(len(kb.fragments), 4)
+        self.assertTrue(
+            all(
+                fragment.section.startswith(("DESCRIPCIÓN", "ACCIÓN TOMADA", "LECCIÓN"))
+                for fragment in kb.fragments
+                if "parte" in fragment.section
+            )
+        )
+
+    def test_long_sections_are_split_without_losing_document_context(self):
+        kb = KnowledgeBase(self.config(), embedder=FakeEmbedder(max_tokens=8))
+        description_parts = [
+            fragment
+            for fragment in kb.fragments
+            if fragment.doc_id == "Incidente_010" and "DESCRIPCIÓN" in fragment.section
+        ]
+        self.assertGreater(len(description_parts), 1)
+        self.assertTrue(
+            all(part.text for part in description_parts)
+        )
+        self.assertEqual(
+            [part.id for part in description_parts],
+            ["Incidente_010#1.0", "Incidente_010#1.1"],
+        )
 
 
 class ApiTests(TempDirTest):
