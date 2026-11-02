@@ -13,8 +13,10 @@ consulta ──┬─► modelo multilingüe ─► Chroma (coseno) ──► si
 ```
 
 1. El corpus (`backend/knowledge/*.txt`) se divide en **secciones**: cada bloque
-   separado por una línea en blanco, con el título del documento antepuesto.
-2. Cada consulta se busca en dos índices sobre esas secciones: el **semántico**
+   separado por una línea en blanco, con el título del documento antepuesto. Si
+   una sección supera la ventana de tokens del modelo, se divide en partes
+   tokenizadas y cada parte conserva el contexto del documento.
+2. Cada consulta se busca en dos índices sobre esos fragmentos: el **semántico**
    (Chroma con el modelo multilingüe) y el **léxico** (TF-IDF). Cada documento
    toma la similitud de su mejor sección.
 3. Los dos rankings se fusionan con **Reciprocal Rank Fusion** (`fusion.py`).
@@ -26,6 +28,63 @@ Al arrancar, el backend calcula una **huella** del modelo, la fragmentación y e
 corpus. Si coincide con la del índice guardado lo reutiliza; si no, lo
 reconstruye. Así nunca se consulta un índice construido con otro modelo, un
 error que Chroma no detecta por sí solo.
+
+## Relación entre los módulos
+
+El flujo actual está separado en capas:
+
+1. `config.py` define el modelo, las rutas, el tamaño de respuesta, la fusión y
+   el umbral. `RagConfig` rechaza valores inválidos antes de construir el índice.
+2. `corpus.py` lee los `.txt`, identifica el tipo y la fecha, y crea
+   `Fragment`. Cada fragmento corresponde a una sección; si supera la ventana
+   de tokens del modelo, se divide en partes que conservan el título y la
+   sección.
+3. `knowledge_base.py` coordina el flujo. Carga el corpus, genera embeddings,
+   sincroniza la colección de Chroma, crea el índice TF-IDF y combina los
+   resultados.
+4. `lexical.py` busca coincidencias exactas de términos técnicos. Es útil para
+   nombres de características, `SYN`, `nmap` y otros términos que una búsqueda
+   semántica puede pasar por alto.
+5. `fusion.py` combina el ranking semántico y el léxico mediante RRF. Después,
+   `knowledge_base.py` agrupa los resultados por documento y entrega el texto
+   completo de los documentos seleccionados.
+6. `main.py` crea una sola `KnowledgeBase` al iniciar FastAPI y expone
+   `/rag/query` y `/rag/status`. El RAG todavía no está conectado a LangGraph,
+   al sensor ni al Policy Engine.
+7. `evaluate.py` ejecuta consultas de regresión con el modelo real. `tests/`
+   prueba el comportamiento usando embeddings simulados para no descargar el
+   modelo durante las pruebas unitarias.
+
+El chunking solo cambia la unidad de indexación. No cambia los documentos que
+recibe el agente: la búsqueda usa fragmentos pequeños, pero la respuesta
+devuelve el documento completo.
+
+## Qué ocurre al iniciar el RAG
+
+```text
+RagConfig
+   |
+   v
+load_documents + split_sections
+   |
+   v
+embeddings de cada fragmento ──► colección Chroma
+   |
+   └──► TF-IDF de los mismos fragmentos
+                |
+consulta ───────┴──► rank semántico + rank léxico
+                              |
+                              v
+                       fusión RRF
+                              |
+                              v
+                 documentos completos + umbral
+```
+
+La colección persistente se reconstruye automáticamente cuando cambia el
+contenido, el modelo o `CHUNKER_VERSION`. Por eso una modificación del
+chunking no requiere borrar manualmente `chroma_data/`, aunque sí puede hacer
+que el siguiente arranque tarde más mientras recalcula los vectores.
 
 ## Decisiones y evidencia
 
@@ -92,9 +151,9 @@ funcionando: `/health` responde normal y `/rag/*` devuelve 503 con la causa.
 1. Crear un `.txt` en `backend/knowledge/`, guardado en **UTF-8**: título en la
    primera línea y secciones separadas por una línea en blanco, cada una con su
    nombre en la primera línea (ver los incidentes existentes).
-2. Mantener cada sección corta: la ventana del modelo es de 128 tokens y la
-   sección más larga actual mide 125. `GET /rag/status` lista en
-   `fragments_over_window` las que se pasan; esas hay que dividirlas.
+2. Mantener las secciones razonablemente cortas. El sistema divide
+   automáticamente las que superen la ventana del modelo y
+   `GET /rag/status` informa cualquier fragmento que aún exceda el límite.
 3. Reconstruir el backend: `docker compose up -d --build backend`. El índice se
    reconstruye solo al detectar el cambio.
 4. Agregar a `rag_eval/consultas_eval.json` consultas que tengan el documento
@@ -105,16 +164,26 @@ funcionando: `/health` responde normal y `/rag/*` devuelve 503 con la causa.
 Desde la raíz del repositorio, en PowerShell:
 
 ```powershell
-# Pruebas unitarias (embeddings simulados, segundos)
-docker run --rm -v "${PWD}\backend:/work" -w /work centinela-backend python -m unittest discover -s tests -v
+# Pruebas unitarias del RAG (embeddings simulados, no descargan el modelo)
+docker compose run --rm backend python -m unittest tests.test_rag -v
+```
 
-# Evaluación de regresión con el modelo real y las consultas de rag_eval/
-docker run --rm -v "${PWD}\backend:/work" -w /work centinela-backend python -m app.rag.evaluate
+Esta prueba verifica el corpus, el chunking, la configuración, TF-IDF, la
+fusión, la persistencia y reconstrucción de Chroma, además de los endpoints
+`/rag/query` y `/rag/status`.
+
+Para comprobar la calidad con el modelo real:
+
+```powershell
+docker compose run --rm backend python -m app.rag.evaluate
 ```
 
 Con el corpus y las consultas actuales, la evaluación debe dar **Hit@1 0.67,
 Hit@3 1.00 y MRR 0.83**: el mismo resultado que la evaluación de modelos. Si
 algún cambio baja la calidad de los mínimos, termina con `REGRESION`.
+
+Docker Desktop debe estar iniciado. La primera ejecución puede tardar porque la
+imagen o el modelo todavía pueden no estar disponibles localmente.
 
 ## Limitaciones
 

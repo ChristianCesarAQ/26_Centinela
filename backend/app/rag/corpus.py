@@ -1,8 +1,8 @@
 """Carga del corpus (backend/knowledge/*.txt) y fragmentación por secciones.
 
-La fragmentación es la misma que se evaluó en rag_eval/ (estrategia "secciones"):
-cada bloque separado por una línea en blanco es un fragmento, y a cada uno se le
-antepone el título del documento para que no pierda su contexto.
+Cada bloque separado por una línea en blanco es una sección. Las secciones que
+superan la ventana del embedder se dividen en partes tokenizadas y conservan el
+título del documento para no perder contexto.
 """
 
 from __future__ import annotations
@@ -11,13 +11,14 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass
+from collections.abc import Callable
 from pathlib import Path
 
 log = logging.getLogger(__name__)
 
 # Cambiar la forma de fragmentar obliga a reindexar: esta versión forma parte de
 # la huella del índice.
-CHUNKER_VERSION = "secciones-v1"
+CHUNKER_VERSION = "secciones-token-v2"
 
 
 @dataclass(frozen=True)
@@ -80,11 +81,64 @@ def load_documents(folder: Path) -> list[Document]:
     return documents
 
 
-def split_sections(doc: Document) -> list[Fragment]:
+def _split_text_by_tokens(
+    text: str,
+    max_tokens: int,
+    count_tokens: Callable[[str], int | None],
+    prefix: str = "",
+) -> list[str]:
+    words = text.split()
+    chunks: list[str] = []
+    current: list[str] = []
+
+    for word in words:
+        body = " ".join([*current, word])
+        candidate = f"{prefix}\n{body}" if prefix else body
+        token_count = count_tokens(candidate)
+        if current and token_count is not None and token_count > max_tokens:
+            body = " ".join(current)
+            chunks.append(f"{prefix}\n{body}" if prefix else body)
+            current = [word]
+        else:
+            current.append(word)
+
+    if current:
+        body = " ".join(current)
+        chunks.append(f"{prefix}\n{body}" if prefix else body)
+    return chunks
+
+
+def split_sections(
+    doc: Document,
+    max_tokens: int | None = None,
+    count_tokens: Callable[[str], int | None] | None = None,
+) -> list[Fragment]:
     blocks = [b.strip() for b in re.split(r"\n\s*\n", doc.text) if b.strip()]
     fragments = []
     for i, block in enumerate(blocks):
         section = "encabezado" if i == 0 else block.splitlines()[0].strip()
-        text = block if i == 0 else f"{doc.title}\n{block}"
-        fragments.append(Fragment(f"{doc.id}#{i}", doc.id, section, text))
+        prefix = "" if i == 0 else doc.title
+        text = block if not prefix else f"{prefix}\n{block}"
+        if max_tokens and count_tokens and count_tokens(text) > max_tokens:
+            parts = _split_text_by_tokens(block, max_tokens, count_tokens, prefix)
+        else:
+            parts = [text]
+
+        for part_index, part in enumerate(parts):
+            part_section = section
+            if len(parts) > 1:
+                part_section = f"{section} (parte {part_index + 1}/{len(parts)})"
+            fragment_id = (
+                f"{doc.id}#{i}"
+                if len(parts) == 1
+                else f"{doc.id}#{i}.{part_index}"
+            )
+            fragments.append(
+                Fragment(
+                    fragment_id,
+                    doc.id,
+                    part_section,
+                    part,
+                )
+            )
     return fragments

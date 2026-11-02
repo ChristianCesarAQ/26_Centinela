@@ -234,8 +234,31 @@ class KnowledgeBaseTests(TempDirTest):
 
     def test_fragments_longer_than_window_are_reported(self):
         kb = KnowledgeBase(self.config(), embedder=FakeEmbedder(max_tokens=8))
-        self.assertTrue(kb.over_window)
-        self.assertEqual(kb.status()["fragments_over_window"], kb.over_window)
+        self.assertFalse(kb.over_window)
+        self.assertGreater(len(kb.fragments), 4)
+        self.assertTrue(
+            all(
+                fragment.section.startswith(("DESCRIPCIÓN", "ACCIÓN TOMADA", "LECCIÓN"))
+                for fragment in kb.fragments
+                if "parte" in fragment.section
+            )
+        )
+
+    def test_long_sections_are_split_without_losing_document_context(self):
+        kb = KnowledgeBase(self.config(), embedder=FakeEmbedder(max_tokens=8))
+        description_parts = [
+            fragment
+            for fragment in kb.fragments
+            if fragment.doc_id == "Incidente_010" and "DESCRIPCIÓN" in fragment.section
+        ]
+        self.assertGreater(len(description_parts), 1)
+        self.assertTrue(
+            all(part.text for part in description_parts)
+        )
+        self.assertEqual(
+            [part.id for part in description_parts],
+            ["Incidente_010#1.0", "Incidente_010#1.1"],
+        )
 
 
 class ApiTests(TempDirTest):
