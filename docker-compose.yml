@@ -34,6 +34,14 @@ services:
       - HF_HUB_OFFLINE=1           # el modelo viene dentro de la imagen: nada se descarga en ejecución
       - TRANSFORMERS_OFFLINE=1
       - ANONYMIZED_TELEMETRY=False # Chroma sin telemetría
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-centinela}
+      - POSTGRES_USER=${POSTGRES_USER:-centinela}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD antes de iniciar PostgreSQL}
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
       - chroma-data:/app/chroma_data   # índice vectorial persistente entre reinicios
     ports:
