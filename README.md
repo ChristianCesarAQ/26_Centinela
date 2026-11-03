@@ -57,8 +57,13 @@ Centinela/
 ```bash
 git clone https://github.com/ChristianCesarAQ/Centinela.git
 cd Centinela
+Copy-Item .env.example .env
 docker compose up -d --build
 ```
+
+El backend ejecuta las migraciones de Alembic antes de iniciar la API. El
+archivo `.env` es local y no debe subirse al repositorio; usa `.env.example`
+como plantilla.
 
 Esto levanta:
 
@@ -71,6 +76,8 @@ Verifica que todo esté arriba con:
 
 ```bash
 docker compose ps
+curl http://localhost:8000/health
+curl http://localhost:8000/health/ready
 ```
 
 ## Probar un ataque simulado
