@@ -7,6 +7,7 @@ from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index,
     Integer, LargeBinary, String, Text, UniqueConstraint, Uuid, false, func, true,
 )
+from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
@@ -41,7 +42,7 @@ class Sensor(Base):
 class Host(Base):
     __tablename__ = "hosts"
     host_id: Mapped[int] = mapped_column(primary_key=True)
-    ip_address: Mapped[str] = mapped_column(String(45), unique=True)
+    ip_address: Mapped[str] = mapped_column(INET, unique=True)
     hostname: Mapped[str | None] = mapped_column(String(255), unique=True)
     is_protected: Mapped[bool] = mapped_column(Boolean, server_default=false())
     first_seen: Mapped[datetime] = mapped_column(TZ)
@@ -51,22 +52,49 @@ class Host(Base):
 class Alert(Base):
     __tablename__ = "alerts"
     alert_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
-    sensor_id: Mapped[int] = mapped_column(ForeignKey("sensors.sensor_id", ondelete="RESTRICT"))
-    host_id: Mapped[int] = mapped_column(ForeignKey("hosts.host_id", ondelete="RESTRICT"))
+    sensor_id: Mapped[int] = mapped_column(
+        ForeignKey("sensors.sensor_id", ondelete="RESTRICT"))
+    host_id: Mapped[int] = mapped_column(
+        ForeignKey("hosts.host_id", ondelete="RESTRICT"))
     observed_at: Mapped[datetime] = mapped_column(TZ)
     window_start: Mapped[datetime] = mapped_column(TZ)
     window_end: Mapped[datetime] = mapped_column(TZ)
     anomaly_score: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(24), server_default="received")
     received_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
     __table_args__ = (
-        CheckConstraint("anomaly_score >= 0 AND anomaly_score <= 1", name="ck_alerts_score"),
+        CheckConstraint(
+            "anomaly_score >= 0 AND anomaly_score <= 1", name="ck_alerts_score"),
         CheckConstraint("window_end > window_start", name="ck_alerts_window"),
         CheckConstraint("observed_at >= window_start AND observed_at <= window_end",
                         name="ck_alerts_observed_in_window"),
-        UniqueConstraint("sensor_id", "host_id", "window_start", "window_end", name="uq_alerts_window"),
+        CheckConstraint(
+            "status IN ('received', 'pending_approval', 'approved', 'rejected', "
+            "'contained', 'reverted', 'logged')",
+            name="ck_alerts_status"),
+        UniqueConstraint("sensor_id", "host_id", "window_start",
+                         "window_end", name="uq_alerts_window"),
         Index("ix_alerts_host_id", "host_id"),
         Index("ix_alerts_sensor_id", "sensor_id"),
         Index("ix_alerts_observed_at", "observed_at"),
+    )
+
+
+class AlertStatusHistory(Base):
+    """Historial append-only de las transiciones de una alerta"""
+
+    __tablename__ = "alert_status_history"
+    history_id: Mapped[int] = mapped_column(primary_key=True)
+    alert_id: Mapped[UUID] = mapped_column(
+        ForeignKey("alerts.alert_id", ondelete="RESTRICT"))
+    old_status: Mapped[str | None] = mapped_column(String(24))
+    new_status: Mapped[str] = mapped_column(String(24))
+    changed_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"))
+    reason: Mapped[str | None] = mapped_column(Text)
+    changed_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    __table_args__ = (
+        Index("ix_alert_status_history_alert_changed", "alert_id", "changed_at"),
     )
 
 
@@ -97,8 +125,10 @@ class PolicyDecision(Base):
     """
     __tablename__ = "policy_decisions"
     decision_id: Mapped[int] = mapped_column(primary_key=True)
-    alert_id: Mapped[UUID] = mapped_column(ForeignKey("alerts.alert_id", ondelete="RESTRICT"))
-    target_host_id: Mapped[int | None] = mapped_column(ForeignKey("hosts.host_id", ondelete="RESTRICT"))
+    alert_id: Mapped[UUID] = mapped_column(
+        ForeignKey("alerts.alert_id", ondelete="RESTRICT"))
+    target_host_id: Mapped[int | None] = mapped_column(
+        ForeignKey("hosts.host_id", ondelete="RESTRICT"))
     proposed_action: Mapped[str] = mapped_column(String(64))
     confidence: Mapped[float | None] = mapped_column(Float)
     reversible: Mapped[bool] = mapped_column(Boolean)
@@ -111,25 +141,30 @@ class PolicyDecision(Base):
         CheckConstraint(
             "decision_type IN ('autonomous', 'approval_required', 'log_only', 'rejected')",
             name="ck_decisions_type"),
-        CheckConstraint("autonomous_actions_in_window >= 0", name="ck_decisions_count"),
+        CheckConstraint("autonomous_actions_in_window >= 0",
+                        name="ck_decisions_count"),
         Index("ix_policy_decisions_alert_id", "alert_id"),
         Index("ix_policy_decisions_target_host_id", "target_host_id"),
-        Index("ix_policy_decisions_type_evaluated", "decision_type", "evaluated_at"),
+        Index("ix_policy_decisions_type_evaluated",
+              "decision_type", "evaluated_at"),
     )
 
 
-class DecisionApproval(Base):
-    __tablename__ = "decision_approvals"
-    approval_id: Mapped[int] = mapped_column(primary_key=True)
+class DecisionReview(Base):
+    __tablename__ = "decision_reviews"
+    review_id: Mapped[int] = mapped_column(primary_key=True)
     decision_id: Mapped[int] = mapped_column(
-        ForeignKey("policy_decisions.decision_id", ondelete="RESTRICT"), unique=True)
-    reviewed_by: Mapped[int] = mapped_column(ForeignKey("users.user_id", ondelete="RESTRICT"))
+        ForeignKey("policy_decisions.decision_id", ondelete="RESTRICT"))
+    reviewed_by: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"))
     outcome: Mapped[str] = mapped_column(String(16))
     comment: Mapped[str | None] = mapped_column(Text)
     reviewed_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
     __table_args__ = (
-        CheckConstraint("outcome IN ('approved', 'denied')", name="ck_approvals_outcome"),
-        Index("ix_decision_approvals_reviewed_by", "reviewed_by"),
+        CheckConstraint("outcome IN ('approved', 'denied')",
+                        name="ck_reviews_outcome"),
+        Index("ix_decision_reviews_decision_id", "decision_id"),
+        Index("ix_decision_reviews_reviewed_by", "reviewed_by"),
     )
 
 
@@ -159,11 +194,13 @@ class Action(Base):
 class AuditEvent(Base):
     __tablename__ = "audit_events"
     audit_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.user_id", ondelete="RESTRICT"))
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"))
     event_type: Mapped[str] = mapped_column(String(64))
     entity_type: Mapped[str] = mapped_column(String(32))
     entity_id: Mapped[str] = mapped_column(String(64))
-    details_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)  # AES-256-GCM (futuro)
+    details_ciphertext: Mapped[bytes | None] = mapped_column(
+        LargeBinary)  # AES-256-GCM (futuro)
     details_nonce: Mapped[bytes | None] = mapped_column(LargeBinary)
     occurred_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
     __table_args__ = (

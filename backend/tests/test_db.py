@@ -10,8 +10,21 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.database import get_engine
-from app.db.models import Action, Alert, AlertFeatures, Host, PolicyDecision, Sensor
-from app.db.repository import UnknownSensorError, save_alert
+from app.db.models import (
+    Action,
+    Alert,
+    AlertFeatures,
+    AlertStatusHistory,
+    Host,
+    PolicyDecision,
+    Sensor,
+)
+from app.db.repository import (
+    InvalidAlertTransition,
+    UnknownSensorError,
+    save_alert,
+    transition_alert,
+)
 from tests.test_alerts import valid_alert
 
 
@@ -48,7 +61,17 @@ class PersistenceTests(unittest.TestCase):
         stored = self.session.get(Alert, alert.alert_id)
         self.assertIsNotNone(stored)
         self.assertEqual(self.session.get(AlertFeatures, alert.alert_id).syn_count, 121)
-        self.assertEqual(self.session.get(Host, stored.host_id).ip_address, "172.19.0.6")
+        self.assertEqual(
+            str(self.session.get(Host, stored.host_id).ip_address),
+            "172.19.0.6",
+        )
+        self.assertEqual(stored.status, "received")
+        history = self.session.scalars(
+            select(AlertStatusHistory).where(
+                AlertStatusHistory.alert_id == alert.alert_id)
+        ).all()
+        self.assertEqual([(item.old_status, item.new_status) for item in history],
+                         [(None, "received")])
 
     def test_same_alert_is_not_duplicated(self):
         alert = self._alert()
@@ -104,6 +127,44 @@ class PersistenceTests(unittest.TestCase):
             .join(Action, Action.decision_id == PolicyDecision.decision_id)
             .where(Action.action_id == action.action_id))
         self.assertEqual(linked, alert.alert_id)
+
+    def test_alert_status_transition_is_recorded(self):
+        alert = self._alert()
+        save_alert(self.session, alert)
+        self.assertEqual(
+            transition_alert(
+                self.session,
+                alert.alert_id,
+                "pending_approval",
+                "Requiere revisión humana",
+            ),
+            "pending_approval",
+        )
+        self.assertEqual(
+            transition_alert(
+                self.session, alert.alert_id, "approved", "Aprobada por operador"),
+            "approved",
+        )
+        stored = self.session.get(Alert, alert.alert_id)
+        self.assertEqual(stored.status, "approved")
+        history = self.session.scalars(
+            select(AlertStatusHistory).where(
+                AlertStatusHistory.alert_id == alert.alert_id)
+        ).all()
+        self.assertEqual(
+            [(item.old_status, item.new_status) for item in history],
+            [
+                (None, "received"),
+                ("received", "pending_approval"),
+                ("pending_approval", "approved"),
+            ],
+        )
+
+    def test_invalid_alert_status_transition_is_rejected(self):
+        alert = self._alert()
+        save_alert(self.session, alert)
+        with self.assertRaises(InvalidAlertTransition):
+            transition_alert(self.session, alert.alert_id, "contained")
 
 
 if __name__ == "__main__":

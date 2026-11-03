@@ -8,11 +8,38 @@ from sqlalchemy.orm import Session
 
 from app.alerts import AnomalyAlert
 
-from .models import Alert, AlertFeatures, AuditEvent, Host, Sensor
+from .models import (
+    Alert,
+    AlertFeatures,
+    AlertStatusHistory,
+    AuditEvent,
+    Host,
+    Sensor,
+    User,
+)
 
 
 class UnknownSensorError(LookupError):
     """El sensor no está registrado (o está inactivo)."""
+
+
+class UnknownAlertError(LookupError):
+    """La alerta no existe."""
+
+
+class InvalidAlertTransition(ValueError):
+    """La alerta no puede pasar al estado solicitado."""
+
+
+ALERT_TRANSITIONS = {
+    "received": {"pending_approval", "logged"},
+    "pending_approval": {"approved", "rejected"},
+    "approved": {"contained", "rejected"},
+    "contained": {"reverted"},
+    "rejected": set(),
+    "reverted": set(),
+    "logged": set(),
+}
 
 
 def upsert_host(session: Session, ip: str, seen_at) -> int:
@@ -49,6 +76,7 @@ def save_alert(session: Session, alert: AnomalyAlert) -> bool:
             window_start=alert.window_start,
             window_end=alert.window_end,
             anomaly_score=alert.anomaly_score,
+            status="received",
         )
         .on_conflict_do_nothing()  # mismo alert_id o misma ventana sensor+host
         .returning(Alert.alert_id)
@@ -58,6 +86,12 @@ def save_alert(session: Session, alert: AnomalyAlert) -> bool:
         return False
 
     session.add(AlertFeatures(alert_id=alert.alert_id, **alert.features.model_dump()))
+    session.add(AlertStatusHistory(
+        alert_id=alert.alert_id,
+        old_status=None,
+        new_status="received",
+        reason="Alerta recibida del sensor",
+    ))
     session.add(AuditEvent(
         event_type="alert_received",
         entity_type="alert",
@@ -65,3 +99,41 @@ def save_alert(session: Session, alert: AnomalyAlert) -> bool:
     ))
     session.flush()
     return True
+
+
+def transition_alert(
+    session: Session,
+    alert_id,
+    new_status: str,
+    reason: str | None = None,
+    changed_by: int | None = None,
+) -> str:
+    """Cambia el estado de una alerta y registra la transición atómicamente."""
+    if new_status not in ALERT_TRANSITIONS:
+        raise InvalidAlertTransition(f"Estado desconocido: {new_status}")
+
+    alert = session.scalar(
+        select(Alert).where(Alert.alert_id == alert_id).with_for_update())
+    if alert is None:
+        raise UnknownAlertError(f"Alerta no encontrada: {alert_id}")
+    if new_status not in ALERT_TRANSITIONS[alert.status]:
+        raise InvalidAlertTransition(
+            f"No se puede pasar de {alert.status} a {new_status}")
+    if changed_by is not None:
+        user_exists = session.scalar(
+            select(func.count()).select_from(User).where(User.user_id == changed_by)
+        )
+        if not user_exists:
+            raise ValueError(f"Usuario no encontrado: {changed_by}")
+
+    old_status = alert.status
+    alert.status = new_status
+    session.add(AlertStatusHistory(
+        alert_id=alert_id,
+        old_status=old_status,
+        new_status=new_status,
+        changed_by=changed_by,
+        reason=reason,
+    ))
+    session.flush()
+    return new_status
