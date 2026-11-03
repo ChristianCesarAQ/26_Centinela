@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.rag import KnowledgeBase, RagConfig, SearchResult
 
-logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
+logging.basicConfig(level=logging.WARNING,
+                    format="%(levelname)s:     %(name)s - %(message)s")
 logging.getLogger("app").setLevel(logging.INFO)
 log = logging.getLogger("app.main")
 
@@ -37,14 +38,21 @@ app = FastAPI(title="Centinela-IA", lifespan=lifespan)
 
 @app.get("/health")
 def health():
+    """Health check de vida: confirma q proceso HTTP está funcionando"""
+    return {"status": "ok"}
+
+
+@app.get("/health/ready")
+def readiness():
+    """Readiness check: confirma que la base de datos acepta conexiones"""
     try:
         with get_engine().connect() as connection:
             connection.execute(text("SELECT 1"))
     except Exception:
         log.exception("Fallo la conexión a la base de datos")
-        raise HTTPException(status_code=503, detail="Base de datos no disponible")
-    return {"status": "ok"}
-
+        raise HTTPException(
+            status_code=503, detail="Base de datos no disponible")
+    return {"status": "ready"}
 
 
 class RagQuery(BaseModel):
@@ -55,7 +63,8 @@ class RagQuery(BaseModel):
                   "ventana de 10 segundos. Envió 130 paquetes SYN y no recibió ninguna respuesta "
                   "SYN-ACK. Score de anomalía: 0.81 (alto)."],
     )
-    top_k: int | None = Field(default=None, ge=1, le=10, description="Documentos a devolver (por defecto 3)")
+    top_k: int | None = Field(
+        default=None, ge=1, le=10, description="Documentos a devolver (por defecto 3)")
 
     @field_validator("text")
     @classmethod
