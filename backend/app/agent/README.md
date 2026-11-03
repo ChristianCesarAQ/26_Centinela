@@ -1,0 +1,144 @@
+# Orquestador de alertas (LangGraph)
+
+Procesa una alerta validada, consulta el RAG, pide un análisis al modelo de
+lenguaje y envía una propuesta estructurada al Policy Engine. **No ejecuta
+acciones**: termina en la decisión de política y la registra. No importa MCP ni
+Docker.
+
+## Flujo
+
+```text
+recibir_alerta ──(alerta inválida / inventario caído)──────────┐
+      │                                                        │
+consultar_rag        (si falla: sigue sin contexto)            │
+      │                                                        │
+   analizar ──(el modelo falla o responde algo inválido)───────┤
+      │                                                        │
+generar_propuesta    (determinista)                            │
+      │                                                        │
+evaluar_politica     PolicyEngine.evaluate()                   │
+      │                                                        │
+registrar_resultado ◄──────────────────────────────────────────┘
+```
+
+| Nodo | Qué hace |
+|---|---|
+| `recibir_alerta` | Valida el contrato `AnomalyAlert` (instancia, JSON o dict) y resuelve el host en el inventario |
+| `consultar_rag` | Describe la alerta en lenguaje natural y busca incidentes y políticas |
+| `analizar` | Envía alerta + contexto al modelo y valida la respuesta con `LLMAssessment` |
+| `generar_propuesta` | Construye la `ActionProposal` con datos confiables |
+| `evaluar_politica` | Llama al Policy Engine; es el único destino de una propuesta |
+| `registrar_resultado` | Construye un `AnalysisRecord` y lo entrega al registrador |
+
+## Seguridad
+
+- El modelo no recibe `tools` ni funciones: solo puede devolver un objeto JSON.
+- La respuesta se valida con `LLMAssessment` (`strict`, `extra="forbid"`):
+  campos desconocidos, acciones distintas de `quarantine_host`, confianza fuera
+  de `[0, 1]`, tipos incorrectos o texto que no sea JSON se rechazan.
+- El modelo **no elige el host, el score ni la reversibilidad**. El host sale
+  del inventario, el score de la alerta y `reversible` es siempre `True`. El
+  modelo solo aporta confianza, TTL, justificación y precedentes.
+- Los `precedent_ids` deben estar entre los documentos que devolvió el RAG; si
+  el modelo cita uno inventado, la respuesta se rechaza.
+- La única arista que sale de `generar_propuesta` va a `evaluar_politica`
+  (verificado en las pruebas).
+- Ante cualquier error el análisis termina **sin propuesta** y queda registrado
+  como `failed` o `invalid_input`.
+- Los errores registrados guardan solo el tipo de excepción, nunca su mensaje:
+  el mensaje de un SDK puede incluir datos de credenciales. La clave del modelo
+  la lee el SDK de la variable de entorno; no pasa por el estado del grafo.
+
+## Manejo de errores
+
+| Situación | Resultado |
+|---|---|
+| Alerta que no cumple el contrato | `invalid_input`; no se consulta el RAG ni el modelo |
+| Inventario no disponible | `failed`; no se consulta el RAG ni el modelo |
+| RAG no disponible | Sigue sin contexto. La confianza se limita a `degraded_confidence_cap` (0,84), así que como mucho se pide aprobación |
+| RAG sin precedentes relevantes | Normal: el modelo recibe "no se encontraron precedentes" |
+| El modelo lanza una excepción | `failed`, sin propuesta |
+| Respuesta inválida del modelo | `failed`, sin propuesta |
+| El Policy Engine falla | `failed`, sin decisión |
+| El registrador falla | La excepción se propaga: un resultado sin registrar no debe usarse para actuar |
+
+Para que el modelo diga "no aislar" usa una confianza baja: el Policy Engine la
+convierte en `log_only`.
+
+## Puertos y adaptadores
+
+El grafo depende solo de las interfaces de `ports.py`. Cuando estén listas
+PostgreSQL y MCP, se cambian los adaptadores; los nodos y el grafo no cambian.
+
+| Puerto | Adaptador actual | Después |
+|---|---|---|
+| `ContextRetriever` | `KnowledgeBaseRetriever` sobre `KnowledgeBase.search` | Igual |
+| `AssessmentModel` | `OpenAIChatModel` (SDK de OpenAI o servidor compatible) | Igual |
+| `PolicyEvaluator` | `PolicyEngine` (una sola instancia por proceso) | El mismo, con el contador de acciones en PostgreSQL |
+| `HostInventory` | `StaticHostInventory` (mapa IP → nombre) | Tabla de hosts en PostgreSQL |
+| `AnalysisRecorder` | `LoggingAnalysisRecorder` / `InMemoryAnalysisRecorder` | Bitácora en PostgreSQL |
+
+### Inventario: IP frente a nombre
+
+`AnomalyAlert.host_id` es una IP, pero el Policy Engine compara la lista
+protegida por nombre (`gateway`, `dns`, `backend`, `sensor`). Por eso el
+inventario traduce la IP al nombre canónico antes de crear la propuesta. Una IP
+que no esté en el inventario se envía como `host_exists=False` y el Policy
+Engine la rechaza. Los hosts protegidos deben figurar en el inventario con su IP.
+
+### Contrato con la bitácora
+
+`AnalysisRecord` (en `models.py`) es lo que se registra de cada análisis: campos
+planos y sin secretos, pensados para mapearse a una tabla. Incluye la
+confianza del modelo (`model_confidence`) y la que recibió el Policy Engine
+(`confidence`), que difieren cuando el RAG no estaba disponible.
+
+## Uso
+
+```python
+from app.agent import AgentDependencies, AlertAgent
+from app.agent.adapters import (
+    KnowledgeBaseRetriever, LoggingAnalysisRecorder, OpenAIChatModel, StaticHostInventory,
+)
+from app.policy import PolicyEngine
+
+agent = AlertAgent(AgentDependencies(
+    retriever=KnowledgeBaseRetriever(app.state.kb),
+    model=OpenAIChatModel.from_env(),
+    policy=PolicyEngine(),
+    inventory=StaticHostInventory({"172.18.0.3": "client-b"}),
+    recorder=LoggingAnalysisRecorder(),
+))
+record = agent.analyze(alert)  # AnomalyAlert, JSON o dict
+record.decision_type           # autonomous / approval_required / log_only / rejected / None
+```
+
+Si el `PolicyEngine` usa umbrales distintos a los por defecto, crea la
+configuración con `AgentConfig.for_policy(policy.config)`. `AlertAgent` se niega
+a arrancar si el tope de confianza sin RAG permitiría una acción autónoma.
+
+Todavía no hay un endpoint ni conexión con el sensor; `main.py` no crea el
+agente.
+
+## Configuración del modelo
+
+| Variable | Uso |
+|---|---|
+| `OPENAI_API_KEY` | Clave del proveedor (la lee el SDK) |
+| `OPENAI_BASE_URL` | Opcional: servidor compatible con la API de OpenAI |
+| `AGENT_MODEL` | Obligatoria: nombre del modelo |
+| `AGENT_TEMPERATURE` | Opcional; si no se define no se envía |
+| `AGENT_TIMEOUT_S` | Tiempo máximo por llamada (por defecto 30) |
+| `AGENT_MAX_RETRIES` | Reintentos del SDK (por defecto 1) |
+
+## Pruebas
+
+```powershell
+docker compose run --rm backend python -m unittest tests.test_agent -v
+```
+
+Usan un RAG, un modelo y un inventario simulados con el Policy Engine real. No
+descargan modelos ni llaman a ningún LLM. Cubren el flujo completo, la consulta
+al RAG con los datos de la alerta, respuestas inválidas del modelo, errores del
+RAG, del modelo, del inventario y de la política, hosts protegidos o
+desconocidos, y que el paquete no importe MCP ni Docker.
