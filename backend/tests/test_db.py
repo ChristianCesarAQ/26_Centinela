@@ -1,0 +1,110 @@
+"""Pruebas de persistencia. Requieren PostgreSQL con migraciones aplicadas."""
+
+import os
+import unittest
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.db.database import get_engine
+from app.db.models import Action, Alert, AlertFeatures, Host, PolicyDecision, Sensor
+from app.db.repository import UnknownSensorError, save_alert
+from tests.test_alerts import valid_alert
+
+
+@unittest.skipUnless(os.environ.get("DATABASE_URL"), "DATABASE_URL no definida")
+class PersistenceTests(unittest.TestCase):
+    def setUp(self):
+        self.connection = get_engine().connect()
+        self.outer = self.connection.begin()
+        self.session = Session(bind=self.connection,
+                               join_transaction_mode="create_savepoint")
+        sensor = Sensor(name="sensor-test")
+        self.session.add(sensor)
+        self.session.flush()
+        self.sensor_pk = sensor.sensor_id
+
+    def tearDown(self):
+        self.session.close()
+        self.outer.rollback()
+        self.connection.close()
+
+    def _alert(self, **overrides):
+        return valid_alert(sensor_id="sensor-test", **overrides)
+
+    def _alerts_of_test_sensor(self):
+        return self.session.scalar(
+            select(func.count()).select_from(Alert).where(Alert.sensor_id == self.sensor_pk))
+
+    def test_connection(self):
+        self.assertEqual(self.session.execute(text("SELECT 1")).scalar_one(), 1)
+
+    def test_saves_valid_alert_with_features_and_host(self):
+        alert = self._alert()
+        self.assertTrue(save_alert(self.session, alert))
+        stored = self.session.get(Alert, alert.alert_id)
+        self.assertIsNotNone(stored)
+        self.assertEqual(self.session.get(AlertFeatures, alert.alert_id).syn_count, 121)
+        self.assertEqual(self.session.get(Host, stored.host_id).ip_address, "172.19.0.6")
+
+    def test_same_alert_is_not_duplicated(self):
+        alert = self._alert()
+        self.assertTrue(save_alert(self.session, alert))
+        self.assertFalse(save_alert(self.session, alert))
+        self.assertEqual(self._alerts_of_test_sensor(), 1)
+
+    def test_same_window_with_new_uuid_is_not_duplicated(self):
+        self.assertTrue(save_alert(self.session, self._alert()))
+        self.assertFalse(save_alert(self.session, self._alert()))  # otro UUID, misma ventana
+        self.assertEqual(self._alerts_of_test_sensor(), 1)
+
+    def test_unknown_sensor_is_rejected(self):
+        with self.assertRaises(UnknownSensorError):
+            save_alert(self.session, valid_alert(sensor_id="no-existe"))
+
+    def test_rollback_leaves_nothing_saved(self):
+        alert = self._alert()
+        with self.assertRaises(RuntimeError):
+            with self.session.begin_nested():
+                save_alert(self.session, alert)
+                raise RuntimeError("fallo simulado")
+        self.assertIsNone(self.session.get(Alert, alert.alert_id))
+        self.assertEqual(self._alerts_of_test_sensor(), 0)
+
+    def test_foreign_key_is_enforced(self):
+        with self.assertRaises(IntegrityError):
+            with self.session.begin_nested():
+                self.session.add(PolicyDecision(
+                    alert_id=uuid4(), proposed_action="quarantine_host",
+                    reversible=True, decision_type="log_only", reason="x",
+                    autonomous_actions_in_window=0))
+                self.session.flush()
+
+    def test_decision_and_action_link_to_their_alert(self):
+        alert = self._alert()
+        save_alert(self.session, alert)
+        host_id = self.session.get(Alert, alert.alert_id).host_id
+        decision = PolicyDecision(
+            alert_id=alert.alert_id, target_host_id=host_id,
+            proposed_action="quarantine_host", confidence=0.9, reversible=True,
+            ttl_min=30, decision_type="autonomous", reason="prueba",
+            autonomous_actions_in_window=0)
+        self.session.add(decision)
+        self.session.flush()
+        action = Action(decision_id=decision.decision_id, action_type="quarantine_host")
+        self.session.add(action)
+        self.session.flush()
+
+        linked = self.session.scalar(
+            select(Alert.alert_id)
+            .join(PolicyDecision, PolicyDecision.alert_id == Alert.alert_id)
+            .join(Action, Action.decision_id == PolicyDecision.decision_id)
+            .where(Action.action_id == action.action_id))
+        self.assertEqual(linked, alert.alert_id)
+
+
+if __name__ == "__main__":
+    unittest.main()

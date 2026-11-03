@@ -34,8 +34,13 @@ services:
       - HF_HUB_OFFLINE=1           # el modelo viene dentro de la imagen: nada se descarga en ejecución
       - TRANSFORMERS_OFFLINE=1
       - ANONYMIZED_TELEMETRY=False # Chroma sin telemetría
+      - DATABASE_URL=postgresql+psycopg://${POSTGRES_USER:-centinela}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-centinela}
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
       - chroma-data:/app/chroma_data   # índice vectorial persistente entre reinicios
+      - ./tests:/app/tests 
     ports:
       - "8000:8000"
     networks:

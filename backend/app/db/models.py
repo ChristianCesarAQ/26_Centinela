@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import (
+    BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index,
+    Integer, LargeBinary, String, Text, UniqueConstraint, Uuid, false, func, true,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .base import Base
+
+TZ = DateTime(timezone=True)
+NOW = func.now()
+
+
+class User(Base):
+    __tablename__ = "users"
+    user_id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(16))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    __table_args__ = (
+        CheckConstraint("role IN ('admin', 'analyst')", name="ck_users_role"),
+    )
+
+
+class Sensor(Base):
+    __tablename__ = "sensors"
+    sensor_id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    interface: Mapped[str | None] = mapped_column(String(64))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+
+
+class Host(Base):
+    __tablename__ = "hosts"
+    host_id: Mapped[int] = mapped_column(primary_key=True)
+    ip_address: Mapped[str] = mapped_column(String(45), unique=True)
+    hostname: Mapped[str | None] = mapped_column(String(255), unique=True)
+    is_protected: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    first_seen: Mapped[datetime] = mapped_column(TZ)
+    last_seen: Mapped[datetime] = mapped_column(TZ)
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+    alert_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    sensor_id: Mapped[int] = mapped_column(ForeignKey("sensors.sensor_id", ondelete="RESTRICT"))
+    host_id: Mapped[int] = mapped_column(ForeignKey("hosts.host_id", ondelete="RESTRICT"))
+    observed_at: Mapped[datetime] = mapped_column(TZ)
+    window_start: Mapped[datetime] = mapped_column(TZ)
+    window_end: Mapped[datetime] = mapped_column(TZ)
+    anomaly_score: Mapped[float] = mapped_column(Float)
+    received_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    __table_args__ = (
+        CheckConstraint("anomaly_score >= 0 AND anomaly_score <= 1", name="ck_alerts_score"),
+        CheckConstraint("window_end > window_start", name="ck_alerts_window"),
+        CheckConstraint("observed_at >= window_start AND observed_at <= window_end",
+                        name="ck_alerts_observed_in_window"),
+        UniqueConstraint("sensor_id", "host_id", "window_start", "window_end", name="uq_alerts_window"),
+        Index("ix_alerts_host_id", "host_id"),
+        Index("ix_alerts_sensor_id", "sensor_id"),
+        Index("ix_alerts_observed_at", "observed_at"),
+    )
+
+
+class AlertFeatures(Base):
+    __tablename__ = "alert_features"
+    alert_id: Mapped[UUID] = mapped_column(
+        ForeignKey("alerts.alert_id", ondelete="RESTRICT"), primary_key=True)
+    dst_ports_distinct: Mapped[int] = mapped_column(Integer)
+    dst_ips_distinct: Mapped[int] = mapped_column(Integer)
+    syn_count: Mapped[int] = mapped_column(Integer)
+    syn_ack_ratio: Mapped[float] = mapped_column(Float)
+    pkt_count: Mapped[int] = mapped_column(Integer)
+    mean_pkt_size: Mapped[float] = mapped_column(Float)
+    __table_args__ = (
+        CheckConstraint(
+            "dst_ports_distinct >= 0 AND dst_ips_distinct >= 0 AND syn_count >= 0 "
+            "AND syn_ack_ratio >= 0 AND pkt_count >= 0 AND mean_pkt_size >= 0",
+            name="ck_alert_features_non_negative"),
+    )
+
+
+class PolicyDecision(Base):
+    """Propuesta del agente + resultado del motor de políticas.
+
+    Sin CHECK sobre action/confidence/ttl: el motor puede rechazar justamente
+    propuestas inválidas y esas decisiones 'rejected' también deben guardarse.
+    target_host_id es NULL si el host propuesto no existe en el inventario.
+    """
+    __tablename__ = "policy_decisions"
+    decision_id: Mapped[int] = mapped_column(primary_key=True)
+    alert_id: Mapped[UUID] = mapped_column(ForeignKey("alerts.alert_id", ondelete="RESTRICT"))
+    target_host_id: Mapped[int | None] = mapped_column(ForeignKey("hosts.host_id", ondelete="RESTRICT"))
+    proposed_action: Mapped[str] = mapped_column(String(64))
+    confidence: Mapped[float | None] = mapped_column(Float)
+    reversible: Mapped[bool] = mapped_column(Boolean)
+    ttl_min: Mapped[int | None] = mapped_column(Integer)
+    decision_type: Mapped[str] = mapped_column(String(24))
+    reason: Mapped[str] = mapped_column(Text)
+    evaluated_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    autonomous_actions_in_window: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        CheckConstraint(
+            "decision_type IN ('autonomous', 'approval_required', 'log_only', 'rejected')",
+            name="ck_decisions_type"),
+        CheckConstraint("autonomous_actions_in_window >= 0", name="ck_decisions_count"),
+        Index("ix_policy_decisions_alert_id", "alert_id"),
+        Index("ix_policy_decisions_target_host_id", "target_host_id"),
+        Index("ix_policy_decisions_type_evaluated", "decision_type", "evaluated_at"),
+    )
+
+
+class DecisionApproval(Base):
+    __tablename__ = "decision_approvals"
+    approval_id: Mapped[int] = mapped_column(primary_key=True)
+    decision_id: Mapped[int] = mapped_column(
+        ForeignKey("policy_decisions.decision_id", ondelete="RESTRICT"), unique=True)
+    reviewed_by: Mapped[int] = mapped_column(ForeignKey("users.user_id", ondelete="RESTRICT"))
+    outcome: Mapped[str] = mapped_column(String(16))
+    comment: Mapped[str | None] = mapped_column(Text)
+    reviewed_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    __table_args__ = (
+        CheckConstraint("outcome IN ('approved', 'denied')", name="ck_approvals_outcome"),
+        Index("ix_decision_approvals_reviewed_by", "reviewed_by"),
+    )
+
+
+class Action(Base):
+    """Acción de contención. Los campos de firma quedan NULL hasta que exista el servidor MCP."""
+    __tablename__ = "actions"
+    action_id: Mapped[int] = mapped_column(primary_key=True)
+    decision_id: Mapped[int] = mapped_column(
+        ForeignKey("policy_decisions.decision_id", ondelete="RESTRICT"))
+    action_type: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    command_nonce: Mapped[str | None] = mapped_column(String(64), unique=True)
+    command_timestamp: Mapped[datetime | None] = mapped_column(TZ)
+    signature: Mapped[bytes | None] = mapped_column(LargeBinary)
+    requested_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    executed_at: Mapped[datetime | None] = mapped_column(TZ)
+    released_at: Mapped[datetime | None] = mapped_column(TZ)
+    result: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'executed', 'failed', 'released')",
+                        name="ck_actions_status"),
+        Index("ix_actions_decision_id", "decision_id"),
+        Index("ix_actions_status_executed", "status", "executed_at"),
+    )
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    audit_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.user_id", ondelete="RESTRICT"))
+    event_type: Mapped[str] = mapped_column(String(64))
+    entity_type: Mapped[str] = mapped_column(String(32))
+    entity_id: Mapped[str] = mapped_column(String(64))
+    details_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)  # AES-256-GCM (futuro)
+    details_nonce: Mapped[bytes | None] = mapped_column(LargeBinary)
+    occurred_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    __table_args__ = (
+        Index("ix_audit_events_entity", "entity_type", "entity_id"),
+        Index("ix_audit_events_occurred_at", "occurred_at"),
+        Index("ix_audit_events_user_id", "user_id"),
+    )

@@ -1,4 +1,7 @@
 import logging
+from sqlalchemy import text
+from app.db.database import get_engine
+
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -34,7 +37,14 @@ app = FastAPI(title="Centinela-IA", lifespan=lifespan)
 
 @app.get("/health")
 def health():
+    try:
+        with get_engine().connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        log.exception("Fallo la conexión a la base de datos")
+        raise HTTPException(status_code=503, detail="Base de datos no disponible")
     return {"status": "ok"}
+
 
 
 class RagQuery(BaseModel):
