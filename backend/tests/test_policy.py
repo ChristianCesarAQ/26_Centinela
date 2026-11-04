@@ -42,6 +42,13 @@ class PolicyEngineTests(unittest.TestCase):
         self.assertEqual(result.decision.type, DecisionType.REJECTED)
         self.assertIn("protegida", result.decision.reason)
 
+    def test_inventory_protected_host_is_always_rejected(self):
+        result = self.engine().evaluate(
+            proposal(host_id="client-a", confidence=1.0, host_protected=True)
+        )
+        self.assertEqual(result.decision.type, DecisionType.REJECTED)
+        self.assertIn("inventario", result.decision.reason)
+
     def test_medium_confidence_requires_approval(self):
         result = self.engine().evaluate(proposal(confidence=0.70))
         self.assertEqual(result.decision.type, DecisionType.APPROVAL_REQUIRED)

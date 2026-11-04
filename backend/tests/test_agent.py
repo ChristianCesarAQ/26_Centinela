@@ -224,6 +224,7 @@ class FlowTests(AgentTestCase):
         self.assertEqual(proposal.confidence, 0.9)
         self.assertIs(proposal.reversible, True)
         self.assertIs(proposal.host_exists, True)
+        self.assertIs(proposal.host_protected, False)
 
     def test_record_contains_analysis_result(self):
         record = self.run_alert()
@@ -234,8 +235,18 @@ class FlowTests(AgentTestCase):
         self.assertEqual(record.precedent_ids, ("Incidente_001",))
         self.assertIn("Incidente_001", record.rationale)
         self.assertEqual(record.decision_ttl_min, 30)
+        self.assertEqual(record.autonomous_actions_in_window, 0)
+        self.assertEqual(record.evaluated_at, NOW)
         self.assertEqual(record.started_at, NOW)
         self.assertEqual(record.finished_at, NOW)
+
+    def test_inventory_protection_reaches_policy_engine_and_record(self):
+        inventory = StaticHostInventory(HOSTS, protected_hosts={"172.19.0.6"})
+        record = self.run_alert(inventory=inventory)
+        self.assertEqual(record.status, AnalysisStatus.COMPLETED)
+        self.assertEqual(record.decision_type, DecisionType.REJECTED)
+        self.assertIs(self.policy.proposals[0].host_protected, True)
+        self.assertIn("inventario", record.decision_reason)
 
     def test_model_confidence_maps_to_policy_levels(self):
         for confidence, expected in ((0.7, DecisionType.APPROVAL_REQUIRED),

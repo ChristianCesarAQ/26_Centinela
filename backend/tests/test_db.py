@@ -15,6 +15,7 @@ from app.db.models import (
     Alert,
     AlertFeatures,
     AlertStatusHistory,
+    AgentAnalysis,
     Host,
     PolicyDecision,
     Sensor,
@@ -127,6 +128,47 @@ class PersistenceTests(unittest.TestCase):
             .join(Action, Action.decision_id == PolicyDecision.decision_id)
             .where(Action.action_id == action.action_id))
         self.assertEqual(linked, alert.alert_id)
+
+    def test_agent_analysis_stores_complete_result_and_can_link_decision(self):
+        alert = self._alert()
+        save_alert(self.session, alert)
+        host_id = self.session.get(Alert, alert.alert_id).host_id
+        decision = PolicyDecision(
+            alert_id=alert.alert_id, target_host_id=host_id,
+            proposed_action="quarantine_host", confidence=0.9, reversible=True,
+            ttl_min=30, decision_type="rejected", reason="host protegido",
+            autonomous_actions_in_window=0)
+        self.session.add(decision)
+        self.session.flush()
+        analysis_id = uuid4()
+        self.session.add(AgentAnalysis(
+            analysis_id=analysis_id,
+            alert_id=alert.alert_id,
+            decision_id=decision.decision_id,
+            status="completed",
+            started_at=alert.observed_at,
+            finished_at=alert.observed_at,
+            rag_available=True,
+            context_doc_ids=["policy-1"],
+            action="quarantine_host",
+            confidence=0.9,
+            model_confidence=0.95,
+            proposed_ttl_min=30,
+            rationale="host protegido",
+            precedent_ids=["incident-1"],
+            target_host_id=host_id,
+            evaluated_at=decision.evaluated_at,
+            autonomous_actions_in_window=0,
+            decision_type="rejected",
+            decision_reason="host protegido",
+            decision_ttl_min=30,
+            errors=[],
+        ))
+        self.session.flush()
+        stored = self.session.get(AgentAnalysis, analysis_id)
+        self.assertEqual(stored.decision_id, decision.decision_id)
+        self.assertEqual(stored.context_doc_ids, ["policy-1"])
+        self.assertEqual(stored.errors, [])
 
     def test_alert_status_transition_is_recorded(self):
         alert = self._alert()

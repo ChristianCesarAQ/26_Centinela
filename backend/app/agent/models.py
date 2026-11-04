@@ -52,8 +52,10 @@ class HostInfo(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     ip: str
+    host_id: int | None = None
     name: str | None = None  # nombre canónico que entiende el Policy Engine
     exists: bool
+    is_protected: bool = False
 
 
 class LLMAssessment(BaseModel):
@@ -101,4 +103,8 @@ class AnalysisRecord(BaseModel):
     decision_type: DecisionType | None = None
     decision_reason: str | None = None
     decision_ttl_min: int | None = None
+    decision_id: int | None = None
+    target_host_id: int | None = None
+    evaluated_at: datetime | None = None
+    autonomous_actions_in_window: int | None = None
     errors: tuple[str, ...] = ()

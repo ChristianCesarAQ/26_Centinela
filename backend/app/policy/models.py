@@ -25,6 +25,7 @@ class ActionProposal:
     ttl_min: int | None
     reversible: bool
     host_exists: bool = True
+    host_protected: bool = False
 
 
 @dataclass(frozen=True)

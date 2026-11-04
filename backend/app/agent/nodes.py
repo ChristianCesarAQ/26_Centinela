@@ -135,6 +135,7 @@ class AlertNodes:
             ttl_min=assessment.ttl_min,
             reversible=True,
             host_exists=host.exists,
+            host_protected=host.is_protected,
         )
         return {"proposal": proposal}
 
@@ -208,6 +209,11 @@ def build_record(state: AgentState, finished_at: datetime) -> AnalysisRecord:
         decision_type=decision.decision.type if decision else None,
         decision_reason=decision.decision.reason if decision else None,
         decision_ttl_min=decision.decision.ttl_min if decision else None,
+        target_host_id=host.host_id if host else None,
+        evaluated_at=decision.evaluated_at if decision else None,
+        autonomous_actions_in_window=(
+            decision.autonomous_actions_in_window if decision else None
+        ),
         errors=tuple(errors),
     )
 
