@@ -1,13 +1,25 @@
 import logging
-from sqlalchemy import text
-from app.db.database import get_engine
-
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
+from app.agent import AgentDependencies, AlertAgent
+from app.agent.adapters import (
+    KnowledgeBaseRetriever,
+    OpenAIChatModel,
+    PostgreSQLAnalysisRecorder,
+    PostgreSQLHostInventory,
+    UnavailableRetriever,
+)
+from app.db.database import get_engine
+from app.db.repository import UnknownSensorError, save_alert
 from app.rag import KnowledgeBase, RagConfig, SearchResult
+from app.policy import PolicyEngine
+from app.alerts import AnomalyAlert
 
 logging.basicConfig(level=logging.WARNING,
                     format="%(levelname)s:     %(name)s - %(message)s")
@@ -53,6 +65,72 @@ def readiness():
         raise HTTPException(
             status_code=503, detail="Base de datos no disponible")
     return {"status": "ready"}
+
+
+class AlertProcessingResponse(BaseModel):
+    alert_id: str
+    analysis_id: str
+    analysis_status: str
+    decision_type: str | None
+    alert_status: str
+
+
+def _build_alert_agent(session: Session) -> AlertAgent:
+    retriever = (
+        KnowledgeBaseRetriever(app.state.kb)
+        if app.state.kb is not None
+        else UnavailableRetriever()
+    )
+    policy = PolicyEngine()
+    return AlertAgent(
+        AgentDependencies(
+            retriever=retriever,
+            model=OpenAIChatModel.from_env(),
+            policy=policy,
+            inventory=PostgreSQLHostInventory(session),
+            recorder=PostgreSQLAnalysisRecorder(session),
+        )
+    )
+
+
+@app.post("/alerts", response_model=AlertProcessingResponse)
+def create_alert(alert: AnomalyAlert):
+    """Guarda, analiza y registra una alerta en una única transacción."""
+    try:
+        with Session(get_engine()) as session:
+            with session.begin():
+                if not save_alert(session, alert):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="La alerta ya existe o duplica una ventana procesada",
+                    )
+                record = _build_alert_agent(session).analyze(alert)
+                stored_status = session.scalar(
+                    text("SELECT status FROM alerts WHERE alert_id = :alert_id"),
+                    {"alert_id": str(alert.alert_id)},
+                )
+                if stored_status is None:
+                    raise RuntimeError("La alerta no quedó disponible tras procesarla")
+                response = AlertProcessingResponse(
+                    alert_id=str(alert.alert_id),
+                    analysis_id=str(record.analysis_id),
+                    analysis_status=record.status.value,
+                    decision_type=(
+                        record.decision_type.value if record.decision_type else None
+                    ),
+                    alert_status=stored_status,
+                )
+        return response
+    except UnknownSensorError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except HTTPException:
+        raise
+    except ValueError as error:
+        log.error("Configuración inválida para procesar alerta: %s", error)
+        raise HTTPException(status_code=503, detail="Agente no disponible") from error
+    except SQLAlchemyError:
+        log.exception("Error de persistencia al procesar alerta")
+        raise HTTPException(status_code=503, detail="Persistencia no disponible")
 
 
 class RagQuery(BaseModel):

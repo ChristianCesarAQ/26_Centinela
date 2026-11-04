@@ -32,7 +32,7 @@ class InvalidAlertTransition(ValueError):
 
 
 ALERT_TRANSITIONS = {
-    "received": {"pending_approval", "logged"},
+    "received": {"pending_approval", "approved", "rejected", "logged"},
     "pending_approval": {"approved", "rejected"},
     "approved": {"contained", "rejected"},
     "contained": {"reverted"},

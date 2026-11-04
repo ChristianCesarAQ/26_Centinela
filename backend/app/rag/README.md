@@ -49,8 +49,9 @@ El flujo actual está separado en capas:
    `knowledge_base.py` agrupa los resultados por documento y entrega el texto
    completo de los documentos seleccionados.
 6. `main.py` crea una sola `KnowledgeBase` al iniciar FastAPI y expone
-   `/rag/query` y `/rag/status`. El RAG todavía no está conectado a LangGraph,
-   al sensor ni al Policy Engine.
+   `/rag/query` y `/rag/status`. El orquestador de `app/agent/` lo consume con
+   `KnowledgeBaseRetriever`, pero `main.py` todavía no crea el agente ni hay
+   conexión con el sensor.
 7. `evaluate.py` ejecuta consultas de regresión con el modelo real. `tests/`
    prueba el comportamiento usando embeddings simulados para no descargar el
    modelo durante las pruebas unitarias.

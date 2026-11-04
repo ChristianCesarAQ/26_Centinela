@@ -61,6 +61,13 @@ class PolicyEngine:
                     now,
                     len(recent_actions),
                 )
+            if proposal.host_protected:
+                return self._result(
+                    "El inventario marca el host como protegido y nunca puede aislarse",
+                    proposal,
+                    now,
+                    len(recent_actions),
+                )
 
             if (
                 proposal.anomaly_score >= self.config.high_score_min
@@ -172,6 +179,8 @@ class PolicyEngine:
             return "La existencia del host debe ser booleana"
         if not proposal.host_exists:
             return "El host objetivo no existe"
+        if type(proposal.host_protected) is not bool:
+            return "La protección del host debe ser booleana"
         if not self._is_finite_number(proposal.anomaly_score) or not (
             0 <= proposal.anomaly_score <= 1
         ):

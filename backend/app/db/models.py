@@ -7,7 +7,7 @@ from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index,
     Integer, LargeBinary, String, Text, UniqueConstraint, Uuid, false, func, true,
 )
-from sqlalchemy.dialects.postgresql import INET
+from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
@@ -113,6 +113,43 @@ class AlertFeatures(Base):
             "dst_ports_distinct >= 0 AND dst_ips_distinct >= 0 AND syn_count >= 0 "
             "AND syn_ack_ratio >= 0 AND pkt_count >= 0 AND mean_pkt_size >= 0",
             name="ck_alert_features_non_negative"),
+    )
+
+
+class AgentAnalysis(Base):
+    """Resultado completo del orquestador, incluidos fallos sin decisión."""
+
+    __tablename__ = "agent_analyses"
+    analysis_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    alert_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("alerts.alert_id", ondelete="RESTRICT"))
+    decision_id: Mapped[int | None] = mapped_column(
+        ForeignKey("policy_decisions.decision_id", ondelete="RESTRICT"))
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(TZ, nullable=False)
+    finished_at: Mapped[datetime] = mapped_column(TZ, nullable=False)
+    rag_available: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    context_doc_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    action: Mapped[str | None] = mapped_column(String(64))
+    confidence: Mapped[float | None] = mapped_column(Float)
+    model_confidence: Mapped[float | None] = mapped_column(Float)
+    proposed_ttl_min: Mapped[int | None] = mapped_column(Integer)
+    rationale: Mapped[str | None] = mapped_column(Text)
+    precedent_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    target_host_id: Mapped[int | None] = mapped_column(
+        ForeignKey("hosts.host_id", ondelete="RESTRICT"))
+    evaluated_at: Mapped[datetime | None] = mapped_column(TZ)
+    autonomous_actions_in_window: Mapped[int | None] = mapped_column(Integer)
+    decision_type: Mapped[str | None] = mapped_column(String(24))
+    decision_reason: Mapped[str | None] = mapped_column(Text)
+    decision_ttl_min: Mapped[int | None] = mapped_column(Integer)
+    errors: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('completed', 'failed', 'invalid_input')",
+            name="ck_agent_analyses_status"),
+        Index("ix_agent_analyses_alert_id", "alert_id"),
+        Index("ix_agent_analyses_decision_id", "decision_id"),
     )
 
 
