@@ -35,3 +35,10 @@ class KnowledgeBaseRetriever:
                 for hit in result.results
             ),
         )
+
+
+class UnavailableRetriever:
+    """Permite que el grafo registre análisis degradados sin RAG."""
+
+    def retrieve(self, query: str) -> RetrievedContext:
+        raise ConnectionError("RAG no disponible")

@@ -1,11 +1,14 @@
-"""Inventario de hosts provisional, hasta que exista la tabla en PostgreSQL"""
+"""Adaptadores de inventario estático y persistido de hosts."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from ipaddress import ip_address
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from ..models import HostInfo
+from app.db.models import Host
 
 
 class StaticHostInventory:
@@ -36,4 +39,26 @@ class StaticHostInventory:
             name=name,
             exists=name is not None,
             is_protected=normalized_ip in self._protected,
+        )
+
+
+class PostgreSQLHostInventory:
+    """Resuelve hosts desde el inventario persistido de la misma transacción."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def resolve(self, ip: str) -> HostInfo:
+        normalized_ip = str(ip_address(ip))
+        host = self._session.scalar(
+            select(Host).where(Host.ip_address == normalized_ip)
+        )
+        if host is None:
+            return HostInfo(ip=normalized_ip, exists=False)
+        return HostInfo(
+            ip=normalized_ip,
+            host_id=host.host_id,
+            name=host.hostname,
+            exists=True,
+            is_protected=host.is_protected,
         )

@@ -20,6 +20,9 @@ from app.db.models import (
     PolicyDecision,
     Sensor,
 )
+from app.agent.adapters import PostgreSQLAnalysisRecorder
+from app.agent.models import AnalysisRecord, AnalysisStatus
+from app.policy import DecisionType
 from app.db.repository import (
     InvalidAlertTransition,
     UnknownSensorError,
@@ -169,6 +172,60 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(stored.decision_id, decision.decision_id)
         self.assertEqual(stored.context_doc_ids, ["policy-1"])
         self.assertEqual(stored.errors, [])
+
+    def test_recorder_persists_decision_and_derived_alert_status(self):
+        alert = self._alert()
+        save_alert(self.session, alert)
+        record = AnalysisRecord(
+            analysis_id=uuid4(),
+            alert_id=alert.alert_id,
+            status=AnalysisStatus.COMPLETED,
+            started_at=alert.observed_at,
+            finished_at=alert.observed_at,
+            host_ip=alert.host_id,
+            host_name=None,
+            anomaly_score=alert.anomaly_score,
+            rag_available=False,
+            action="quarantine_host",
+            confidence=0.84,
+            model_confidence=0.9,
+            rationale="requiere aprobación",
+            decision_type=DecisionType.APPROVAL_REQUIRED,
+            decision_reason="confianza degradada",
+            decision_ttl_min=30,
+            target_host_id=self.session.get(Alert, alert.alert_id).host_id,
+            evaluated_at=alert.observed_at,
+            autonomous_actions_in_window=0,
+        )
+        PostgreSQLAnalysisRecorder(self.session).record(record)
+        stored = self.session.scalar(
+            select(AgentAnalysis).where(
+                AgentAnalysis.analysis_id == record.analysis_id
+            )
+        )
+        self.assertIsNotNone(stored.decision_id)
+        self.assertEqual(
+            self.session.get(Alert, alert.alert_id).status,
+            "pending_approval",
+        )
+
+    def test_recorder_keeps_failed_analysis_without_fabricating_decision(self):
+        alert = self._alert()
+        save_alert(self.session, alert)
+        record = AnalysisRecord(
+            analysis_id=uuid4(),
+            alert_id=alert.alert_id,
+            status=AnalysisStatus.FAILED,
+            started_at=alert.observed_at,
+            finished_at=alert.observed_at,
+            host_ip=alert.host_id,
+            anomaly_score=alert.anomaly_score,
+            errors=("El modelo no respondió (TimeoutError)",),
+        )
+        PostgreSQLAnalysisRecorder(self.session).record(record)
+        stored = self.session.get(AgentAnalysis, record.analysis_id)
+        self.assertIsNone(stored.decision_id)
+        self.assertEqual(self.session.get(Alert, alert.alert_id).status, "received")
 
     def test_alert_status_transition_is_recorded(self):
         alert = self._alert()
