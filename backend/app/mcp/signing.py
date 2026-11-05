@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import os
+from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
@@ -43,6 +45,23 @@ class CommandSigner:
         return SignedActionCommand(
             command=command,
             signature=self._encode(signature),
+        )
+
+    @classmethod
+    def from_env(cls) -> "CommandSigner":
+        private_path = os.environ.get("MCP_PRIVATE_KEY_PATH")
+        public_path = os.environ.get("MCP_PUBLIC_KEY_PATH")
+        if not private_path and not public_path:
+            raise ValueError(
+                "Define MCP_PRIVATE_KEY_PATH o MCP_PUBLIC_KEY_PATH"
+            )
+        return cls(
+            private_key_pem=(
+                Path(private_path).read_bytes() if private_path else None
+            ),
+            public_key_pem=(
+                Path(public_path).read_bytes() if public_path else None
+            ),
         )
 
     def verify(self, signed: SignedActionCommand) -> ActionCommand:

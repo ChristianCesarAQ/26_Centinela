@@ -2,12 +2,14 @@
 
 import os
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from app.db.database import get_engine
 from app.db.models import (
@@ -23,6 +25,13 @@ from app.db.models import (
 from app.agent.adapters import PostgreSQLAnalysisRecorder
 from app.agent.models import AnalysisRecord, AnalysisStatus
 from app.policy import DecisionType
+from app.mcp import (
+    CommandSigner,
+    DryRunQuarantineExecutor,
+    SignedCommandExecutor,
+    create_signed_action,
+    execute_persisted_action,
+)
 from app.db.repository import (
     InvalidAlertTransition,
     UnknownSensorError,
@@ -226,6 +235,50 @@ class PersistenceTests(unittest.TestCase):
         stored = self.session.get(AgentAnalysis, record.analysis_id)
         self.assertIsNone(stored.decision_id)
         self.assertEqual(self.session.get(Alert, alert.alert_id).status, "received")
+
+    def test_signed_action_is_persisted_executed_and_contains_alert(self):
+        alert = self._alert()
+        save_alert(self.session, alert)
+        host_id = self.session.get(Alert, alert.alert_id).host_id
+        decision = PolicyDecision(
+            alert_id=alert.alert_id,
+            target_host_id=host_id,
+            proposed_action="quarantine_host",
+            confidence=0.95,
+            reversible=True,
+            ttl_min=30,
+            decision_type="autonomous",
+            reason="prueba",
+            autonomous_actions_in_window=0,
+        )
+        self.session.add(decision)
+        self.session.flush()
+        transition_alert(self.session, alert.alert_id, "approved", "prueba")
+        key = ec.generate_private_key(ec.SECP256R1())
+        private_pem = key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        signer = CommandSigner(private_key_pem=private_pem)
+        action, signed = create_signed_action(
+            self.session,
+            decision.decision_id,
+            signer,
+            clock=lambda: alert.observed_at,
+        )
+        result = execute_persisted_action(
+            self.session,
+            signed,
+            SignedCommandExecutor(
+                signer,
+                DryRunQuarantineExecutor(),
+                clock=lambda: alert.observed_at + timedelta(minutes=1),
+            ),
+        )
+        self.assertIn("dry_run", result.result)
+        self.assertEqual(action.status, "executed")
+        self.assertEqual(self.session.get(Alert, alert.alert_id).status, "contained")
 
     def test_alert_status_transition_is_recorded(self):
         alert = self._alert()

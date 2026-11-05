@@ -1,7 +1,10 @@
 """Pruebas de contratos y autenticidad de comandos MCP."""
 
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from cryptography.hazmat.primitives import serialization
@@ -91,6 +94,20 @@ class MCPContractTests(unittest.TestCase):
         signed = self.signer.sign(command())
         verifier = CommandSigner(public_key_pem=self.public_key_pem)
         self.assertEqual(verifier.verify(signed), signed.command)
+
+    def test_signer_can_load_public_key_from_environment_path(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "mcp-public.pem"
+            path.write_bytes(self.public_key_pem)
+            original = command()
+            signed = self.signer.sign(original)
+            with patch.dict(
+                "os.environ",
+                {"MCP_PUBLIC_KEY_PATH": str(path), "MCP_PRIVATE_KEY_PATH": ""},
+                clear=False,
+            ):
+                verifier = CommandSigner.from_env()
+            self.assertEqual(verifier.verify(signed), original)
 
 
 if __name__ == "__main__":

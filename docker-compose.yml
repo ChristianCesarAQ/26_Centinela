@@ -39,11 +39,21 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-centinela}
       - POSTGRES_USER=${POSTGRES_USER:-centinela}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD antes de iniciar PostgreSQL}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - AGENT_MODEL=${AGENT_MODEL:-}
+      - AGENT_TEMPERATURE=${AGENT_TEMPERATURE:-}
+      - AGENT_TIMEOUT_S=${AGENT_TIMEOUT_S:-30}
+      - AGENT_MAX_RETRIES=${AGENT_MAX_RETRIES:-1}
+      - MCP_PRIVATE_KEY_PATH=${MCP_PRIVATE_KEY_PATH:-/run/secrets/mcp-private-key.pem}
+      - MCP_PUBLIC_KEY_PATH=${MCP_PUBLIC_KEY_PATH:-/run/secrets/mcp-public-key.pem}
+      - MCP_DRY_RUN=${MCP_DRY_RUN:-true}
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - chroma-data:/app/chroma_data   # índice vectorial persistente entre reinicios
+      - ./secrets:/run/secrets:ro      # claves PEM MCP, nunca se versionan
     ports:
       - "8000:8000"
     networks:
