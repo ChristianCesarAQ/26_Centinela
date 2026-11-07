@@ -3,8 +3,10 @@
 from .contracts import ActionCommand, ActionCommandType, SignedActionCommand
 from .actions import (
     ActionAuthorizationError,
+    ActionReleaseError,
     create_signed_action,
     execute_persisted_action,
+    release_expired_actions,
 )
 from .execution import (
     ActionExecutionError,
@@ -21,6 +23,7 @@ __all__ = [
     "ActionCommandType",
     "ActionAuthorizationError",
     "ActionExecutionError",
+    "ActionReleaseError",
     "CommandSigner",
     "DockerQuarantineExecutor",
     "DryRunQuarantineExecutor",
@@ -30,5 +33,6 @@ __all__ = [
     "SignedCommandExecutor",
     "create_signed_action",
     "execute_persisted_action",
+    "release_expired_actions",
     "quarantine_executor_from_env",
 ]

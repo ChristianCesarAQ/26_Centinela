@@ -40,6 +40,10 @@ class MCPExecutionTests(unittest.TestCase):
         ).execute(signed)
         self.assertIn("dry_run", result.result)
 
+    def test_dry_run_can_release_a_host(self):
+        result = DryRunQuarantineExecutor().release_host("172.19.0.6")
+        self.assertIn("release_host", result)
+
     def test_expired_command_is_rejected_before_execution(self):
         signed = self.signer.sign(command(
             issued_at=self.now - timedelta(minutes=31),
@@ -75,6 +79,16 @@ class MCPExecutionTests(unittest.TestCase):
         with patch.dict("os.environ", {"MCP_DRY_RUN": "false"}):
             executor = quarantine_executor_from_env(object())
         self.assertNotIsInstance(executor, DryRunQuarantineExecutor)
+
+    def test_invalid_dry_run_value_fails_closed(self):
+        with patch.dict("os.environ", {"MCP_DRY_RUN": "yes"}):
+            with self.assertRaises(ValueError):
+                quarantine_executor_from_env(object())
+
+    def test_real_executor_requires_docker_client(self):
+        with patch.dict("os.environ", {"MCP_DRY_RUN": "false"}):
+            with self.assertRaises(ValueError):
+                quarantine_executor_from_env(None)
 
 
 if __name__ == "__main__":

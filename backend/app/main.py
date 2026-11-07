@@ -1,9 +1,10 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import text
+from sqlalchemy import desc, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -20,6 +21,15 @@ from app.db.repository import UnknownSensorError, save_alert
 from app.rag import KnowledgeBase, RagConfig, SearchResult
 from app.policy import PolicyEngine
 from app.alerts import AnomalyAlert
+from app.db.models import PolicyDecision
+from app.mcp import (
+    ActionExecutionError,
+    CommandSigner,
+    SignedCommandExecutor,
+    create_signed_action,
+    execute_persisted_action,
+    quarantine_executor_from_env,
+)
 
 logging.basicConfig(level=logging.WARNING,
                     format="%(levelname)s:     %(name)s - %(message)s")
@@ -73,6 +83,7 @@ class AlertProcessingResponse(BaseModel):
     analysis_status: str
     decision_type: str | None
     alert_status: str
+    action_status: str | None = None
 
 
 def _build_alert_agent(session: Session) -> AlertAgent:
@@ -93,9 +104,22 @@ def _build_alert_agent(session: Session) -> AlertAgent:
     )
 
 
+def _build_mcp_executor() -> SignedCommandExecutor:
+    docker_client = None
+    if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() != "true":
+        import docker
+
+        docker_client = docker.from_env()
+    return SignedCommandExecutor(
+        CommandSigner.from_env(),
+        quarantine_executor_from_env(docker_client),
+    )
+
+
 @app.post("/alerts", response_model=AlertProcessingResponse)
 def create_alert(alert: AnomalyAlert):
     """Guarda, analiza y registra una alerta en una única transacción."""
+    action_error: ActionExecutionError | None = None
     try:
         with Session(get_engine()) as session:
             with session.begin():
@@ -105,6 +129,32 @@ def create_alert(alert: AnomalyAlert):
                         detail="La alerta ya existe o duplica una ventana procesada",
                     )
                 record = _build_alert_agent(session).analyze(alert)
+                action_status = None
+                if record.decision_type is not None and record.decision_type.value == "autonomous":
+                    decision = session.scalar(
+                        select(PolicyDecision)
+                        .where(PolicyDecision.alert_id == alert.alert_id)
+                        .order_by(desc(PolicyDecision.decision_id))
+                    )
+                    if decision is None:
+                        raise RuntimeError(
+                            "La decisión autónoma no quedó persistida")
+                    _, signed_command = create_signed_action(
+                        session,
+                        decision.decision_id,
+                        CommandSigner.from_env(),
+                    )
+                    try:
+                        result = execute_persisted_action(
+                            session,
+                            signed_command,
+                            _build_mcp_executor(),
+                        )
+                    except ActionExecutionError as error:
+                        action_error = error
+                        action_status = "failed"
+                    else:
+                        action_status = "executed"
                 stored_status = session.scalar(
                     text("SELECT status FROM alerts WHERE alert_id = :alert_id"),
                     {"alert_id": str(alert.alert_id)},
@@ -119,7 +169,13 @@ def create_alert(alert: AnomalyAlert):
                         record.decision_type.value if record.decision_type else None
                     ),
                     alert_status=stored_status,
+                    action_status=action_status,
                 )
+        if action_error is not None:
+            raise HTTPException(
+                status_code=503,
+                detail="La decisión fue autorizada, pero la contención falló",
+            ) from action_error
         return response
     except UnknownSensorError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error

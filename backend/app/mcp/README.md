@@ -53,7 +53,9 @@ PolicyEngine
 | `signing.py`   | Firma y verificación ECDSA P-256                                   |
 | `actions.py`   | Crea acciones persistidas y sincroniza su resultado con PostgreSQL |
 | `execution.py` | Valida comandos y delega únicamente a adaptadores permitidos       |
-| `__init__.py`  | API pública del paquete MCP                                        |
+| `server.py`   | Expone la herramienta MCP `quarantine_host` por el transporte configurado |
+| `worker.py`   | Revierte contenciones cuyo TTL ya terminó                         |
+| `__init__.py` | API pública del paquete MCP                                        |
 
 ## Contrato `ActionCommand`
 
@@ -160,10 +162,18 @@ CLI arbitrarios.
 La selección se hace con `MCP_DRY_RUN`:
 
 - `true` o ausente: usa `DryRunQuarantineExecutor`;
-- cualquier otro valor: permite seleccionar el adaptador Docker.
+- `false`: permite seleccionar el adaptador Docker;
+- cualquier otro valor: rechaza la configuración.
 
 La ejecución real debe mantenerse desactivada hasta validar el entorno de
 Docker, las redes y el mecanismo de reversión TTL.
+
+El selector es fail-closed: solo acepta `true` o `false`. Cualquier otro valor
+de `MCP_DRY_RUN` detiene la configuración, y `false` exige un cliente Docker
+disponible. El adaptador exige encontrar exactamente un contenedor, comprueba
+las dos redes y trata de restaurar la red original si una operación parcial
+falla. Esto reduce el riesgo de mover accidentalmente un contenedor equivocado
+o dejarlo en un estado de red incompleto.
 
 ## Configuración
 
@@ -180,31 +190,59 @@ Las variables se declaran en la raíz [`.env.example`](../../../.env.example).
 | `AGENT_MAX_RETRIES`    |               No | Reintentos del SDK                          |
 | `MCP_PRIVATE_KEY_PATH` |      Para firmar | Ruta al PEM privado del emisor              |
 | `MCP_PUBLIC_KEY_PATH`  |   Para verificar | Ruta al PEM público del verificador         |
-| `MCP_DRY_RUN`          |               No | `true` mantiene la ejecución simulada       |
+| `MCP_DRY_RUN`              | No | `true` mantiene la ejecución simulada |
+| `MCP_TRANSPORT`            | No | Transporte del servidor MCP; por defecto `stdio` |
+| `MCP_TTL_CHECK_INTERVAL_S` | No | Segundos entre ciclos del worker TTL |
 
 En Docker Compose las claves se esperan en `/run/secrets`. El Compose monta la
 carpeta local `./secrets` como solo lectura; los archivos PEM deben existir
 localmente y están excluidos por `.gitignore`.
 
+Para ejecutar contra los contenedores del laboratorio, `backend` y
+`mcp-worker` montan `/var/run/docker.sock`. `backend` ejecuta la acción
+autorizada y `mcp-worker` realiza la reversión TTL; el worker también está
+conectado a `vlan-quarantine` para que Compose cree esa red al levantar el
+entorno.
+
+El socket Docker equivale a privilegios elevados sobre el motor. Por eso este
+montaje queda limitado al laboratorio y `MCP_DRY_RUN=true` debe mantenerse
+durante las pruebas iniciales. No se debe exponer el socket por TCP ni publicar
+el servidor MCP directamente a Internet.
+
 No se deben pegar claves privadas en `.env.example`, en el código ni en una
 imagen Docker.
 
-## Estado actual y trabajo posterior
+## Integración final
 
-Este bloque deja implementados los contratos, la firma, la autorización
-persistida, la ejecución segura y la selección dry-run/Docker. Todavía queda
-la integración de producción con el endpoint o un worker MCP que:
+`POST /alerts` ejecuta la fase de contención solo cuando la decisión persistida
+es `autonomous`. En ese caso crea una acción firmada, la ejecuta con el
+adaptador seleccionado y confirma `approved -> contained` únicamente después
+de recibir un resultado exitoso. Si el adaptador falla, la acción queda
+`failed`, la alerta conserva `approved` y el endpoint responde `503`.
 
-- obtenga decisiones autorizadas;
-- cree y ejecute acciones;
-- confirme el resultado;
-- gestione la reversión automática por TTL;
-- exponga herramientas MCP mediante el transporte elegido;
-- añada pruebas end-to-end con PostgreSQL y Docker;
-- documente la operación final para colaboradores.
+El servidor MCP se inicia con:
 
-No debe marcarse una alerta como `contained` desde el endpoint antes de que
-`execute_persisted_action()` confirme el resultado del adaptador.
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.mcp.server
+```
+
+Su única herramienta recibe `decision_id`, `nonce` y `signature`. El host y la
+IP se recuperan desde PostgreSQL; por eso el cliente no puede redirigir la
+acción a otro objetivo. La acción debe existir en estado `pending` y la firma
+debe coincidir con la registrada.
+
+El worker de TTL se inicia con:
+
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.mcp.worker
+```
+
+Busca acciones `executed` cuyo TTL expiró, revierte el contenedor a
+`vlan-corp`, cambia la acción a `released` y la alerta a `reverted`. Si Docker
+falla, conserva la acción `executed`, audita el error y reintentará en el
+siguiente ciclo.
 
 ## Pruebas
 

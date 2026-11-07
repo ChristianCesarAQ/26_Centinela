@@ -19,6 +19,9 @@ class QuarantineExecutor(Protocol):
     def quarantine_host(self, target_ip: str, ttl_min: int) -> str:
         """Aísla un host y devuelve un resumen del resultado."""
 
+    def release_host(self, target_ip: str, container_id: str | None = None) -> str:
+        """Devuelve un host de la red de cuarentena a la red corporativa."""
+
 
 @dataclass(frozen=True)
 class ExecutionResult:
@@ -72,6 +75,9 @@ class DryRunQuarantineExecutor:
     def quarantine_host(self, target_ip: str, ttl_min: int) -> str:
         return f"dry_run: quarantine_host({target_ip}, ttl_min={ttl_min})"
 
+    def release_host(self, target_ip: str, container_id: str | None = None) -> str:
+        return f"dry_run: release_host({target_ip})"
+
 
 class DockerQuarantineExecutor:
     """Aísla un contenedor de vlan-corp y lo conecta a vlan-quarantine."""
@@ -86,28 +92,113 @@ class DockerQuarantineExecutor:
         self._corporate_network = corporate_network
         self._quarantine_network = quarantine_network
 
+    def _require_client(self):
+        if self._client is None:
+            raise ActionExecutionError(
+                "El ejecutor Docker no tiene cliente Docker configurado"
+            )
+        try:
+            corporate = self._client.networks.get(self._corporate_network)
+            quarantine = self._client.networks.get(self._quarantine_network)
+        except Exception as error:
+            raise ActionExecutionError(
+                "No se pudieron resolver las redes Docker de contención"
+            ) from error
+        return corporate, quarantine
+
     def quarantine_host(self, target_ip: str, ttl_min: int) -> str:
-        matches = []
-        for container in self._client.containers.list():
-            networks = container.attrs.get("NetworkSettings", {}).get("Networks", {})
-            if self._corporate_network not in networks:
-                continue
-            if networks[self._corporate_network].get("IPAddress") == target_ip:
-                matches.append(container)
+        corporate, quarantine = self._require_client()
+        try:
+            matches = []
+            for container in self._client.containers.list():
+                networks = container.attrs.get("NetworkSettings", {}).get("Networks", {})
+                if self._corporate_network not in networks:
+                    continue
+                if networks[self._corporate_network].get("IPAddress") == target_ip:
+                    matches.append(container)
+        except Exception as error:
+            raise ActionExecutionError(
+                "No se pudo inspeccionar los contenedores Docker"
+            ) from error
         if len(matches) != 1:
             raise ActionExecutionError(
                 "No se encontró exactamente un contenedor para el host objetivo"
             )
         container = matches[0]
-        corporate = self._client.networks.get(self._corporate_network)
-        quarantine = self._client.networks.get(self._quarantine_network)
-        corporate.disconnect(container)
-        quarantine.connect(container)
-        return f"container={container.id}; ttl_min={ttl_min}"
+        try:
+            corporate.disconnect(container)
+            quarantine.connect(container)
+        except Exception as error:
+            try:
+                quarantine.disconnect(container)
+                corporate.connect(container)
+            except Exception:
+                pass
+            raise ActionExecutionError(
+                "La cuarentena Docker no pudo completarse de forma segura"
+            ) from error
+        return f"container={container.id}; target_ip={target_ip}; ttl_min={ttl_min}"
+
+    def release_host(self, target_ip: str, container_id: str | None = None) -> str:
+        corporate, quarantine = self._require_client()
+        if container_id is not None:
+            try:
+                from docker.errors import NotFound
+            except ModuleNotFoundError as error:
+                raise ActionExecutionError(
+                    "Docker SDK no está instalado en el ejecutor"
+                ) from error
+            try:
+                matches = [self._client.containers.get(container_id)]
+            except NotFound as error:
+                raise ActionExecutionError(
+                    "El contenedor de la acción ya no existe"
+                ) from error
+        else:
+            matches = []
+            try:
+                for container in self._client.containers.list():
+                    networks = container.attrs.get("NetworkSettings", {}).get("Networks", {})
+                    if self._quarantine_network not in networks:
+                        continue
+                    if networks[self._quarantine_network].get("IPAddress") == target_ip:
+                        matches.append(container)
+            except Exception as error:
+                raise ActionExecutionError(
+                    "No se pudo inspeccionar los contenedores Docker"
+                ) from error
+        if len(matches) != 1:
+            raise ActionExecutionError(
+                "No se encontró exactamente un contenedor en cuarentena para el host"
+            )
+        container = matches[0]
+        networks = container.attrs.get("NetworkSettings", {}).get("Networks", {})
+        if self._quarantine_network not in networks:
+            raise ActionExecutionError("El contenedor objetivo no está en cuarentena")
+        try:
+            quarantine.disconnect(container)
+            corporate.connect(container)
+        except Exception as error:
+            try:
+                corporate.disconnect(container)
+                quarantine.connect(container)
+            except Exception:
+                pass
+            raise ActionExecutionError(
+                "La reversión Docker no pudo completarse de forma segura"
+            ) from error
+        return f"container={container.id}; released=true"
 
 
 def quarantine_executor_from_env(docker_client):
     """Selecciona dry-run por defecto y evita acciones reales accidentales."""
-    if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() == "true":
+    configured = os.environ.get("MCP_DRY_RUN", "true").strip().casefold()
+    if configured == "true":
         return DryRunQuarantineExecutor()
+    if configured != "false":
+        raise ValueError("MCP_DRY_RUN debe ser exactamente true o false")
+    if docker_client is None:
+        raise ValueError(
+            "Docker client es obligatorio cuando MCP_DRY_RUN=false"
+        )
     return DockerQuarantineExecutor(docker_client)
