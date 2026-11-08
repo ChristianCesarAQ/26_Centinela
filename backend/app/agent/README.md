@@ -132,8 +132,11 @@ Si el `PolicyEngine` usa umbrales distintos a los por defecto, crea la
 configuración con `AgentConfig.for_policy(policy.config)`. `AlertAgent` se niega
 a arrancar si el tope de confianza sin RAG permitiría una acción autónoma.
 
-`POST /alerts` guarda la alerta, la analiza y registra el resultado en una sola
-transacción. El sensor todavía no llama a ese endpoint.
+`POST /alerts` guarda la alerta en una transacción, llama al modelo sin retener
+ninguna conexión y registra decisión y estado en una segunda transacción. Si el
+análisis falla, la alerta queda en `received` y reenviar la misma ventana la
+vuelve a analizar; cualquier otro duplicado responde 409. El sensor todavía no
+llama a ese endpoint.
 
 ## Configuración del modelo
 
@@ -149,8 +152,11 @@ transacción. El sensor todavía no llama a ese endpoint.
 ## Pruebas
 
 ```powershell
-docker compose run --rm backend python -m unittest tests.test_agent -v
+docker compose run --rm --build -v "${PWD}\backend\tests:/app/tests" backend sh -c "alembic upgrade head && python -m unittest tests.test_agent tests.test_alert_api tests.test_seed tests.test_db -v"
 ```
+
+`tests/` no está en la imagen, por eso se monta. `tests.test_db` revierte sus
+cambios al terminar y se salta fuera de Docker si no hay PostgreSQL configurado.
 
 Usan un RAG, un modelo y un inventario simulados con el Policy Engine real. No
 descargan modelos ni llaman a ningún LLM. Cubren el flujo completo, la consulta

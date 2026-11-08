@@ -103,7 +103,6 @@ class AnalysisRecord(BaseModel):
     decision_type: DecisionType | None = None
     decision_reason: str | None = None
     decision_ttl_min: int | None = None
-    decision_id: int | None = None
     target_host_id: int | None = None
     evaluated_at: datetime | None = None
     autonomous_actions_in_window: int | None = None

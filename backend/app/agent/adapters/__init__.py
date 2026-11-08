@@ -1,6 +1,6 @@
 """Implementaciones actuales de los puertos del orquestador."""
 
-from .inventory import PostgreSQLHostInventory, StaticHostInventory
+from .inventory import PerCallHostInventory, PostgreSQLHostInventory, StaticHostInventory
 from .llm import OpenAIChatModel
 from .policy import PostgreSQLPolicyEvaluator
 from .rag import KnowledgeBaseRetriever, UnavailableRetriever
@@ -15,6 +15,7 @@ __all__ = [
     "KnowledgeBaseRetriever",
     "LoggingAnalysisRecorder",
     "OpenAIChatModel",
+    "PerCallHostInventory",
     "PostgreSQLAnalysisRecorder",
     "PostgreSQLHostInventory",
     "PostgreSQLPolicyEvaluator",

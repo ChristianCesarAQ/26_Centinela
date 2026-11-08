@@ -11,13 +11,18 @@ from app.agent import AgentDependencies, AlertAgent
 from app.agent.adapters import (
     KnowledgeBaseRetriever,
     OpenAIChatModel,
+    PerCallHostInventory,
     PostgreSQLAnalysisRecorder,
-    PostgreSQLHostInventory,
     PostgreSQLPolicyEvaluator,
     UnavailableRetriever,
 )
 from app.db.database import get_engine
-from app.db.repository import UnknownSensorError, save_alert
+from app.db.repository import (
+    InvalidAlertTransition,
+    UnknownSensorError,
+    find_retryable_alert_id,
+    save_alert,
+)
 from app.rag import KnowledgeBase, RagConfig, SearchResult
 from app.alerts import AnomalyAlert
 
@@ -86,7 +91,7 @@ def _build_alert_agent(session: Session) -> AlertAgent:
             retriever=retriever,
             model=OpenAIChatModel.from_env(),
             policy=PostgreSQLPolicyEvaluator(session),
-            inventory=PostgreSQLHostInventory(session),
+            inventory=PerCallHostInventory(lambda: Session(get_engine())),
             recorder=PostgreSQLAnalysisRecorder(session),
         )
     )
@@ -104,41 +109,59 @@ async def _alert_from_body(request: Request) -> AnomalyAlert:
         ) from error
 
 
+def _register_alert(session: Session, alert: AnomalyAlert) -> AnomalyAlert:
+    """Guarda una alerta nueva o recupera la que quedó con un análisis fallido."""
+    if save_alert(session, alert):
+        return alert
+    retry_id = find_retryable_alert_id(session, alert)
+    if retry_id is None:
+        raise HTTPException(
+            status_code=409,
+            detail="La alerta ya existe o duplica una ventana procesada",
+        )
+    # Un reenvío puede traer otro UUID para la misma ventana.
+    return alert.model_copy(update={"alert_id": retry_id})
+
+
 @app.post("/alerts", response_model=AlertProcessingResponse)
 def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
-    """Guarda, analiza y registra una alerta en una única transacción."""
+    """Guarda la alerta, la analiza y registra el resultado."""
     try:
         with Session(get_engine()) as session:
+            try:
+                agent = _build_alert_agent(session)
+            except ValueError as error:
+                log.error("Configuración inválida para procesar alerta: %s", error)
+                raise HTTPException(status_code=503, detail="Agente no disponible") from error
+            # Se confirma antes de llamar al modelo para no retener una conexión
+            # durante esa llamada.
             with session.begin():
-                if not save_alert(session, alert):
-                    raise HTTPException(
-                        status_code=409,
-                        detail="La alerta ya existe o duplica una ventana procesada",
-                    )
-                record = _build_alert_agent(session).analyze(alert)
-                stored_status = session.scalar(
-                    text("SELECT status FROM alerts WHERE alert_id = :alert_id"),
-                    {"alert_id": str(alert.alert_id)},
-                )
-                if stored_status is None:
-                    raise RuntimeError("La alerta no quedó disponible tras procesarla")
-                response = AlertProcessingResponse(
-                    alert_id=str(alert.alert_id),
-                    analysis_id=str(record.analysis_id),
-                    analysis_status=record.status.value,
-                    decision_type=(
-                        record.decision_type.value if record.decision_type else None
-                    ),
-                    alert_status=stored_status,
-                )
+                alert = _register_alert(session, alert)
+            record = agent.analyze(alert)
+            stored_status = session.scalar(
+                text("SELECT status FROM alerts WHERE alert_id = :alert_id"),
+                {"alert_id": str(alert.alert_id)},
+            )
+            if stored_status is None:
+                raise RuntimeError("La alerta no quedó disponible tras procesarla")
+            response = AlertProcessingResponse(
+                alert_id=str(alert.alert_id),
+                analysis_id=str(record.analysis_id),
+                analysis_status=record.status.value,
+                decision_type=(
+                    record.decision_type.value if record.decision_type else None
+                ),
+                alert_status=stored_status,
+            )
+            session.commit()
         return response
     except UnknownSensorError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except HTTPException:
         raise
-    except ValueError as error:
-        log.error("Configuración inválida para procesar alerta: %s", error)
-        raise HTTPException(status_code=503, detail="Agente no disponible") from error
+    except InvalidAlertTransition as error:
+        # Otro análisis simultáneo de la misma alerta terminó primero.
+        raise HTTPException(status_code=409, detail="La alerta ya fue procesada") from error
     except SQLAlchemyError:
         log.exception("Error de persistencia al procesar alerta")
         raise HTTPException(status_code=503, detail="Persistencia no disponible")

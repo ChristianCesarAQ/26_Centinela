@@ -4,12 +4,15 @@ import json
 import os
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 from uuid import uuid4
 
-from sqlalchemy import func, select, text
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import main
 from app.db.database import get_engine
 from app.db.models import (
     Action,
@@ -59,7 +62,32 @@ class HighConfidenceModel:
         })
 
 
-@unittest.skipUnless(os.environ.get("DATABASE_URL"), "DATABASE_URL no definida")
+class ScriptedModel:
+    """Devuelve cada respuesta en orden; una función se ejecuta antes de responder."""
+
+    def __init__(self, *answers, before=None):
+        self.answers = list(answers)
+        self.before = before
+        self.calls = 0
+
+    def complete(self, system_prompt, user_prompt):
+        self.calls += 1
+        if self.before is not None:
+            self.before()
+        return self.answers.pop(0)
+
+
+VALID_ANSWER = json.dumps({
+    "action": "quarantine_host",
+    "confidence": 0.9,
+    "rationale": "Escaneo de puertos.",
+})
+
+
+@unittest.skipUnless(
+    os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_HOST"),
+    "PostgreSQL no configurado",
+)
 class PersistenceTests(unittest.TestCase):
     def setUp(self):
         self.connection = get_engine().connect()
@@ -388,6 +416,95 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(inventory.resolve("172.31.6.1").name, "swap-b")
         self.assertEqual(inventory.resolve("172.31.6.2").name, "swap-a")
         self.assertFalse(inventory.resolve("172.31.6.3").exists)
+
+    def _client(self, model=None, config_error=None):
+        """POST /alerts sobre la conexión de la prueba, que se revierte al terminar."""
+        self.endpoint_sessions = []
+
+        def session_on_test_connection(bind):
+            session = Session(bind=bind, join_transaction_mode="create_savepoint")
+            self.endpoint_sessions.append(session)
+            return session
+
+        for patcher in (
+            mock.patch.object(main, "Session", session_on_test_connection),
+            mock.patch.object(main, "get_engine", lambda: self.connection),
+            mock.patch.object(
+                main.OpenAIChatModel, "from_env", return_value=model, side_effect=config_error),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        main.app.state.kb = None  # sin RAG: como mucho pide aprobación
+        return TestClient(main.app)
+
+    def _count(self, model):
+        self.session.expire_all()
+        return self.session.scalar(select(func.count()).select_from(model).join(
+            Alert, model.alert_id == Alert.alert_id).where(Alert.sensor_id == self.sensor_pk))
+
+    def _post(self, client, ip):
+        return client.post("/alerts", content=self._alert(host_id=ip).model_dump_json())
+
+    def test_endpoint_processes_registered_host(self):
+        self._register_host("172.31.5.1", "cliente-api")
+        response = self._post(self._client(ScriptedModel(VALID_ANSWER)), "172.31.5.1")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["analysis_status"], "completed")
+        self.assertEqual(body["decision_type"], "approval_required")
+        self.assertEqual(body["alert_status"], "pending_approval")
+        self.assertEqual(self._count(AgentAnalysis), 1)
+        self.assertEqual(self._count(PolicyDecision), 1)
+
+    def test_model_is_called_without_open_transaction(self):
+        self._register_host("172.31.5.2", "cliente-tx")
+        seen = []
+        model = ScriptedModel(
+            VALID_ANSWER,
+            before=lambda: seen.append(self.endpoint_sessions[0].in_transaction()),
+        )
+        self.assertEqual(self._post(self._client(model), "172.31.5.2").status_code, 200)
+        self.assertEqual(seen, [False])
+
+    def test_failed_analysis_can_be_retried_with_new_uuid(self):
+        self._register_host("172.31.5.3", "cliente-retry")
+        client = self._client(ScriptedModel("no es json", VALID_ANSWER))
+
+        failed = self._post(client, "172.31.5.3").json()
+        self.assertEqual(failed["analysis_status"], "failed")
+        self.assertEqual(failed["alert_status"], "received")
+
+        retried = self._post(client, "172.31.5.3").json()
+        self.assertEqual(retried["analysis_status"], "completed")
+        self.assertEqual(retried["alert_id"], failed["alert_id"])
+        self.assertEqual(retried["alert_status"], "pending_approval")
+        self.assertEqual(self._alerts_of_test_sensor(), 1)
+        self.assertEqual(self._count(AgentAnalysis), 2)
+        self.assertEqual(self._count(PolicyDecision), 1)
+
+    def test_decided_alert_is_not_analyzed_again(self):
+        self._register_host("172.31.5.4", "cliente-dup")
+        model = ScriptedModel(VALID_ANSWER, VALID_ANSWER)
+        client = self._client(model)
+        self.assertEqual(self._post(client, "172.31.5.4").status_code, 200)
+        self.assertEqual(self._post(client, "172.31.5.4").status_code, 409)
+        self.assertEqual(model.calls, 1)
+
+    def test_missing_configuration_does_not_save_alert(self):
+        client = self._client(config_error=ValueError("Define AGENT_MODEL"))
+        self.assertEqual(self._post(client, "172.31.5.5").status_code, 503)
+        self.assertEqual(self._alerts_of_test_sensor(), 0)
+
+    def test_alert_decided_by_another_request_returns_conflict(self):
+        self._register_host("172.31.5.6", "cliente-carrera")
+
+        def other_request_decides():
+            self.session.execute(
+                update(Alert).where(Alert.sensor_id == self.sensor_pk).values(status="logged"))
+
+        client = self._client(ScriptedModel(VALID_ANSWER, before=other_request_decides))
+        self.assertEqual(self._post(client, "172.31.5.6").status_code, 409)
+        self.assertEqual(self._count(PolicyDecision), 0)
 
     def test_invalid_alert_status_transition_is_rejected(self):
         alert = self._alert()

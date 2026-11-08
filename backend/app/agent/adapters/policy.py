@@ -20,7 +20,7 @@ class PostgreSQLPolicyEvaluator:
     """Calcula el límite horario con las decisiones autónomas ya guardadas
 
     Cada decisión autónoma cuenta desde que se registra, aunque todavía no se
-    haya ejecutado. El bloqueo dura hasta el commit de la alerta, así dos
+    haya ejecutado. El bloqueo dura hasta el commit del resultado, así dos
     alertas simultáneas no pueden ocupar el mismo cupo; se toma aquí, después
     de la llamada al modelo, para no serializar los análisis.
     """
