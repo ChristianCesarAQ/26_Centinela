@@ -39,16 +39,52 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-centinela}
       - POSTGRES_USER=${POSTGRES_USER:-centinela}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD antes de iniciar PostgreSQL}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - AGENT_MODEL=${AGENT_MODEL:-}
+      - AGENT_TEMPERATURE=${AGENT_TEMPERATURE:-}
+      - AGENT_TIMEOUT_S=${AGENT_TIMEOUT_S:-30}
+      - AGENT_MAX_RETRIES=${AGENT_MAX_RETRIES:-1}
+      - MCP_PRIVATE_KEY_PATH=/run/secrets/mcp-private-key.pem
+      - MCP_PUBLIC_KEY_PATH=/run/secrets/mcp-public-key.pem
+      - MCP_DRY_RUN=${MCP_DRY_RUN:-true}
+      - MCP_TRANSPORT=${MCP_TRANSPORT:-stdio}
+      - MCP_TTL_CHECK_INTERVAL_S=${MCP_TTL_CHECK_INTERVAL_S:-30}
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - chroma-data:/app/chroma_data   # índice vectorial persistente entre reinicios
+      - ./secrets:/run/secrets:ro      # claves PEM MCP, nunca se versionan
+      - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "8000:8000"
     networks:
       - vlan-corp
       - vlan-mgmt
+
+  mcp-worker:
+    build: ./backend
+    container_name: centinela-mcp-worker
+    command: python -m app.mcp.worker
+    environment:
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-centinela}
+      - POSTGRES_USER=${POSTGRES_USER:-centinela}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD antes de iniciar PostgreSQL}
+      - MCP_DRY_RUN=${MCP_DRY_RUN:-true}
+      - MCP_TTL_CHECK_INTERVAL_S=${MCP_TTL_CHECK_INTERVAL_S:-30}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./secrets:/run/secrets:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - vlan-corp
+      - vlan-mgmt
+      - vlan-quarantine
 
   postgres:
     image: postgres:16-alpine
