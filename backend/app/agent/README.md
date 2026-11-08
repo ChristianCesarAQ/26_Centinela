@@ -67,16 +67,16 @@ convierte en `log_only`.
 
 ## Puertos y adaptadores
 
-El grafo depende solo de las interfaces de `ports.py`. Cuando estén listas
-PostgreSQL y MCP, se cambian los adaptadores; los nodos y el grafo no cambian.
+El grafo depende solo de las interfaces de `ports.py`. `POST /alerts` usa los
+adaptadores de PostgreSQL; los demás sirven para pruebas y demostraciones.
 
-| Puerto | Adaptador actual | Después |
+| Puerto | Con PostgreSQL | Sin base de datos |
 |---|---|---|
-| `ContextRetriever` | `KnowledgeBaseRetriever` sobre `KnowledgeBase.search` | Igual |
+| `ContextRetriever` | `KnowledgeBaseRetriever` sobre `KnowledgeBase.search` | `UnavailableRetriever` si el RAG no arrancó |
 | `AssessmentModel` | `OpenAIChatModel` (SDK de OpenAI o servidor compatible) | Igual |
-| `PolicyEvaluator` | `PolicyEngine` (una sola instancia por proceso) | El mismo, con el contador de acciones en PostgreSQL |
-| `HostInventory` | `StaticHostInventory` (mapa IP → nombre) | Tabla de hosts en PostgreSQL |
-| `AnalysisRecorder` | `LoggingAnalysisRecorder` / `InMemoryAnalysisRecorder` | Bitácora en PostgreSQL |
+| `PolicyEvaluator` | `PostgreSQLPolicyEvaluator` (límite horario desde `policy_decisions`) | `PolicyEngine` (contador en memoria) |
+| `HostInventory` | `PostgreSQLHostInventory` | `StaticHostInventory` (mapa IP → nombre) |
+| `AnalysisRecorder` | `PostgreSQLAnalysisRecorder` | `LoggingAnalysisRecorder` / `InMemoryAnalysisRecorder` |
 
 ### Inventario: IP frente a nombre
 
@@ -85,6 +85,21 @@ protegida por nombre (`gateway`, `dns`, `backend`, `sensor`). Por eso el
 inventario traduce la IP al nombre canónico antes de crear la propuesta. Una IP
 que no esté en el inventario se envía como `host_exists=False` y el Policy
 Engine la rechaza. Los hosts protegidos deben figurar en el inventario con su IP.
+
+`backend/inventory.json` es la fuente de verdad: al arrancar, `app.db.seed` lo
+carga en `hosts` y `sensors`, y lo que deja de figurar pierde su registro.
+`save_alert` crea un host al verlo en una alerta, pero sin `is_registered`, así
+que para el inventario ese host no existe. Las IPs coinciden con las direcciones
+fijas de `vlan-corp` en `docker-compose.yml`. El sensor usa la red del host, por
+lo que su tráfico sale con la IP del `gateway`, y el DNS de Docker no tiene IP en
+esa red; por eso `sensor` y `dns` no aparecen en el archivo.
+
+### Límite de acciones autónomas
+
+`PostgreSQLPolicyEvaluator` cuenta las decisiones `autonomous` de la última hora
+en `policy_decisions`. Una decisión cuenta desde que se registra, aunque MCP aún
+no la haya ejecutado. Un bloqueo de PostgreSQL hasta el commit evita que dos
+alertas simultáneas ocupen el mismo cupo.
 
 ### Contrato con la bitácora
 
@@ -117,14 +132,14 @@ Si el `PolicyEngine` usa umbrales distintos a los por defecto, crea la
 configuración con `AgentConfig.for_policy(policy.config)`. `AlertAgent` se niega
 a arrancar si el tope de confianza sin RAG permitiría una acción autónoma.
 
-Todavía no hay un endpoint ni conexión con el sensor; `main.py` no crea el
-agente.
+`POST /alerts` guarda la alerta, la analiza y registra el resultado en una sola
+transacción. El sensor todavía no llama a ese endpoint.
 
 ## Configuración del modelo
 
 | Variable | Uso |
 |---|---|
-| `OPENAI_API_KEY` | Clave del proveedor (la lee el SDK) |
+| `OPENAI_API_KEY` | Obligatoria: clave del proveedor (la lee el SDK) |
 | `OPENAI_BASE_URL` | Opcional: servidor compatible con la API de OpenAI |
 | `AGENT_MODEL` | Obligatoria: nombre del modelo |
 | `AGENT_TEMPERATURE` | Opcional; si no se define no se envía |

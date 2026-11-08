@@ -53,7 +53,8 @@ class PostgreSQLHostInventory:
         host = self._session.scalar(
             select(Host).where(Host.ip_address == normalized_ip)
         )
-        if host is None:
+        # save_alert crea el host al verlo: estar en la tabla no prueba que exista.
+        if host is None or not host.is_registered:
             return HostInfo(ip=normalized_ip, exists=False)
         return HostInfo(
             ip=normalized_ip,

@@ -1,5 +1,6 @@
 """Pruebas de persistencia. Requieren PostgreSQL con migraciones aplicadas."""
 
+import json
 import os
 import unittest
 from datetime import datetime, timezone
@@ -20,7 +21,13 @@ from app.db.models import (
     PolicyDecision,
     Sensor,
 )
-from app.agent.adapters import PostgreSQLAnalysisRecorder
+from app.agent import AgentDependencies, AlertAgent, RetrievedContext
+from app.agent.adapters import (
+    PostgreSQLAnalysisRecorder,
+    PostgreSQLHostInventory,
+    PostgreSQLPolicyEvaluator,
+)
+from app.db.seed import Inventory, apply_inventory
 from app.agent.models import AnalysisRecord, AnalysisStatus
 from app.policy import DecisionType
 from app.db.repository import (
@@ -30,6 +37,26 @@ from app.db.repository import (
     transition_alert,
 )
 from tests.test_alerts import valid_alert
+
+FUTURE = datetime(2099, 1, 1, tzinfo=timezone.utc)
+
+
+def parse_inventory(data):
+    return Inventory.model_validate_json(json.dumps(data))
+
+
+class NoContextRetriever:
+    def retrieve(self, query):
+        return RetrievedContext(query=query, relevant=False)
+
+
+class HighConfidenceModel:
+    def complete(self, system_prompt, user_prompt):
+        return json.dumps({
+            "action": "quarantine_host",
+            "confidence": 0.9,
+            "rationale": "Escaneo de puertos.",
+        })
 
 
 @unittest.skipUnless(os.environ.get("DATABASE_URL"), "DATABASE_URL no definida")
@@ -258,6 +285,109 @@ class PersistenceTests(unittest.TestCase):
                 ("pending_approval", "approved"),
             ],
         )
+
+    def _register_host(self, ip, hostname, protected=False):
+        now = datetime.now(timezone.utc)
+        self.session.add(Host(
+            ip_address=ip, hostname=hostname, is_protected=protected,
+            is_registered=True, first_seen=now, last_seen=now,
+        ))
+        self.session.flush()
+
+    def _agent(self):
+        # Reloj lejano: las decisiones reales de la base local no entran en la ventana.
+        clock = lambda: FUTURE
+        return AlertAgent(AgentDependencies(
+            retriever=NoContextRetriever(),
+            model=HighConfidenceModel(),
+            policy=PostgreSQLPolicyEvaluator(self.session, clock=clock),
+            inventory=PostgreSQLHostInventory(self.session),
+            recorder=PostgreSQLAnalysisRecorder(self.session),
+            clock=clock,
+        ))
+
+    def _process(self, agent, ip):
+        alert = self._alert(host_id=ip)
+        self.assertTrue(save_alert(self.session, alert))
+        record = agent.analyze(alert)
+        return record, self.session.get(Alert, alert.alert_id).status
+
+    def test_host_only_seen_in_alert_is_rejected(self):
+        record, status = self._process(self._agent(), "172.31.9.1")
+        self.assertEqual(record.decision_type, DecisionType.REJECTED)
+        self.assertIn("no existe", record.decision_reason)
+        self.assertIsNone(record.target_host_id)
+        self.assertEqual(status, "rejected")
+
+    def test_protected_host_from_inventory_is_rejected(self):
+        self._register_host("172.31.9.2", "infra-test", protected=True)
+        record, status = self._process(self._agent(), "172.31.9.2")
+        self.assertEqual(record.decision_type, DecisionType.REJECTED)
+        self.assertIn("protegido", record.decision_reason)
+        self.assertEqual(status, "rejected")
+
+    def test_registered_host_can_be_autonomous(self):
+        self._register_host("172.31.9.3", "cliente-test")
+        record, status = self._process(self._agent(), "172.31.9.3")
+        self.assertEqual(record.decision_type, DecisionType.AUTONOMOUS)
+        self.assertEqual(status, "approved")
+
+    def test_hourly_limit_survives_between_requests(self):
+        for index in range(4):
+            self._register_host(f"172.31.8.{index + 1}", f"cliente-{index}")
+        decisions = [
+            # Un agente nuevo por alerta, igual que POST /alerts.
+            self._process(self._agent(), f"172.31.8.{index + 1}")[0].decision_type
+            for index in range(4)
+        ]
+        self.assertEqual(decisions, [DecisionType.AUTONOMOUS] * 3 + [DecisionType.APPROVAL_REQUIRED])
+
+    def test_policy_evaluator_takes_limit_lock(self):
+        self._register_host("172.31.9.4", "cliente-lock")
+        self._process(self._agent(), "172.31.9.4")
+        locks = self.session.scalar(text(
+            "SELECT count(*) FROM pg_locks "
+            "WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
+        ))
+        self.assertEqual(locks, 1)
+
+    def test_seed_registers_inventory_and_is_idempotent(self):
+        inventory = parse_inventory({
+            "hosts": [{"ip": "172.31.7.1", "hostname": "seed-a", "protected": True}],
+            "sensors": [{"name": "sensor-seed", "interface": "eth9"}],
+        })
+        now = datetime.now(timezone.utc)
+        apply_inventory(self.session, inventory, now)
+        apply_inventory(self.session, inventory, now)
+        self.session.expire_all()
+
+        info = PostgreSQLHostInventory(self.session).resolve("172.31.7.1")
+        self.assertTrue(info.exists)
+        self.assertTrue(info.is_protected)
+        self.assertEqual(info.name, "seed-a")
+        sensor = self.session.scalar(select(Sensor).where(Sensor.name == "sensor-seed"))
+        self.assertTrue(sensor.is_active)
+        self.assertFalse(self.session.get(Sensor, self.sensor_pk).is_active)
+
+    def test_seed_unregisters_hosts_removed_from_file_and_allows_name_swap(self):
+        now = datetime.now(timezone.utc)
+        first = {"hosts": [
+            {"ip": "172.31.6.1", "hostname": "swap-a"},
+            {"ip": "172.31.6.2", "hostname": "swap-b"},
+            {"ip": "172.31.6.3", "hostname": "swap-c"},
+        ], "sensors": []}
+        second = {"hosts": [
+            {"ip": "172.31.6.1", "hostname": "swap-b"},
+            {"ip": "172.31.6.2", "hostname": "swap-a"},
+        ], "sensors": []}
+        apply_inventory(self.session, parse_inventory(first), now)
+        apply_inventory(self.session, parse_inventory(second), now)
+        self.session.expire_all()
+
+        inventory = PostgreSQLHostInventory(self.session)
+        self.assertEqual(inventory.resolve("172.31.6.1").name, "swap-b")
+        self.assertEqual(inventory.resolve("172.31.6.2").name, "swap-a")
+        self.assertFalse(inventory.resolve("172.31.6.3").exists)
 
     def test_invalid_alert_status_transition_is_rejected(self):
         alert = self._alert()

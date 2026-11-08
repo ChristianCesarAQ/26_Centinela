@@ -1,8 +1,8 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from fastapi import Depends, FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -13,12 +13,12 @@ from app.agent.adapters import (
     OpenAIChatModel,
     PostgreSQLAnalysisRecorder,
     PostgreSQLHostInventory,
+    PostgreSQLPolicyEvaluator,
     UnavailableRetriever,
 )
 from app.db.database import get_engine
 from app.db.repository import UnknownSensorError, save_alert
 from app.rag import KnowledgeBase, RagConfig, SearchResult
-from app.policy import PolicyEngine
 from app.alerts import AnomalyAlert
 
 logging.basicConfig(level=logging.WARNING,
@@ -81,20 +81,31 @@ def _build_alert_agent(session: Session) -> AlertAgent:
         if app.state.kb is not None
         else UnavailableRetriever()
     )
-    policy = PolicyEngine()
     return AlertAgent(
         AgentDependencies(
             retriever=retriever,
             model=OpenAIChatModel.from_env(),
-            policy=policy,
+            policy=PostgreSQLPolicyEvaluator(session),
             inventory=PostgreSQLHostInventory(session),
             recorder=PostgreSQLAnalysisRecorder(session),
         )
     )
 
 
+async def _alert_from_body(request: Request) -> AnomalyAlert:
+    # AnomalyAlert es estricto: FastAPI lo validaría ya decodificado y rechazaría
+    # las fechas ISO. Validado desde JSON, el modo estricto sí las acepta.
+    try:
+        return AnomalyAlert.model_validate_json(await request.body())
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=error.errors(include_url=False, include_input=False, include_context=False),
+        ) from error
+
+
 @app.post("/alerts", response_model=AlertProcessingResponse)
-def create_alert(alert: AnomalyAlert):
+def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
     """Guarda, analiza y registra una alerta en una única transacción."""
     try:
         with Session(get_engine()) as session:

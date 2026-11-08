@@ -2,6 +2,7 @@
 
 from .inventory import PostgreSQLHostInventory, StaticHostInventory
 from .llm import OpenAIChatModel
+from .policy import PostgreSQLPolicyEvaluator
 from .rag import KnowledgeBaseRetriever, UnavailableRetriever
 from .recorder import (
     InMemoryAnalysisRecorder,
@@ -16,6 +17,7 @@ __all__ = [
     "OpenAIChatModel",
     "PostgreSQLAnalysisRecorder",
     "PostgreSQLHostInventory",
+    "PostgreSQLPolicyEvaluator",
     "StaticHostInventory",
     "UnavailableRetriever",
 ]

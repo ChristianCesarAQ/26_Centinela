@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from ipaddress import ip_address
 
 from sqlalchemy import func, select
@@ -14,6 +15,7 @@ from .models import (
     AlertStatusHistory,
     AuditEvent,
     Host,
+    PolicyDecision,
     Sensor,
     User,
 )
@@ -49,6 +51,15 @@ def upsert_host(session: Session, ip: str, seen_at) -> int:
         set_={"last_seen": func.greatest(Host.last_seen, stmt.excluded.last_seen)},
     ).returning(Host.host_id)
     return session.execute(stmt).scalar_one()
+
+
+def recent_autonomous_decision_times(session: Session, since: datetime) -> list[datetime]:
+    return list(session.scalars(
+        select(PolicyDecision.evaluated_at).where(
+            PolicyDecision.decision_type == "autonomous",
+            PolicyDecision.evaluated_at >= since,
+        )
+    ))
 
 
 def save_alert(session: Session, alert: AnomalyAlert) -> bool:

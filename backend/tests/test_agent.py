@@ -7,12 +7,14 @@ Policy Engine es el real, con un reloj fijo.
 import ast
 import json
 import logging
+import os
 import subprocess
 import sys
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from app.agent import (
     AgentConfig,
@@ -497,6 +499,13 @@ class AdapterTests(unittest.TestCase):
         context = KnowledgeBaseRetriever(SimpleNamespace(search=search), top_k=3).retrieve("escaneo")
         self.assertEqual(calls, [("escaneo", 3)])
         self.assertEqual([doc.doc_id for doc in context.documents], ["Incidente_001"])
+
+    def test_openai_model_requires_model_and_key(self):
+        for values in ({"OPENAI_API_KEY": "clave-prueba"}, {"AGENT_MODEL": "modelo-prueba"}):
+            with self.subTest(values=sorted(values)):
+                with mock.patch.dict(os.environ, values, clear=True):
+                    with self.assertRaises(ValueError):
+                        OpenAIChatModel.from_env()
 
     def test_static_inventory(self):
         inventory = StaticHostInventory({"172.19.0.6": " client-b "})

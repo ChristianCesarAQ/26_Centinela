@@ -1,31 +1,36 @@
 services:
+  # Las IPs de vlan-corp son fijas porque backend/inventory.json las registra.
   client-a:
     image: alpine:3.19
     container_name: client-a
     command: sleep infinity
     networks:
-      - vlan-corp
+      vlan-corp:
+        ipv4_address: 172.30.0.11
 
   client-b:
     image: alpine:3.19
     container_name: client-b
     command: sleep infinity
     networks:
-      - vlan-corp
-      
+      vlan-corp:
+        ipv4_address: 172.30.0.12
+
   client-c:
     image: alpine:3.19
     container_name: client-c
     command: sleep infinity
     networks:
-      - vlan-corp
+      vlan-corp:
+        ipv4_address: 172.30.0.13
 
   client-d:
     image: alpine:3.19
     container_name: client-d
     command: sleep infinity
     networks:
-      - vlan-corp
+      vlan-corp:
+        ipv4_address: 172.30.0.14
 
   backend:
     build: ./backend
@@ -39,6 +44,13 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-centinela}
       - POSTGRES_USER=${POSTGRES_USER:-centinela}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD antes de iniciar PostgreSQL}
+      # Sin valor: se copian del shell o de .env solo si están definidas.
+      - AGENT_MODEL
+      - AGENT_TEMPERATURE
+      - AGENT_TIMEOUT_S
+      - AGENT_MAX_RETRIES
+      - OPENAI_API_KEY
+      - OPENAI_BASE_URL
     depends_on:
       postgres:
         condition: service_healthy
@@ -47,8 +59,9 @@ services:
     ports:
       - "8000:8000"
     networks:
-      - vlan-corp
-      - vlan-mgmt
+      vlan-corp:
+        ipv4_address: 172.30.0.2
+      vlan-mgmt: {}
 
   postgres:
     image: postgres:16-alpine
@@ -81,7 +94,8 @@ services:
     container_name: attacker
     profiles: [ "attack" ] # ataque solo cuando se active el perfil
     networks:
-      - vlan-corp
+      vlan-corp:
+        ipv4_address: 172.30.0.66
 
   frontend:
     build: ./frontend
@@ -96,6 +110,10 @@ networks:
     driver: bridge
     driver_opts:
       com.docker.network.bridge.name: br-vlancorp
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
   vlan-quarantine:
     driver: bridge
   vlan-mgmt:

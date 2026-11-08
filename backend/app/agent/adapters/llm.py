@@ -28,6 +28,8 @@ class OpenAIChatModel:
         model = env("AGENT_MODEL", "").strip()
         if not model:
             raise ValueError("Define AGENT_MODEL con el modelo que usará el agente")
+        if not env("OPENAI_API_KEY", "").strip():
+            raise ValueError("Define OPENAI_API_KEY para usar el modelo del agente")
         temperature = env("AGENT_TEMPERATURE")
         client = OpenAI(
             timeout=float(env("AGENT_TIMEOUT_S", "30")),
