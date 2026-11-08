@@ -10,6 +10,9 @@ export const SCORE_THRESHOLDS = { confirm: 0.6, auto: 0.85 };
 // Tiempo tras el cual una contención se revierte sola (30 min)
 export const CONTAINMENT_TTL_SECONDS = 30 * 60;
 
+// Cada cuánto se vuelve a pedir la lista de alertas (el contrato propone ~5 s)
+export const ALERTS_POLL_INTERVAL_MS = 5000;
+
 // Nombres de los segmentos de red del laboratorio
 export const SEGMENTS = {
   corp: "vlan-corp",
