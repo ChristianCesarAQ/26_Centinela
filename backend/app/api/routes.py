@@ -1,0 +1,501 @@
+"""Rutas HTTP para consultar el estado operativo y revisar incidentes.
+adapta las operaciones persistidas de PostgreSQL y MCP a
+endpoints administrativos, aplicando paginación, autorización provisional,
+transiciones válidas y respuestas consistentes para el panel y otros clientes.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import and_, desc, func, select
+from sqlalchemy.orm import Session
+
+from app.db.database import get_engine
+from app.db.models import (
+    Action,
+    AgentAnalysis,
+    Alert,
+    AlertFeatures,
+    AlertStatusHistory,
+    AuditEvent,
+    DecisionReview,
+    Host,
+    PolicyDecision,
+    Sensor,
+    User,
+)
+from app.db.repository import InvalidAlertTransition, transition_alert
+from app.mcp import (
+    ActionAuthorizationError,
+    ActionExecutionError,
+    CommandSigner,
+    SignedCommandExecutor,
+    create_signed_action,
+    execute_persisted_action,
+    quarantine_executor_from_env,
+)
+
+from .schemas import (
+    ActionItem,
+    ActionStatus,
+    AlertDetail,
+    AlertItem,
+    AlertStatus,
+    AuditItem,
+    DecisionItem,
+    HostDetail,
+    HostItem,
+    PageResponse,
+    ReviewRequest,
+    ReviewResponse,
+)
+
+router = APIRouter()
+
+
+def get_session():
+    with Session(get_engine()) as session:
+        yield session
+
+
+def _page(page: int, page_size: int, total: int, items: list) -> PageResponse:
+    return PageResponse(items=items, page=page, page_size=page_size, total=total)
+
+
+def _decision(session: Session, alert_id: UUID) -> DecisionItem | None:
+    value = session.scalar(
+        select(PolicyDecision)
+        .where(PolicyDecision.alert_id == alert_id)
+        .order_by(desc(PolicyDecision.decision_id))
+    )
+    return None if value is None else DecisionItem.model_validate(value, from_attributes=True)
+
+
+def _alert_item(session: Session, alert: Alert) -> AlertItem:
+    return AlertItem(
+        alert_id=alert.alert_id,
+        sensor_id=alert.sensor_id,
+        host_id=alert.host_id,
+        anomaly_score=alert.anomaly_score,
+        status=alert.status,
+        observed_at=alert.observed_at,
+        received_at=alert.received_at,
+        decision=_decision(session, alert.alert_id),
+    )
+
+
+def _action_item(session: Session, action: Action) -> ActionItem:
+    decision = session.get(PolicyDecision, action.decision_id)
+    ttl = decision.ttl_min if decision else None
+    # `executed_at` is the authoritative start of the TTL; requested_at is
+    # only the time at which the action was persisted.
+    expires = (
+        action.executed_at.astimezone(timezone.utc)
+        if action.executed_at and action.executed_at.tzinfo
+        else action.executed_at.replace(tzinfo=timezone.utc)
+        if action.executed_at
+        else None
+    )
+    if expires and ttl:
+        from datetime import timedelta
+
+        expires += timedelta(minutes=ttl)
+    return ActionItem(
+        action_id=action.action_id,
+        decision_id=action.decision_id,
+        alert_id=decision.alert_id if decision else UUID(int=0),
+        host_id=decision.target_host_id if decision else None,
+        action_type=action.action_type,
+        status=action.status,
+        requested_at=action.requested_at,
+        executed_at=action.executed_at,
+        released_at=action.released_at,
+        ttl_min=ttl,
+        expires_at=expires,
+        result=action.result,
+    )
+
+
+def _audit_item(event: AuditEvent) -> AuditItem:
+    return AuditItem(
+        audit_id=event.audit_id,
+        user_id=event.user_id,
+        event_type=event.event_type,
+        entity_type=event.entity_type,
+        entity_id=event.entity_id,
+        occurred_at=event.occurred_at,
+    )
+
+
+@router.get("/hosts", response_model=PageResponse)
+def list_hosts(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    total = session.scalar(select(func.count()).select_from(Host)) or 0
+    hosts = session.scalars(
+        select(Host).order_by(Host.host_id).offset(
+            (page - 1) * page_size).limit(page_size)
+    ).all()
+    items = []
+    for host in hosts:
+        active = session.scalar(
+            select(func.count())
+            .select_from(Alert)
+            .where(Alert.host_id == host.host_id, Alert.status.in_(("approved", "contained")))
+        ) or 0
+        contained = session.scalar(
+            select(func.count())
+            .select_from(Action)
+            .join(PolicyDecision, PolicyDecision.decision_id == Action.decision_id)
+            .where(
+                PolicyDecision.target_host_id == host.host_id,
+                Action.status == "executed",
+            )
+        ) or 0
+        status = "protected" if host.is_protected else "quarantine" if contained else "normal"
+        items.append(HostItem(
+            host_id=host.host_id,
+            ip_address=str(host.ip_address),
+            hostname=host.hostname,
+            is_protected=host.is_protected,
+            is_registered=host.is_registered,
+            status=status,
+            active_alerts=active,
+            last_seen=host.last_seen,
+        ))
+    return _page(page, page_size, total, items)
+
+
+@router.get("/hosts/{host_id}", response_model=HostDetail)
+def get_host(host_id: int, session: Session = Depends(get_session)):
+    host = session.get(Host, host_id)
+    if host is None:
+        raise HTTPException(status_code=404, detail="Host no encontrado")
+    alerts = session.scalars(
+        select(Alert).where(Alert.host_id == host_id).order_by(
+            desc(Alert.observed_at)).limit(100)
+    ).all()
+    actions = session.scalars(
+        select(Action)
+        .join(PolicyDecision, PolicyDecision.decision_id == Action.decision_id)
+        .where(PolicyDecision.target_host_id == host_id)
+        .order_by(desc(Action.requested_at))
+        .limit(100)
+    ).all()
+    contained = any(action.status == "executed" for action in actions)
+    status = "protected" if host.is_protected else "quarantine" if contained else "normal"
+    return HostDetail(
+        host_id=host.host_id,
+        ip_address=str(host.ip_address),
+        hostname=host.hostname,
+        is_protected=host.is_protected,
+        is_registered=host.is_registered,
+        status=status,
+        active_alerts=sum(alert.status in ("approved", "contained")
+                          for alert in alerts),
+        last_seen=host.last_seen,
+        alerts=[_alert_item(session, alert) for alert in alerts],
+        actions=[_action_item(session, action) for action in actions],
+    )
+
+
+@router.get("/alerts", response_model=PageResponse)
+def list_alerts(
+    status: AlertStatus | None = None,
+    host_id: int | None = Query(None, gt=0),
+    sensor_id: int | None = Query(None, gt=0),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    filters = []
+    if status is not None:
+        filters.append(Alert.status == status.value)
+    if host_id:
+        filters.append(Alert.host_id == host_id)
+    if sensor_id:
+        filters.append(Alert.sensor_id == sensor_id)
+    condition = and_(*filters) if filters else True
+    total = session.scalar(
+        select(func.count()).select_from(Alert).where(condition)) or 0
+    alerts = session.scalars(
+        select(Alert).where(condition).order_by(desc(Alert.observed_at))
+        .offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return _page(page, page_size, total, [_alert_item(session, alert) for alert in alerts])
+
+
+@router.get("/alerts/{alert_id}", response_model=AlertDetail)
+def get_alert(alert_id: UUID, session: Session = Depends(get_session)):
+    alert = session.get(Alert, alert_id)
+    if alert is None:
+        raise HTTPException(status_code=404, detail="Alerta no encontrada")
+    features = session.get(AlertFeatures, alert_id)
+    analyses = session.scalars(
+        select(AgentAnalysis).where(AgentAnalysis.alert_id == alert_id)
+        .order_by(desc(AgentAnalysis.finished_at))
+    ).all()
+    reviews = session.scalars(
+        select(DecisionReview)
+        .join(PolicyDecision, PolicyDecision.decision_id == DecisionReview.decision_id)
+        .where(PolicyDecision.alert_id == alert_id)
+        .order_by(desc(DecisionReview.reviewed_at))
+    ).all()
+    actions = session.scalars(
+        select(Action)
+        .join(PolicyDecision, PolicyDecision.decision_id == Action.decision_id)
+        .where(PolicyDecision.alert_id == alert_id)
+        .order_by(desc(Action.requested_at))
+    ).all()
+    history = session.scalars(
+        select(AlertStatusHistory).where(
+            AlertStatusHistory.alert_id == alert_id)
+        .order_by(desc(AlertStatusHistory.changed_at))
+    ).all()
+    audit = session.scalars(
+        select(AuditEvent).where(AuditEvent.entity_id == str(alert_id))
+        .order_by(desc(AuditEvent.occurred_at))
+    ).all()
+    item = _alert_item(session, alert)
+    feature_values = {
+        name: getattr(features, name)
+        for name in (
+            "dst_ports_distinct",
+            "dst_ips_distinct",
+            "syn_count",
+            "syn_ack_ratio",
+            "pkt_count",
+            "mean_pkt_size",
+        )
+    } if features else {}
+    return AlertDetail(
+        **item.model_dump(),
+        features=feature_values,
+        analyses=[{
+            "analysis_id": value.analysis_id,
+            "status": value.status,
+            "rag_available": value.rag_available,
+            "context_doc_ids": value.context_doc_ids,
+            "action": value.action,
+            "confidence": value.confidence,
+            "rationale": value.rationale,
+            "errors": value.errors,
+            "finished_at": value.finished_at,
+        } for value in analyses],
+        reviews=[{
+            "review_id": value.review_id,
+            "decision_id": value.decision_id,
+            "reviewed_by": value.reviewed_by,
+            "outcome": value.outcome,
+            "comment": value.comment,
+            "reviewed_at": value.reviewed_at,
+        } for value in reviews],
+        actions=[_action_item(session, action) for action in actions],
+        history=[{
+            "old_status": value.old_status,
+            "new_status": value.new_status,
+            "reason": value.reason,
+            "changed_at": value.changed_at,
+        } for value in history],
+        audit_events=[_audit_item(value) for value in audit],
+    )
+
+
+def _build_executor(signer: CommandSigner) -> SignedCommandExecutor:
+    client = None
+    if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() != "true":
+        try:
+            import docker
+        except ImportError as error:
+            raise ValueError("El SDK de Docker no está instalado") from error
+        try:
+            client = docker.from_env()
+        except docker.errors.DockerException as error:
+            raise ValueError(
+                "Docker no está disponible para la contención MCP") from error
+    return SignedCommandExecutor(signer, quarantine_executor_from_env(client))
+
+
+def _review_user(session: Session, user_id: int) -> User:
+    user = session.get(User, user_id)
+    if user is None or not user.is_active or user.role != "admin":
+        raise HTTPException(status_code=403, detail="Usuario no autorizado")
+    return user
+
+
+@router.post("/alerts/{alert_id}/approve", response_model=ReviewResponse)
+def approve_alert(
+    alert_id: UUID,
+    body: ReviewRequest,
+    session: Session = Depends(get_session),
+):
+    try:
+        # Review and status transition are committed before invoking MCP so a
+        # failed containment remains auditable and can be diagnosed or retried.
+        with session.begin():
+            _review_user(session, body.user_id)
+            alert = session.scalar(select(Alert).where(
+                Alert.alert_id == alert_id).with_for_update())
+            if alert is None:
+                raise HTTPException(
+                    status_code=404, detail="Alerta no encontrada")
+            decision = session.scalar(
+                select(PolicyDecision).where(
+                    PolicyDecision.alert_id == alert_id)
+                .order_by(desc(PolicyDecision.decision_id)).with_for_update()
+            )
+            if decision is None or decision.decision_type != "approval_required":
+                raise HTTPException(
+                    status_code=409, detail="La alerta no requiere aprobación")
+            if alert.status != "pending_approval":
+                raise HTTPException(
+                    status_code=409, detail="La alerta ya fue procesada")
+            session.add(DecisionReview(
+                decision_id=decision.decision_id,
+                reviewed_by=body.user_id,
+                outcome="approved",
+                comment=body.comment,
+            ))
+            session.add(AuditEvent(
+                user_id=body.user_id,
+                event_type="decision_approved",
+                entity_type="alert",
+                entity_id=str(alert_id),
+            ))
+            transition_alert(session, alert_id, "approved",
+                             body.comment, body.user_id)
+        try:
+            signer = CommandSigner.from_env()
+            executor = _build_executor(signer)
+        except (ValueError, OSError, ImportError) as error:
+            raise HTTPException(
+                status_code=503,
+                detail="Contención MCP no disponible",
+            ) from error
+        with session.begin():
+            # The signed command is created only after the persisted review is
+            # approved; create_signed_action enforces that authorization again.
+            _, command = create_signed_action(
+                session, decision.decision_id, signer, allow_reviewed=True)
+            execution_error = None
+            try:
+                result = execute_persisted_action(session, command, executor)
+            except ActionExecutionError as error:
+                execution_error = error
+            action = session.scalar(select(Action).where(
+                Action.command_nonce == command.command.nonce))
+            response = ReviewResponse(
+                alert_id=alert_id,
+                decision_id=decision.decision_id,
+                action_id=action.action_id if action else None,
+                alert_status="approved" if execution_error else "contained",
+                action_status="failed" if execution_error else "executed",
+            )
+        if execution_error is not None:
+            raise HTTPException(
+                status_code=503, detail="La contención falló") from execution_error
+        return response
+    except InvalidAlertTransition as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except ActionAuthorizationError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/alerts/{alert_id}/reject", response_model=ReviewResponse)
+def reject_alert(
+    alert_id: UUID,
+    body: ReviewRequest,
+    session: Session = Depends(get_session),
+):
+    with session.begin():
+        _review_user(session, body.user_id)
+        alert = session.scalar(select(Alert).where(
+            Alert.alert_id == alert_id).with_for_update())
+        if alert is None:
+            raise HTTPException(status_code=404, detail="Alerta no encontrada")
+        decision = session.scalar(
+            select(PolicyDecision).where(PolicyDecision.alert_id == alert_id)
+            .order_by(desc(PolicyDecision.decision_id)).with_for_update()
+        )
+        if decision is None or alert.status != "pending_approval":
+            raise HTTPException(
+                status_code=409, detail="La alerta no requiere aprobación")
+        session.add(DecisionReview(
+            decision_id=decision.decision_id,
+            reviewed_by=body.user_id,
+            outcome="denied",
+            comment=body.comment,
+        ))
+        session.add(AuditEvent(
+            user_id=body.user_id,
+            event_type="decision_rejected",
+            entity_type="alert",
+            entity_id=str(alert_id),
+        ))
+        transition_alert(session, alert_id, "rejected",
+                         body.comment, body.user_id)
+    return ReviewResponse(
+        alert_id=alert_id,
+        decision_id=decision.decision_id,
+        action_id=None,
+        alert_status="rejected",
+        action_status=None,
+    )
+
+
+@router.get("/actions", response_model=PageResponse)
+def list_actions(
+    status: ActionStatus | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    condition = Action.status == status.value if status is not None else True
+    total = session.scalar(select(func.count()).select_from(
+        Action).where(condition)) or 0
+    actions = session.scalars(
+        select(Action).where(condition).order_by(desc(Action.requested_at))
+        .offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return _page(page, page_size, total, [_action_item(session, action) for action in actions])
+
+
+@router.get("/actions/{action_id}", response_model=ActionItem)
+def get_action(action_id: int, session: Session = Depends(get_session)):
+    action = session.get(Action, action_id)
+    if action is None:
+        raise HTTPException(status_code=404, detail="Acción no encontrada")
+    return _action_item(session, action)
+
+
+@router.get("/audit-events", response_model=PageResponse)
+def list_audit_events(
+    event_type: str | None = None,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    filters = [
+        value for value in (
+            AuditEvent.event_type == event_type if event_type else None,
+            AuditEvent.entity_type == entity_type if entity_type else None,
+            AuditEvent.entity_id == entity_id if entity_id else None,
+        ) if value is not None
+    ]
+    condition = and_(*filters) if filters else True
+    total = session.scalar(select(func.count()).select_from(
+        AuditEvent).where(condition)) or 0
+    events = session.scalars(
+        select(AuditEvent).where(condition).order_by(
+            desc(AuditEvent.occurred_at))
+        .offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return _page(page, page_size, total, [_audit_item(event) for event in events])

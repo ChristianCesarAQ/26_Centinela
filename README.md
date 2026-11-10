@@ -67,6 +67,11 @@ archivo `.env` es local y no debe subirse al repositorio; usa `.env.example`
 como plantilla. Define `AGENT_MODEL` y `OPENAI_API_KEY` en `.env` para que
 `POST /alerts` pueda analizar alertas; sin ellas responde 503.
 
+La API operativa expone consultas paginadas para hosts, alertas, acciones y
+auditoría. También permite aprobar o rechazar alertas pendientes; las
+aprobaciones reutilizan la autorización, firma y ejecución MCP existentes. La
+identidad administrativa es provisional hasta integrar autenticación.
+
 Las IPs de `vlan-corp` son fijas y deben coincidir con `backend/inventory.json`.
 Por eso `docker compose run backend ...` falla con *Address already in use* si
 el servicio `backend` está levantado: detenlo antes o usa `docker compose exec`.

@@ -9,7 +9,14 @@ from secrets import token_urlsafe
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import Action, Alert, AuditEvent, Host, PolicyDecision
+from app.db.models import (
+    Action,
+    Alert,
+    AuditEvent,
+    DecisionReview,
+    Host,
+    PolicyDecision,
+)
 from app.db.repository import transition_alert
 
 from .contracts import ActionCommand, ActionCommandType, SignedActionCommand
@@ -30,6 +37,7 @@ def create_signed_action(
     decision_id: int,
     signer: CommandSigner,
     clock=lambda: datetime.now(timezone.utc),
+    allow_reviewed: bool = False,
 ) -> tuple[Action, object]:
     decision = session.scalar(
         select(PolicyDecision)
@@ -40,7 +48,17 @@ def create_signed_action(
     )
     if decision is None:
         raise ActionAuthorizationError("Decisión u host objetivo inexistente")
-    if decision.decision_type != "autonomous":
+    approved_review = session.scalar(
+        select(DecisionReview.review_id).where(
+            DecisionReview.decision_id == decision_id,
+            DecisionReview.outcome == "approved",
+        )
+    )
+    if decision.decision_type != "autonomous" and not (
+        allow_reviewed
+        and decision.decision_type == "approval_required"
+        and approved_review is not None
+    ):
         raise ActionAuthorizationError(
             "La decisión no autoriza ejecución autónoma")
     alert = session.get(Alert, decision.alert_id)

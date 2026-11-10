@@ -1,0 +1,131 @@
+"""Modelos de entrada y salida para la API operativa,
+los contratos públicos de paginación, consulta de incidentes y revisión
+humana, manteniendo separada la serialización HTTP de los modelos de dominio.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class AlertStatus(StrEnum):
+    RECEIVED = "received"
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CONTAINED = "contained"
+    REVERTED = "reverted"
+    LOGGED = "logged"
+
+
+class ActionStatus(StrEnum):
+    PENDING = "pending"
+    EXECUTED = "executed"
+    FAILED = "failed"
+    RELEASED = "released"
+
+
+class PageQuery(BaseModel):
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=20, ge=1, le=100)
+
+    @property
+    def offset(self) -> int:
+        return (self.page - 1) * self.page_size
+
+
+class ReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    user_id: int = Field(gt=0)
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class HostItem(BaseModel):
+    host_id: int
+    ip_address: str
+    hostname: str | None
+    is_protected: bool
+    is_registered: bool
+    status: str
+    active_alerts: int
+    last_seen: datetime
+
+
+class HostDetail(HostItem):
+    alerts: list["AlertItem"]
+    actions: list["ActionItem"]
+
+
+class DecisionItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    decision_id: int
+    decision_type: str
+    confidence: float | None
+    ttl_min: int | None
+    reason: str
+    evaluated_at: datetime
+
+
+class AlertItem(BaseModel):
+    alert_id: UUID
+    sensor_id: int
+    host_id: int
+    anomaly_score: float
+    status: str
+    observed_at: datetime
+    received_at: datetime
+    decision: DecisionItem | None = None
+
+
+class AlertDetail(AlertItem):
+    features: dict[str, int | float]
+    analyses: list[dict[str, object]]
+    reviews: list[dict[str, object]]
+    actions: list["ActionItem"]
+    history: list[dict[str, object]]
+    audit_events: list["AuditItem"]
+
+
+class ActionItem(BaseModel):
+    action_id: int
+    decision_id: int
+    alert_id: UUID
+    host_id: int | None
+    action_type: str
+    status: str
+    requested_at: datetime
+    executed_at: datetime | None
+    released_at: datetime | None
+    ttl_min: int | None
+    expires_at: datetime | None
+    result: str | None
+
+
+class AuditItem(BaseModel):
+    audit_id: int
+    user_id: int | None
+    event_type: str
+    entity_type: str
+    entity_id: str
+    occurred_at: datetime
+
+
+class PageResponse(BaseModel):
+    items: list[object]
+    page: int
+    page_size: int
+    total: int
+
+
+class ReviewResponse(BaseModel):
+    alert_id: UUID
+    decision_id: int
+    action_id: int | None
+    alert_status: str
+    action_status: str | None

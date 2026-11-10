@@ -37,6 +37,7 @@ from app.mcp import (
     execute_persisted_action,
     quarantine_executor_from_env,
 )
+from app.api import router as api_router
 
 logging.basicConfig(level=logging.WARNING,
                     format="%(levelname)s:     %(name)s - %(message)s")
@@ -63,6 +64,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Centinela-IA", lifespan=lifespan)
+app.include_router(api_router)
 
 
 @app.get("/health")
