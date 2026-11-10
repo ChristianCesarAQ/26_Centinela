@@ -7,8 +7,9 @@ Sistema de detección de anomalías de red y contención automatizada asistida p
 El diseño criptográfico usa el patrón híbrido estándar: **ECC (ECDSA, curva
 P-256)** para firmar y autenticar cada comando de contención antes de su
 ejecución (con protección anti-repetición vía timestamp + nonce), y **AES-256-GCM**
-para cifrar en reposo la bitácora de incidentes. Este componente está en fase de
-diseño.
+para cifrar en reposo la bitácora de incidentes. La firma y los contratos MCP
+están implementados; la integración final de ejecución y reversión TTL continúa
+en desarrollo.
 
 ## Integrantes
 
@@ -32,8 +33,8 @@ diseño.
 | Runtime frontend                       | Node.js                         | 22-slim                                          |
 | Generador de ataque                    | nmap sobre kali-rolling         | Nmap 7.99                                       |
 | Razonamiento (en desarrollo)           | LangGraph + RAG (Chroma)        | LangGraph 1.2.12, ChromaDB 1.5.9, Sentence Transformers 6.1.0, PyTorch 2.14.1+cpu, OpenAI 3.24.0 |
-| Actuación (planeado)                   | Servidor MCP + Docker SDK       | MCP 2.3.0, Docker SDK 7.2.0                      |
-| Seguridad (planeado)                   | ECC (ECDSA P-256) + AES-256-GCM | —                                                |
+| Actuación (en desarrollo)              | Servidor MCP + Docker SDK       | MCP 2.3.0, Docker SDK 7.2.0                      |
+| Seguridad (parcialmente implementada)  | ECC (ECDSA P-256) + AES-256-GCM | —                                                |
 
 ## Estructura del proyecto
 

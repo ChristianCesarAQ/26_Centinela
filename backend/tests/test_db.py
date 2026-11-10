@@ -3,7 +3,8 @@
 import json
 import os
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest import mock
 from uuid import uuid4
 
@@ -11,6 +12,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from app import main
 from app.db.database import get_engine
@@ -33,6 +36,14 @@ from app.agent.adapters import (
 from app.db.seed import Inventory, apply_inventory
 from app.agent.models import AnalysisRecord, AnalysisStatus
 from app.policy import DecisionType
+from app.mcp import (
+    ActionExecutionError,
+    CommandSigner,
+    DryRunQuarantineExecutor,
+    SignedCommandExecutor,
+    create_signed_action,
+    execute_persisted_action,
+)
 from app.db.repository import (
     InvalidAlertTransition,
     UnknownSensorError,
@@ -82,6 +93,24 @@ VALID_ANSWER = json.dumps({
     "confidence": 0.9,
     "rationale": "Escaneo de puertos.",
 })
+
+# RAG disponible pero sin precedentes: la confianza no se limita.
+EMPTY_KB = SimpleNamespace(
+    search=lambda query, top_k: SimpleNamespace(query=query, relevant=False, results=[]))
+
+
+class FailingQuarantine:
+    def quarantine_host(self, target_ip, ttl_min):
+        raise ActionExecutionError("Docker no disponible")
+
+
+def make_signer():
+    key = ec.generate_private_key(ec.SECP256R1())
+    return CommandSigner(private_key_pem=key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ))
 
 
 @unittest.skipUnless(
@@ -282,6 +311,50 @@ class PersistenceTests(unittest.TestCase):
         self.assertIsNone(stored.decision_id)
         self.assertEqual(self.session.get(Alert, alert.alert_id).status, "received")
 
+    def test_signed_action_is_persisted_executed_and_contains_alert(self):
+        alert = self._alert()
+        save_alert(self.session, alert)
+        host_id = self.session.get(Alert, alert.alert_id).host_id
+        decision = PolicyDecision(
+            alert_id=alert.alert_id,
+            target_host_id=host_id,
+            proposed_action="quarantine_host",
+            confidence=0.95,
+            reversible=True,
+            ttl_min=30,
+            decision_type="autonomous",
+            reason="prueba",
+            autonomous_actions_in_window=0,
+        )
+        self.session.add(decision)
+        self.session.flush()
+        transition_alert(self.session, alert.alert_id, "approved", "prueba")
+        key = ec.generate_private_key(ec.SECP256R1())
+        private_pem = key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        signer = CommandSigner(private_key_pem=private_pem)
+        action, signed = create_signed_action(
+            self.session,
+            decision.decision_id,
+            signer,
+            clock=lambda: alert.observed_at,
+        )
+        result = execute_persisted_action(
+            self.session,
+            signed,
+            SignedCommandExecutor(
+                signer,
+                DryRunQuarantineExecutor(),
+                clock=lambda: alert.observed_at + timedelta(minutes=1),
+            ),
+        )
+        self.assertIn("dry_run", result.result)
+        self.assertEqual(action.status, "executed")
+        self.assertEqual(self.session.get(Alert, alert.alert_id).status, "contained")
+
     def test_alert_status_transition_is_recorded(self):
         alert = self._alert()
         save_alert(self.session, alert)
@@ -417,8 +490,13 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(inventory.resolve("172.31.6.2").name, "swap-a")
         self.assertFalse(inventory.resolve("172.31.6.3").exists)
 
-    def _client(self, model=None, config_error=None):
-        """POST /alerts sobre la conexión de la prueba, que se revierte al terminar."""
+    def _client(self, model=None, config_error=None, kb=None, signer_error=None,
+                quarantine=None):
+        """POST /alerts sobre la conexión de la prueba, que se revierte al terminar.
+
+        Sin `kb` no hay RAG y como mucho se pide aprobación. `quarantine` sustituye
+        al adaptador de contención, que por defecto es el simulado.
+        """
         self.endpoint_sessions = []
 
         def session_on_test_connection(bind):
@@ -426,21 +504,44 @@ class PersistenceTests(unittest.TestCase):
             self.endpoint_sessions.append(session)
             return session
 
-        for patcher in (
+        patchers = [
             mock.patch.object(main, "Session", session_on_test_connection),
             mock.patch.object(main, "get_engine", lambda: self.connection),
             mock.patch.object(
                 main.OpenAIChatModel, "from_env", return_value=model, side_effect=config_error),
-        ):
+            mock.patch.object(
+                main.CommandSigner, "from_env",
+                return_value=make_signer(), side_effect=signer_error),
+            # Nunca Docker real, aunque el entorno pida MCP_DRY_RUN=false.
+            mock.patch.dict(os.environ, {"MCP_DRY_RUN": "true"}),
+            # Reloj lejano: las decisiones reales de la base local no ocupan el cupo.
+            mock.patch.object(
+                main, "PostgreSQLPolicyEvaluator",
+                lambda session: PostgreSQLPolicyEvaluator(session, clock=lambda: FUTURE)),
+        ]
+        if quarantine is not None:
+            patchers.append(mock.patch.object(
+                main, "_build_mcp_executor",
+                lambda signer: SignedCommandExecutor(signer, quarantine)))
+        for patcher in patchers:
             patcher.start()
             self.addCleanup(patcher.stop)
-        main.app.state.kb = None  # sin RAG: como mucho pide aprobación
+        main.app.state.kb = kb
         return TestClient(main.app)
 
     def _count(self, model):
         self.session.expire_all()
         return self.session.scalar(select(func.count()).select_from(model).join(
             Alert, model.alert_id == Alert.alert_id).where(Alert.sensor_id == self.sensor_pk))
+
+    def _actions(self):
+        self.session.expire_all()
+        return self.session.scalars(
+            select(Action)
+            .join(PolicyDecision, Action.decision_id == PolicyDecision.decision_id)
+            .join(Alert, PolicyDecision.alert_id == Alert.alert_id)
+            .where(Alert.sensor_id == self.sensor_pk)
+        ).all()
 
     def _post(self, client, ip):
         return client.post("/alerts", content=self._alert(host_id=ip).model_dump_json())
@@ -453,8 +554,43 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(body["analysis_status"], "completed")
         self.assertEqual(body["decision_type"], "approval_required")
         self.assertEqual(body["alert_status"], "pending_approval")
+        self.assertIsNone(body["action_status"])
         self.assertEqual(self._count(AgentAnalysis), 1)
         self.assertEqual(self._count(PolicyDecision), 1)
+        self.assertEqual(self._actions(), [])
+
+    def test_autonomous_decision_is_contained(self):
+        self._register_host("172.31.5.7", "cliente-mcp")
+        client = self._client(ScriptedModel(VALID_ANSWER), kb=EMPTY_KB)
+        response = self._post(client, "172.31.5.7")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["decision_type"], "autonomous")
+        self.assertEqual(body["action_status"], "executed")
+        self.assertEqual(body["alert_status"], "contained")
+        actions = self._actions()
+        self.assertEqual([action.status for action in actions], ["executed"])
+        self.assertIn("dry_run: quarantine_host(172.31.5.7", actions[0].result)
+
+    def test_failed_containment_keeps_decision_and_failed_action(self):
+        self._register_host("172.31.5.8", "cliente-fallo")
+        client = self._client(
+            ScriptedModel(VALID_ANSWER), kb=EMPTY_KB, quarantine=FailingQuarantine())
+        response = self._post(client, "172.31.5.8")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual([action.status for action in self._actions()], ["failed"])
+        self.assertEqual(self._count(PolicyDecision), 1)
+        status = self.session.scalar(
+            select(Alert.status).where(Alert.sensor_id == self.sensor_pk))
+        self.assertEqual(status, "approved")
+
+    def test_missing_mcp_keys_do_not_save_alert(self):
+        client = self._client(
+            ScriptedModel(VALID_ANSWER),
+            signer_error=FileNotFoundError("mcp-private-key.pem"),
+        )
+        self.assertEqual(self._post(client, "172.31.5.9").status_code, 503)
+        self.assertEqual(self._alerts_of_test_sensor(), 0)
 
     def test_model_is_called_without_open_transaction(self):
         self._register_host("172.31.5.2", "cliente-tx")
