@@ -131,7 +131,7 @@ class DockerQuarantineExecutor:
         except Exception as error:
             try:
                 quarantine.disconnect(container)
-                corporate.connect(container)
+                corporate.connect(container, **_fixed_address(target_ip))
             except Exception:
                 pass
             raise ActionExecutionError(
@@ -177,7 +177,7 @@ class DockerQuarantineExecutor:
             raise ActionExecutionError("El contenedor objetivo no está en cuarentena")
         try:
             quarantine.disconnect(container)
-            corporate.connect(container)
+            corporate.connect(container, **_fixed_address(target_ip))
         except Exception as error:
             try:
                 corporate.disconnect(container)
@@ -188,6 +188,15 @@ class DockerQuarantineExecutor:
                 "La reversión Docker no pudo completarse de forma segura"
             ) from error
         return f"container={container.id}; released=true"
+
+
+def _fixed_address(target_ip: str) -> dict[str, str]:
+    """El host debe volver a vlan-corp con la IP que registra el inventario.
+
+    Sin esto Docker le asigna otra dirección y el inventario deja de reconocerlo.
+    """
+    key = "ipv6_address" if ":" in target_ip else "ipv4_address"
+    return {key: target_ip}
 
 
 def quarantine_executor_from_env(docker_client):

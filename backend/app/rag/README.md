@@ -50,7 +50,7 @@ El flujo actual está separado en capas:
    completo de los documentos seleccionados.
 6. `main.py` crea una sola `KnowledgeBase` al iniciar FastAPI y expone
    `/rag/query` y `/rag/status`. El orquestador de `app/agent/` lo consume con
-   `KnowledgeBaseRetriever`, pero `main.py` todavía no crea el agente ni hay
+   `KnowledgeBaseRetriever` en `POST /alerts`, pero todavía no hay
    conexión con el sensor.
 7. `evaluate.py` ejecuta consultas de regresión con el modelo real. `tests/`
    prueba el comportamiento usando embeddings simulados para no descargar el

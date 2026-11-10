@@ -45,6 +45,8 @@ class Host(Base):
     ip_address: Mapped[str] = mapped_column(INET, unique=True)
     hostname: Mapped[str | None] = mapped_column(String(255), unique=True)
     is_protected: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    # Solo seed.py lo activa; save_alert crea hosts sin registrar al verlos en una alerta.
+    is_registered: Mapped[bool] = mapped_column(Boolean, server_default=false())
     first_seen: Mapped[datetime] = mapped_column(TZ)
     last_seen: Mapped[datetime] = mapped_column(TZ)
 

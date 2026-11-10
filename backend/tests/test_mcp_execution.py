@@ -6,15 +6,66 @@ from datetime import datetime, timedelta, timezone
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from types import SimpleNamespace
+
 from app.mcp import (
     ActionExecutionError,
     CommandSigner,
+    DockerQuarantineExecutor,
     DryRunQuarantineExecutor,
     SignedCommandExecutor,
     quarantine_executor_from_env,
 )
 from unittest.mock import patch
 from tests.test_mcp_contracts import command
+
+
+class FakeNetwork:
+    def __init__(self, fail_connect=False):
+        self.fail_connect = fail_connect
+        self.calls = []
+
+    def connect(self, container, **kwargs):
+        if self.fail_connect:
+            raise RuntimeError("fallo simulado")
+        self.calls.append(("connect", kwargs))
+
+    def disconnect(self, container):
+        self.calls.append(("disconnect", {}))
+
+
+class FakeDocker:
+    def __init__(self, container_network, quarantine_fails=False):
+        self.corporate = FakeNetwork()
+        self.quarantine = FakeNetwork(fail_connect=quarantine_fails)
+        networks = {"vlan-corp": self.corporate, "vlan-quarantine": self.quarantine}
+        container = SimpleNamespace(
+            id="abc123",
+            attrs={"NetworkSettings": {"Networks": container_network}},
+        )
+        self.networks = SimpleNamespace(get=networks.__getitem__)
+        self.containers = SimpleNamespace(
+            list=lambda: [container], get=lambda container_id: container)
+
+
+class DockerQuarantineExecutorTests(unittest.TestCase):
+    """El host debe volver a vlan-corp con la IP fija que registra el inventario."""
+
+    def test_release_reconnects_with_inventory_ip(self):
+        client = FakeDocker({"vlan-quarantine": {"IPAddress": "172.20.0.5"}})
+        DockerQuarantineExecutor(client).release_host("172.30.0.12", "abc123")
+        self.assertEqual(
+            client.corporate.calls, [("connect", {"ipv4_address": "172.30.0.12"})])
+
+    def test_failed_quarantine_restores_inventory_ip(self):
+        client = FakeDocker(
+            {"vlan-corp": {"IPAddress": "172.30.0.12"}}, quarantine_fails=True)
+        with self.assertRaises(ActionExecutionError):
+            DockerQuarantineExecutor(client).quarantine_host("172.30.0.12", 30)
+        self.assertEqual(client.corporate.calls, [
+            ("disconnect", {}),
+            ("connect", {"ipv4_address": "172.30.0.12"}),
+        ])
 
 
 class MCPExecutionTests(unittest.TestCase):

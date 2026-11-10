@@ -21,6 +21,7 @@ RUN python -c "import os; from sentence_transformers import SentenceTransformer;
 
 COPY knowledge/ ./knowledge/
 COPY app/ ./app/
+COPY inventory.json ./
 COPY alembic.ini ./
 COPY alembic/ ./alembic/
 COPY entrypoint.sh ./

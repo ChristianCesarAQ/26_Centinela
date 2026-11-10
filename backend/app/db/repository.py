@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from datetime import datetime
 from ipaddress import ip_address
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -9,11 +11,13 @@ from sqlalchemy.orm import Session
 from app.alerts import AnomalyAlert
 
 from .models import (
+    AgentAnalysis,
     Alert,
     AlertFeatures,
     AlertStatusHistory,
     AuditEvent,
     Host,
+    PolicyDecision,
     Sensor,
     User,
 )
@@ -49,6 +53,36 @@ def upsert_host(session: Session, ip: str, seen_at) -> int:
         set_={"last_seen": func.greatest(Host.last_seen, stmt.excluded.last_seen)},
     ).returning(Host.host_id)
     return session.execute(stmt).scalar_one()
+
+
+def recent_autonomous_decision_times(session: Session, since: datetime) -> list[datetime]:
+    return list(session.scalars(
+        select(PolicyDecision.evaluated_at).where(
+            PolicyDecision.decision_type == "autonomous",
+            PolicyDecision.evaluated_at >= since,
+        )
+    ))
+
+
+def find_retryable_alert_id(session: Session, alert: AnomalyAlert) -> UUID | None:
+    """Alerta de la misma ventana cuyo análisis falló y sigue sin decisión."""
+    failed_analysis = select(AgentAnalysis.analysis_id).where(
+        AgentAnalysis.alert_id == Alert.alert_id,
+        AgentAnalysis.status == "failed",
+    )
+    return session.scalar(
+        select(Alert.alert_id)
+        .join(Sensor, Alert.sensor_id == Sensor.sensor_id)
+        .join(Host, Alert.host_id == Host.host_id)
+        .where(
+            Sensor.name == alert.sensor_id,
+            Host.ip_address == str(ip_address(alert.host_id)),
+            Alert.window_start == alert.window_start,
+            Alert.window_end == alert.window_end,
+            Alert.status == "received",
+            failed_analysis.exists(),
+        )
+    )
 
 
 def save_alert(session: Session, alert: AnomalyAlert) -> bool:

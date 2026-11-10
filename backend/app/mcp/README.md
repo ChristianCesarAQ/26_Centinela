@@ -157,7 +157,9 @@ contenedores; devuelve un resultado descriptivo.
 
 Busca exactamente un contenedor en `vlan-corp` cuya IP coincida con el objetivo,
 lo desconecta de esa red y lo conecta a `vlan-quarantine`. No acepta comandos
-CLI arbitrarios.
+CLI arbitrarios. Al liberarlo, o si la cuarentena falla a medias, lo reconecta a
+`vlan-corp` con la misma IP: `backend/inventory.json` registra los hosts por su
+IP fija y con otra dirección el inventario dejaría de reconocerlo.
 
 La selección se hace con `MCP_DRY_RUN`:
 

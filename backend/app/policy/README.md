@@ -43,6 +43,9 @@ autonomous / approval_required / log_only / rejected
 
 Los umbrales y límites viven en `PolicyConfig` para que puedan cambiarse con
 una decisión explícita del equipo y puedan probarse sin modificar el motor.
+`POST /alerts` calcula el límite desde PostgreSQL con
+`PostgreSQLPolicyEvaluator`, así que lo siguiente solo aplica al usar
+`PolicyEngine` directamente.
 El contador de acciones se mantiene en memoria y está protegido para uso
 concurrente dentro de un proceso. Antes de desplegar múltiples workers o
 reiniciar el servicio, debe sustituirse por un almacenamiento compartido y

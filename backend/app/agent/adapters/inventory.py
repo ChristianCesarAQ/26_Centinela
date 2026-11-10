@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from ipaddress import ip_address
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -43,7 +43,7 @@ class StaticHostInventory:
 
 
 class PostgreSQLHostInventory:
-    """Resuelve hosts desde el inventario persistido de la misma transacción."""
+    """Resuelve hosts desde la tabla hosts con la sesión recibida."""
 
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -53,7 +53,8 @@ class PostgreSQLHostInventory:
         host = self._session.scalar(
             select(Host).where(Host.ip_address == normalized_ip)
         )
-        if host is None:
+        # save_alert crea el host al verlo: estar en la tabla no prueba que exista.
+        if host is None or not host.is_registered:
             return HostInfo(ip=normalized_ip, exists=False)
         return HostInfo(
             ip=normalized_ip,
@@ -62,3 +63,14 @@ class PostgreSQLHostInventory:
             exists=True,
             is_protected=host.is_protected,
         )
+
+
+class PerCallHostInventory:
+    """Abre una sesión por consulta para no retener una conexión durante el modelo."""
+
+    def __init__(self, session_factory: Callable[[], Session]) -> None:
+        self._session_factory = session_factory
+
+    def resolve(self, ip: str) -> HostInfo:
+        with self._session_factory() as session:
+            return PostgreSQLHostInventory(session).resolve(ip)

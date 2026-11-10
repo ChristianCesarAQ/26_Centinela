@@ -2,8 +2,8 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from fastapi import Depends, FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import desc, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -12,17 +12,24 @@ from app.agent import AgentDependencies, AlertAgent
 from app.agent.adapters import (
     KnowledgeBaseRetriever,
     OpenAIChatModel,
+    PerCallHostInventory,
     PostgreSQLAnalysisRecorder,
-    PostgreSQLHostInventory,
+    PostgreSQLPolicyEvaluator,
     UnavailableRetriever,
 )
 from app.db.database import get_engine
-from app.db.repository import UnknownSensorError, save_alert
+from app.db.repository import (
+    InvalidAlertTransition,
+    UnknownSensorError,
+    find_retryable_alert_id,
+    save_alert,
+)
 from app.rag import KnowledgeBase, RagConfig, SearchResult
-from app.policy import PolicyEngine
+from app.policy import DecisionType
 from app.alerts import AnomalyAlert
 from app.db.models import PolicyDecision
 from app.mcp import (
+    ActionAuthorizationError,
     ActionExecutionError,
     CommandSigner,
     SignedCommandExecutor,
@@ -92,98 +99,144 @@ def _build_alert_agent(session: Session) -> AlertAgent:
         if app.state.kb is not None
         else UnavailableRetriever()
     )
-    policy = PolicyEngine()
     return AlertAgent(
         AgentDependencies(
             retriever=retriever,
             model=OpenAIChatModel.from_env(),
-            policy=policy,
-            inventory=PostgreSQLHostInventory(session),
+            policy=PostgreSQLPolicyEvaluator(session),
+            inventory=PerCallHostInventory(lambda: Session(get_engine())),
             recorder=PostgreSQLAnalysisRecorder(session),
         )
     )
 
 
-def _build_mcp_executor() -> SignedCommandExecutor:
+def _build_mcp_executor(signer: CommandSigner) -> SignedCommandExecutor:
     docker_client = None
     if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() != "true":
         import docker
 
-        docker_client = docker.from_env()
+        try:
+            docker_client = docker.from_env()
+        except docker.errors.DockerException as error:
+            raise ValueError("Docker no está disponible para la contención MCP") from error
     return SignedCommandExecutor(
-        CommandSigner.from_env(),
+        signer,
         quarantine_executor_from_env(docker_client),
     )
 
 
+def _execute_containment(
+    session: Session,
+    alert: AnomalyAlert,
+    signer: CommandSigner,
+    executor: SignedCommandExecutor,
+) -> str:
+    """Crea y ejecuta la acción de la decisión autónoma recién registrada."""
+    decision_id = session.scalar(
+        select(PolicyDecision.decision_id)
+        .where(PolicyDecision.alert_id == alert.alert_id)
+        .order_by(desc(PolicyDecision.decision_id))
+        .limit(1)
+    )
+    if decision_id is None:
+        raise RuntimeError("La decisión autónoma no quedó persistida")
+    _, signed_command = create_signed_action(session, decision_id, signer)
+    try:
+        execute_persisted_action(session, signed_command, executor)
+    except ActionExecutionError:
+        # execute_persisted_action ya dejó la acción como failed; se confirma igual.
+        log.exception("Falló la contención de la alerta %s", alert.alert_id)
+        return "failed"
+    return "executed"
+
+
+async def _alert_from_body(request: Request) -> AnomalyAlert:
+    # AnomalyAlert es estricto: FastAPI lo validaría ya decodificado y rechazaría
+    # las fechas ISO. Validado desde JSON, el modo estricto sí las acepta.
+    try:
+        return AnomalyAlert.model_validate_json(await request.body())
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=error.errors(include_url=False, include_input=False, include_context=False),
+        ) from error
+
+
+def _register_alert(session: Session, alert: AnomalyAlert) -> AnomalyAlert:
+    """Guarda una alerta nueva o recupera la que quedó con un análisis fallido."""
+    if save_alert(session, alert):
+        return alert
+    retry_id = find_retryable_alert_id(session, alert)
+    if retry_id is None:
+        raise HTTPException(
+            status_code=409,
+            detail="La alerta ya existe o duplica una ventana procesada",
+        )
+    # Un reenvío puede traer otro UUID para la misma ventana.
+    return alert.model_copy(update={"alert_id": retry_id})
+
+
 @app.post("/alerts", response_model=AlertProcessingResponse)
-def create_alert(alert: AnomalyAlert):
-    """Guarda, analiza y registra una alerta en una única transacción."""
-    action_error: ActionExecutionError | None = None
+def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
+    """Guarda la alerta, la analiza, registra el resultado y contiene si procede."""
+    action_status = None
     try:
         with Session(get_engine()) as session:
+            try:
+                agent = _build_alert_agent(session)
+            except ValueError as error:
+                log.error("Configuración inválida para procesar alerta: %s", error)
+                raise HTTPException(status_code=503, detail="Agente no disponible") from error
+            # Se valida antes de guardar nada: sin firma ni ejecutor no se podría
+            # contener una decisión autónoma ya registrada.
+            try:
+                signer = CommandSigner.from_env()
+                executor = _build_mcp_executor(signer)
+            except (ValueError, OSError) as error:
+                log.error("Configuración MCP inválida para procesar alerta: %s", error)
+                raise HTTPException(
+                    status_code=503, detail="Contención MCP no disponible") from error
+            # Se confirma antes de llamar al modelo para no retener una conexión
+            # durante esa llamada.
             with session.begin():
-                if not save_alert(session, alert):
-                    raise HTTPException(
-                        status_code=409,
-                        detail="La alerta ya existe o duplica una ventana procesada",
-                    )
-                record = _build_alert_agent(session).analyze(alert)
-                action_status = None
-                if record.decision_type is not None and record.decision_type.value == "autonomous":
-                    decision = session.scalar(
-                        select(PolicyDecision)
-                        .where(PolicyDecision.alert_id == alert.alert_id)
-                        .order_by(desc(PolicyDecision.decision_id))
-                    )
-                    if decision is None:
-                        raise RuntimeError(
-                            "La decisión autónoma no quedó persistida")
-                    _, signed_command = create_signed_action(
-                        session,
-                        decision.decision_id,
-                        CommandSigner.from_env(),
-                    )
-                    try:
-                        result = execute_persisted_action(
-                            session,
-                            signed_command,
-                            _build_mcp_executor(),
-                        )
-                    except ActionExecutionError as error:
-                        action_error = error
-                        action_status = "failed"
-                    else:
-                        action_status = "executed"
-                stored_status = session.scalar(
-                    text("SELECT status FROM alerts WHERE alert_id = :alert_id"),
-                    {"alert_id": str(alert.alert_id)},
-                )
-                if stored_status is None:
-                    raise RuntimeError("La alerta no quedó disponible tras procesarla")
-                response = AlertProcessingResponse(
-                    alert_id=str(alert.alert_id),
-                    analysis_id=str(record.analysis_id),
-                    analysis_status=record.status.value,
-                    decision_type=(
-                        record.decision_type.value if record.decision_type else None
-                    ),
-                    alert_status=stored_status,
-                    action_status=action_status,
-                )
-        if action_error is not None:
+                alert = _register_alert(session, alert)
+            record = agent.analyze(alert)
+            if record.decision_type == DecisionType.AUTONOMOUS:
+                action_status = _execute_containment(session, alert, signer, executor)
+            stored_status = session.scalar(
+                text("SELECT status FROM alerts WHERE alert_id = :alert_id"),
+                {"alert_id": str(alert.alert_id)},
+            )
+            if stored_status is None:
+                raise RuntimeError("La alerta no quedó disponible tras procesarla")
+            response = AlertProcessingResponse(
+                alert_id=str(alert.alert_id),
+                analysis_id=str(record.analysis_id),
+                analysis_status=record.status.value,
+                decision_type=(
+                    record.decision_type.value if record.decision_type else None
+                ),
+                alert_status=stored_status,
+                action_status=action_status,
+            )
+            session.commit()
+        if action_status == "failed":
             raise HTTPException(
                 status_code=503,
                 detail="La decisión fue autorizada, pero la contención falló",
-            ) from action_error
+            )
         return response
     except UnknownSensorError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except HTTPException:
         raise
-    except ValueError as error:
-        log.error("Configuración inválida para procesar alerta: %s", error)
-        raise HTTPException(status_code=503, detail="Agente no disponible") from error
+    except InvalidAlertTransition as error:
+        # Otro análisis simultáneo de la misma alerta terminó primero.
+        raise HTTPException(status_code=409, detail="La alerta ya fue procesada") from error
+    except ActionAuthorizationError as error:
+        log.error("Acción de contención no autorizada: %s", error)
+        raise HTTPException(
+            status_code=409, detail="La decisión no admite una acción de contención") from error
     except SQLAlchemyError:
         log.exception("Error de persistencia al procesar alerta")
         raise HTTPException(status_code=503, detail="Persistencia no disponible")
