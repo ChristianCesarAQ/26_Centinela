@@ -144,13 +144,13 @@ class DockerQuarantineExecutor:
         if container_id is not None:
             try:
                 from docker.errors import NotFound
-            except ModuleNotFoundError as error:
-                raise ActionExecutionError(
-                    "Docker SDK no está instalado en el ejecutor"
-                ) from error
+            except ModuleNotFoundError:
+                NotFound = None
             try:
                 matches = [self._client.containers.get(container_id)]
-            except NotFound as error:
+            except Exception as error:
+                if NotFound is None or not isinstance(error, NotFound):
+                    raise
                 raise ActionExecutionError(
                     "El contenedor de la acción ya no existe"
                 ) from error
