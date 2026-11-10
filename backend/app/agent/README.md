@@ -97,8 +97,8 @@ esa red; por eso `sensor` y `dns` no aparecen en el archivo.
 ### Límite de acciones autónomas
 
 `PostgreSQLPolicyEvaluator` cuenta las decisiones `autonomous` de la última hora
-en `policy_decisions`. Una decisión cuenta desde que se registra, aunque MCP aún
-no la haya ejecutado. Un bloqueo de PostgreSQL hasta el commit evita que dos
+en `policy_decisions`. Una decisión cuenta desde que se registra, aunque su
+contención falle. Un bloqueo de PostgreSQL hasta el commit evita que dos
 alertas simultáneas ocupen el mismo cupo.
 
 ### Contrato con la bitácora
@@ -137,6 +137,13 @@ ninguna conexión y registra decisión y estado en una segunda transacción. Si 
 análisis falla, la alerta queda en `received` y reenviar la misma ventana la
 vuelve a analizar; cualquier otro duplicado responde 409. El sensor todavía no
 llama a ese endpoint.
+
+El grafo sigue sin ejecutar nada: si la decisión es `autonomous`, es el endpoint
+quien crea la acción firmada y la ejecuta con `app.mcp` dentro de esa segunda
+transacción. La firma y el ejecutor se validan antes de guardar la alerta, así
+que sin las claves MCP `POST /alerts` responde 503 para cualquier alerta. Si la
+contención falla, la decisión y la acción `failed` quedan guardadas y la
+respuesta es 503.
 
 ## Configuración del modelo
 
