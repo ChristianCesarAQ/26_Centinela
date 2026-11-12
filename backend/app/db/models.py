@@ -21,10 +21,14 @@ class User(Base):
     user_id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True)
     email: Mapped[str] = mapped_column(String(255), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    # NULL: usuario que solo ingresa con Google (sin contraseña local).
+    password_hash: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
     created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    failed_login_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(TZ)
+    last_login_at: Mapped[datetime | None] = mapped_column(TZ)
     __table_args__ = (
         CheckConstraint("role IN ('admin', 'analyst')", name="ck_users_role"),
     )
@@ -246,4 +250,45 @@ class AuditEvent(Base):
         Index("ix_audit_events_entity", "entity_type", "entity_id"),
         Index("ix_audit_events_occurred_at", "occurred_at"),
         Index("ix_audit_events_user_id", "user_id"),
+    )
+
+class ExternalIdentity(Base):
+    """Cuenta de un proveedor externo (Google) vinculada a un usuario local.
+
+    La identidad se reconoce por (provider, subject), nunca por el correo.
+    """
+    __tablename__ = "external_identities"
+    identity_id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"))
+    provider: Mapped[str] = mapped_column(String(32))
+    subject: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    last_login_at: Mapped[datetime | None] = mapped_column(TZ)
+    __table_args__ = (
+        UniqueConstraint("provider", "subject", name="uq_external_identity_subject"),
+        UniqueConstraint("user_id", "provider",
+                         name="uq_external_identity_user_provider"),
+    )
+
+
+class AuthSession(Base):
+    """Sesión del navegador. Solo se guarda el hash SHA-256 del token."""
+    __tablename__ = "auth_sessions"
+    session_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"))
+    auth_method: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    expires_at: Mapped[datetime] = mapped_column(TZ)
+    last_seen_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    revoked_at: Mapped[datetime | None] = mapped_column(TZ)
+    __table_args__ = (
+        CheckConstraint("auth_method IN ('password', 'google')",
+                        name="ck_auth_sessions_method"),
+        Index("ix_auth_sessions_user_id", "user_id"),
+        Index("ix_auth_sessions_expires_at", "expires_at"),
     )
