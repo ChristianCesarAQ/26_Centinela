@@ -41,7 +41,7 @@ class PageQuery(BaseModel):
 class ReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    user_id: int = Field(gt=0)
+  
     comment: str | None = Field(default=None, max_length=2000)
 
 

@@ -2,6 +2,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
+
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import desc, select, text
@@ -38,6 +39,8 @@ from app.mcp import (
     quarantine_executor_from_env,
 )
 from app.api import router as api_router
+from app.auth import auth_router
+from app.auth.dependencies import require_sensor, require_user
 
 logging.basicConfig(level=logging.WARNING,
                     format="%(levelname)s:     %(name)s - %(message)s")
@@ -65,7 +68,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Centinela-IA", lifespan=lifespan)
 app.include_router(api_router)
-
+app.include_router(auth_router)
 
 @app.get("/health")
 def health():
@@ -178,7 +181,9 @@ def _register_alert(session: Session, alert: AnomalyAlert) -> AnomalyAlert:
     return alert.model_copy(update={"alert_id": retry_id})
 
 
-@app.post("/alerts", response_model=AlertProcessingResponse)
+@app.post("/alerts", response_model=AlertProcessingResponse,
+dependencies=[Depends(require_sensor)])
+
 def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
     """Guarda la alerta, la analiza, registra el resultado y contiene si procede."""
     action_status = None
@@ -273,13 +278,13 @@ def _knowledge_base() -> KnowledgeBase:
     return kb
 
 
-@app.post("/rag/query", response_model=SearchResult)
+@app.post("/rag/query", response_model=SearchResult, dependencies=[Depends(require_user)])
 def rag_query(query: RagQuery):
     """Busca incidentes previos y políticas relacionados con el texto (búsqueda híbrida)."""
     return _knowledge_base().search(query.text, query.top_k)
 
 
-@app.get("/rag/status")
+@app.get("/rag/status", dependencies=[Depends(require_user)])
 def rag_status():
     """Estado de la base de conocimiento: modelo, documentos, índice y parámetros."""
     if app.state.kb is None:
