@@ -2,31 +2,51 @@
 
 from __future__ import annotations
 
+import hmac
+import logging
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.database import get_engine
-from app.db.models import AuditEvent, AuthSession, User
+from app.db.models import (
+    AuditEvent,
+    AuthSession,
+    ExternalIdentity,
+    OAuthLoginAttempt,
+    User,
+)
 
 from .config import COOKIE_NAME, LOCKOUT_MINUTES, MAX_FAILED_LOGINS, load_settings
 from .dependencies import AuthUser, check_origin, require_csrf, require_user
+from .google_oauth import (
+    GoogleIdentity,
+    GoogleOAuthError,
+    build_authorization_url,
+    exchange_code_for_identity,
+)
 from .passwords import (
     hash_password,
     needs_rehash,
     validate_password_strength,
     verify_password,
 )
-from .sessions import create_session, revoke_session
+from .sessions import create_session, hash_token, revoke_session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+log = logging.getLogger(__name__)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+GOOGLE_STATE_COOKIE = "centinela_google_oauth_state"
+GOOGLE_ATTEMPT_TTL_SECONDS = 600
 # Mismo mensaje para correo inexistente, contraseña errónea, cuenta inactiva o
 # bloqueada: así no se puede averiguar qué correos existen.
 GENERIC_LOGIN_ERROR = "Credenciales inválidas o cuenta bloqueada temporalmente"
@@ -71,8 +91,7 @@ def _user_info(user: User) -> UserInfo:
 
 def _set_cookie(response: Response, token: str) -> None:
     settings = load_settings()
-    # SameSite=Lax permite que la cookie viaje en la redirección de vuelta
-    # desde Google (paso siguiente) sin exponerla a peticiones cruzadas.
+    # SameSite=Lax permite el retorno de navegación desde Google y limita envíos entre sitios.
     response.set_cookie(
         COOKIE_NAME, token,
         max_age=settings.session_ttl_hours * 3600,
@@ -90,6 +109,199 @@ def auth_config():
         google_enabled=settings.google_configured,
         registration_enabled=settings.allow_registration,
     )
+
+
+def _google_redirect(settings, *, failed: bool) -> RedirectResponse:
+    destination = f"{settings.allowed_origins[0]}/"
+    if failed:
+        destination = f"{destination}?{urlencode({'auth_error': 'google'})}"
+    response = RedirectResponse(destination, status_code=303)
+    response.delete_cookie(
+        GOOGLE_STATE_COOKIE,
+        path="/auth/google/callback",
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+def _consume_google_attempt(
+    state: str | None,
+    cookie_state: str | None,
+) -> tuple[str, str] | None:
+    if (
+        not state
+        or not cookie_state
+        or not hmac.compare_digest(
+            state.encode("utf-8"), cookie_state.encode("utf-8"))
+    ):
+        return None
+
+    now = datetime.now(timezone.utc)
+    with Session(get_engine()) as db, db.begin():
+        attempt = db.scalar(
+            select(OAuthLoginAttempt)
+            .where(OAuthLoginAttempt.state_hash == hash_token(state))
+            .with_for_update()
+        )
+        if attempt is None:
+            return None
+        if attempt.expires_at <= now:
+            db.delete(attempt)
+            return None
+        values = (attempt.nonce, attempt.code_verifier)
+        db.delete(attempt)
+    return values
+
+
+def _google_user(
+    db: Session,
+    identity: GoogleIdentity,
+    allow_registration: bool,
+) -> User:
+    now = datetime.now(timezone.utc)
+    external = db.scalar(
+        select(ExternalIdentity).where(
+            ExternalIdentity.provider == "google",
+            ExternalIdentity.subject == identity.subject,
+        )
+    )
+    if external is not None:
+        user = db.get(User, external.user_id)
+        if user is None or not user.is_active:
+            raise GoogleOAuthError("account_inactive")
+        external.email = identity.email
+        external.last_login_at = now
+        user.last_login_at = now
+        event_type = "auth_google_login"
+    else:
+        if db.scalar(select(User.user_id).where(User.email == identity.email)):
+            raise GoogleOAuthError("identity_link_required")
+        if not allow_registration:
+            raise GoogleOAuthError("google_registration_disabled")
+        local_part = identity.email.split("@", maxsplit=1)[0]
+        username_prefix = (
+            re.sub(r"[^A-Za-z0-9._-]", "", local_part)[:48] or "google")
+        username = f"{username_prefix}-{secrets.token_hex(6)}"
+        user = User(
+            username=username,
+            email=identity.email,
+            password_hash=None,
+            role="analyst",
+            last_login_at=now,
+        )
+        db.add(user)
+        db.flush()
+        db.add(ExternalIdentity(
+            user_id=user.user_id,
+            provider="google",
+            subject=identity.subject,
+            email=identity.email,
+            last_login_at=now,
+        ))
+        event_type = "auth_google_registered"
+
+    db.add(AuditEvent(
+        user_id=user.user_id,
+        event_type=event_type,
+        entity_type="user",
+        entity_id=str(user.user_id),
+    ))
+    return user
+
+
+@router.get("/google")
+def google_login():
+    settings = load_settings()
+    if not settings.google_configured:
+        raise HTTPException(
+            status_code=503, detail="El inicio con Google no está configurado")
+
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    code_verifier = secrets.token_urlsafe(64)
+    now = datetime.now(timezone.utc)
+    with Session(get_engine()) as db, db.begin():
+        db.execute(delete(OAuthLoginAttempt).where(
+            OAuthLoginAttempt.expires_at <= now))
+        db.add(OAuthLoginAttempt(
+            state_hash=hash_token(state),
+            nonce=nonce,
+            code_verifier=code_verifier,
+            expires_at=now + timedelta(seconds=GOOGLE_ATTEMPT_TTL_SECONDS),
+        ))
+
+    response = RedirectResponse(
+        build_authorization_url(settings, state, nonce, code_verifier),
+        status_code=302,
+    )
+    response.set_cookie(
+        GOOGLE_STATE_COOKIE,
+        state,
+        max_age=GOOGLE_ATTEMPT_TTL_SECONDS,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/auth/google/callback",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@router.get("/google/callback")
+def google_callback(
+    request: Request,
+    code: str | None = Query(default=None, min_length=1, max_length=4096),
+    state: str | None = Query(default=None, min_length=1, max_length=128),
+    error: str | None = Query(default=None, max_length=128),
+):
+    settings = load_settings()
+    attempt = _consume_google_attempt(
+        state,
+        request.cookies.get(GOOGLE_STATE_COOKIE),
+    )
+    if attempt is None:
+        log.warning("Google OAuth callback rejected: invalid or expired state")
+        return _google_redirect(settings, failed=True)
+    if error is not None or code is None:
+        return _google_redirect(settings, failed=True)
+
+    nonce, code_verifier = attempt
+    try:
+        identity = exchange_code_for_identity(
+            settings, code, code_verifier, nonce)
+    except GoogleOAuthError as oauth_error:
+        log.warning("Google OAuth callback failed: %s", oauth_error.code)
+        return _google_redirect(settings, failed=True)
+
+    try:
+        with Session(get_engine()) as db, db.begin():
+            user = _google_user(
+                db, identity, settings.allow_google_registration)
+            token, _ = create_session(
+                db, user, "google", settings.session_ttl_hours)
+    except GoogleOAuthError as oauth_error:
+        log.warning("Google OAuth account rejected: %s", oauth_error.code)
+        return _google_redirect(settings, failed=True)
+    except IntegrityError:
+        log.warning("Google OAuth account creation conflicted with existing data")
+        return _google_redirect(settings, failed=True)
+
+    response = _google_redirect(settings, failed=False)
+    response.set_cookie(
+        COOKIE_NAME,
+        token,
+        max_age=settings.session_ttl_hours * 3600,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+    return response
 
 
 @router.post("/login", response_model=SessionInfo)

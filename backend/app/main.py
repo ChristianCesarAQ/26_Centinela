@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import desc, select, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -40,6 +41,7 @@ from app.mcp import (
 )
 from app.api import router as api_router
 from app.auth import auth_router
+from app.auth.config import load_settings
 from app.auth.dependencies import require_sensor, require_user
 
 logging.basicConfig(level=logging.WARNING,
@@ -67,6 +69,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Centinela-IA", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(load_settings().allowed_origins),
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-CSRF-Token"],
+)
 app.include_router(api_router)
 app.include_router(auth_router)
 

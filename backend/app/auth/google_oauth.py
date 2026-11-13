@@ -1,0 +1,133 @@
+"""Flujo OIDC de Google con código de autorización, PKCE y tokens verificados"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+from dataclasses import dataclass
+from urllib.parse import urlencode
+
+import requests
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request as GoogleRequest
+from google.oauth2 import id_token
+
+from .config import AuthSettings
+
+AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
+SCOPES = "openid email profile"
+
+
+class GoogleOAuthError(Exception):
+    """Error seguro para registros; no contiene tokens ni secretos del proveedor."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class GoogleIdentity:
+    subject: str
+    email: str
+
+
+def build_authorization_url(
+    settings: AuthSettings,
+    state: str,
+    nonce: str,
+    code_verifier: str,
+) -> str:
+    client_id, client_secret, redirect_uri = _google_credentials(settings)
+    challenge = base64.urlsafe_b64encode(
+        hashlib.sha256(code_verifier.encode("ascii")).digest()
+    ).rstrip(b"=").decode("ascii")
+    parameters = urlencode({
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": SCOPES,
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    })
+    return f"{AUTHORIZATION_ENDPOINT}?{parameters}"
+
+
+def exchange_code_for_identity(
+    settings: AuthSettings,
+    code: str,
+    code_verifier: str,
+    expected_nonce: str,
+) -> GoogleIdentity:
+    client_id, client_secret, redirect_uri = _google_credentials(settings)
+    try:
+        response = requests.post(
+            TOKEN_ENDPOINT,
+            data={
+                "code": code,
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+                "code_verifier": code_verifier,
+            },
+            timeout=(3.05, 10),
+            allow_redirects=False,
+        )
+        if response.is_redirect:
+            raise GoogleOAuthError("unexpected_token_endpoint_redirect")
+        response.raise_for_status()
+        token_response = response.json()
+    except GoogleOAuthError:
+        raise
+    except requests.RequestException as error:
+        raise GoogleOAuthError("token_exchange_failed") from error
+    except ValueError as error:
+        raise GoogleOAuthError("invalid_token_response") from error
+
+    if not isinstance(token_response, dict):
+        raise GoogleOAuthError("invalid_token_response")
+    encoded_id_token = token_response.get("id_token")
+    if not isinstance(encoded_id_token, str) or not encoded_id_token:
+        raise GoogleOAuthError("missing_id_token")
+
+    try:
+        claims = id_token.verify_oauth2_token(
+            encoded_id_token,
+            GoogleRequest(),
+            audience=client_id,
+        )
+    except (GoogleAuthError, ValueError) as error:
+        raise GoogleOAuthError("invalid_id_token") from error
+
+    token_nonce = claims.get("nonce")
+    if not isinstance(token_nonce, str) or not hmac.compare_digest(
+        token_nonce.encode("utf-8"), expected_nonce.encode("utf-8")
+    ):
+        raise GoogleOAuthError("nonce_mismatch")
+    subject = claims.get("sub")
+    email = claims.get("email")
+    if (
+        not isinstance(subject, str)
+        or not subject
+        or len(subject) > 255
+        or not isinstance(email, str)
+        or not email
+        or len(email) > 255
+        or claims.get("email_verified") is not True
+    ):
+        raise GoogleOAuthError("unverified_identity")
+    return GoogleIdentity(subject=subject, email=email.strip().casefold())
+
+
+def _google_credentials(settings: AuthSettings) -> tuple[str, str, str]:
+    client_id = settings.google_client_id
+    client_secret = settings.google_client_secret
+    redirect_uri = settings.google_redirect_uri
+    if not client_id or not client_secret or not redirect_uri:
+        raise GoogleOAuthError("provider_not_configured")
+    return client_id, client_secret, redirect_uri

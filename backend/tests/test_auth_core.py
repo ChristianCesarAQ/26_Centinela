@@ -45,6 +45,27 @@ class SettingsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_settings()
 
+    def test_callback_google_exige_ruta_y_https_fuera_de_localhost(self):
+        with mock.patch.dict(os.environ, {
+            "GOOGLE_REDIRECT_URI": "http://example.com/auth/google/callback",
+        }):
+            with self.assertRaisesRegex(ValueError, "HTTPS"):
+                load_settings()
+
+        with mock.patch.dict(os.environ, {
+            "GOOGLE_REDIRECT_URI": "http://localhost:8000/other",
+        }):
+            with self.assertRaisesRegex(ValueError, "HTTPS"):
+                load_settings()
+
+    def test_cookie_secure_es_obligatorio_fuera_de_localhost(self):
+        with mock.patch.dict(os.environ, {
+            "AUTH_ALLOWED_ORIGINS": "https://panel.example.com",
+            "AUTH_COOKIE_SECURE": "false",
+        }):
+            with self.assertRaisesRegex(ValueError, "AUTH_COOKIE_SECURE"):
+                load_settings()
+
 
 class TokenTests(unittest.TestCase):
     def test_hash_estable_de_64_hex(self):

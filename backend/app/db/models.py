@@ -26,7 +26,8 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(16))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
     created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
-    failed_login_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    failed_login_count: Mapped[int] = mapped_column(
+        Integer, server_default="0")
     locked_until: Mapped[datetime | None] = mapped_column(TZ)
     last_login_at: Mapped[datetime | None] = mapped_column(TZ)
     __table_args__ = (
@@ -50,7 +51,8 @@ class Host(Base):
     hostname: Mapped[str | None] = mapped_column(String(255), unique=True)
     is_protected: Mapped[bool] = mapped_column(Boolean, server_default=false())
     # Solo seed.py lo activa; save_alert crea hosts sin registrar al verlos en una alerta.
-    is_registered: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    is_registered: Mapped[bool] = mapped_column(
+        Boolean, server_default=false())
     first_seen: Mapped[datetime] = mapped_column(TZ)
     last_seen: Mapped[datetime] = mapped_column(TZ)
 
@@ -252,6 +254,7 @@ class AuditEvent(Base):
         Index("ix_audit_events_user_id", "user_id"),
     )
 
+
 class ExternalIdentity(Base):
     """Cuenta de un proveedor externo (Google) vinculada a un usuario local.
 
@@ -267,7 +270,8 @@ class ExternalIdentity(Base):
     created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
     last_login_at: Mapped[datetime | None] = mapped_column(TZ)
     __table_args__ = (
-        UniqueConstraint("provider", "subject", name="uq_external_identity_subject"),
+        UniqueConstraint("provider", "subject",
+                         name="uq_external_identity_subject"),
         UniqueConstraint("user_id", "provider",
                          name="uq_external_identity_user_provider"),
     )
@@ -291,4 +295,17 @@ class AuthSession(Base):
                         name="ck_auth_sessions_method"),
         Index("ix_auth_sessions_user_id", "user_id"),
         Index("ix_auth_sessions_expires_at", "expires_at"),
+    )
+
+
+class OAuthLoginAttempt(Base):
+    """Estado, nonce y verificador PKCE temporales del flujo OAuth"""
+    __tablename__ = "oauth_login_attempts"
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    nonce: Mapped[str] = mapped_column(String(64))
+    code_verifier: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    expires_at: Mapped[datetime] = mapped_column(TZ)
+    __table_args__ = (
+        Index("ix_oauth_login_attempts_expires_at", "expires_at"),
     )
