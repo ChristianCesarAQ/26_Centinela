@@ -2,11 +2,13 @@ import time
 
 from scapy.all import sniff
 
+from alert_client import AlertClient
 from features import FlowAggregator
 from model import score_vector
 
 ANOMALY_LOG_INTERVAL = 30
 _log_state = {}
+client = AlertClient()
 
 
 def on_window_update(src_ip, vector):
@@ -26,6 +28,10 @@ def on_window_update(src_ip, vector):
     if first_sample or label_changed or anomaly_reminder:
         print(f"[{src_ip}] {label} score={result['score']:.4f} {vector}")
         _log_state[src_ip] = (label, now)
+        # Se aprovecha el mismo filtro del log: solo las anomalías nuevas o
+        # recordadas cada 30 s llegan al backend, no un POST por segundo.
+        if label == "ANOMALÍA":
+            client.send(src_ip, vector, result["score"])
 
 
 aggregator = FlowAggregator(on_window_update)
