@@ -338,7 +338,6 @@ def approve_alert(
         # Review and status transition are committed before invoking MCP so a
         # failed containment remains auditable and can be diagnosed or retried.
         with session.begin():
-            _
             alert = session.scalar(select(Alert).where(
                 Alert.alert_id == alert_id).with_for_update())
             if alert is None:
@@ -414,7 +413,6 @@ def reject_alert(
     session: Session = Depends(get_session),
 ):
     with session.begin():
-        _
         alert = session.scalar(select(Alert).where(
             Alert.alert_id == alert_id).with_for_update())
         if alert is None:
