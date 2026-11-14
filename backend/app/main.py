@@ -39,7 +39,7 @@ from app.mcp import (
     execute_persisted_action,
     quarantine_executor_from_env,
 )
-from app.api import router as api_router
+from app.api import knowledge_router, router as api_router
 from app.auth import auth_router
 from app.auth.config import load_settings
 from app.auth.dependencies import require_sensor, require_user
@@ -73,10 +73,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=list(load_settings().allowed_origins),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-CSRF-Token"],
 )
 app.include_router(api_router)
+app.include_router(knowledge_router)
 app.include_router(auth_router)
 
 @app.get("/health")

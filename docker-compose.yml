@@ -74,6 +74,7 @@ services:
         condition: service_healthy
     volumes:
       - chroma-data:/app/chroma_data   # índice vectorial persistente entre reinicios
+      - knowledge-data:/app/knowledge  # documentos editables desde la API
       - ./secrets:/run/secrets:ro      # claves PEM MCP, nunca se versionan
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
@@ -165,4 +166,5 @@ networks:
 
 volumes:
   chroma-data:
+  knowledge-data:
   postgres-data:
