@@ -226,6 +226,7 @@ class Action(Base):
     signature: Mapped[bytes | None] = mapped_column(LargeBinary)
     requested_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
     executed_at: Mapped[datetime | None] = mapped_column(TZ)
+    expires_at: Mapped[datetime | None] = mapped_column(TZ)
     released_at: Mapped[datetime | None] = mapped_column(TZ)
     result: Mapped[str | None] = mapped_column(Text)
     __table_args__ = (
@@ -233,6 +234,7 @@ class Action(Base):
                         name="ck_actions_status"),
         Index("ix_actions_decision_id", "decision_id"),
         Index("ix_actions_status_executed", "status", "executed_at"),
+        Index("ix_actions_status_expires", "status", "expires_at"),
     )
 
 
