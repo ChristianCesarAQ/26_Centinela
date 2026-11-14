@@ -110,6 +110,35 @@ test("alert filters are serialized using backend parameter names", async () => {
   );
 });
 
+test("manual action controls require CSRF and call their action endpoints", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return new Response(JSON.stringify({ action_id: 14, status: "released" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  await assert.rejects(apiClient.actions.keep(14), TypeError);
+  await assert.rejects(apiClient.actions.release(14), TypeError);
+  assert.equal(requests.length, 0);
+
+  await apiClient.actions.keep(14, "csrf-value");
+  await apiClient.actions.release(14, "csrf-value");
+  assert.deepEqual(
+    requests.map(({ url, options }) => [
+      url,
+      options.method,
+      options.headers["X-CSRF-Token"],
+    ]),
+    [
+      ["http://localhost:8000/actions/14/keep", "POST", "csrf-value"],
+      ["http://localhost:8000/actions/14/release", "POST", "csrf-value"],
+    ],
+  );
+});
+
 test("API failures preserve HTTP status and backend detail", async () => {
   globalThis.fetch = async () =>
     new Response(JSON.stringify({ detail: "No autorizado" }), {

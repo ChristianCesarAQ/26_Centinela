@@ -146,6 +146,7 @@ def execute_persisted_action(
 
     action.status = "executed"
     action.executed_at = result.executed_at
+    action.expires_at = result.executed_at + timedelta(minutes=command.ttl_min)
     action.result = result.result
     session.add(AuditEvent(
         event_type="action_executed",
@@ -162,6 +163,109 @@ def execute_persisted_action(
     return result
 
 
+def release_action(
+    session: Session,
+    action_id: int,
+    releaser,
+    user_id: int,
+    clock=lambda: datetime.now(timezone.utc),
+) -> tuple[Action | None, ActionExecutionError | None]:
+    """Libera una acción contenida; conserva el fallo para que pueda reintentarse."""
+    action = session.scalar(
+        select(Action).where(Action.action_id == action_id).with_for_update()
+    )
+    if action is None:
+        return None, None
+    if action.status == "released":
+        return action, None
+    if action.status != "executed":
+        raise ActionAuthorizationError("La acción no está activa")
+
+    decision = session.get(PolicyDecision, action.decision_id)
+    if decision is None:
+        raise ActionAuthorizationError("La decisión de la acción no existe")
+    alert = session.scalar(
+        select(Alert)
+        .where(Alert.alert_id == decision.alert_id)
+        .with_for_update()
+    )
+    if alert is None or alert.status != "contained":
+        raise ActionAuthorizationError("La alerta no está en contención")
+    host = session.get(Host, decision.target_host_id)
+    if host is None:
+        raise ActionAuthorizationError("El host de la acción no existe")
+
+    now = clock().astimezone(timezone.utc)
+    container_id = _container_id(action.result)
+    try:
+        result = releaser.release_host(str(host.ip_address), container_id)
+    except ActionExecutionError as error:
+        session.add(AuditEvent(
+            user_id=user_id,
+            event_type="action_release_failed",
+            entity_type="action",
+            entity_id=str(action.action_id),
+        ))
+        session.flush()
+        return action, error
+
+    _mark_action_released(
+        session,
+        action,
+        decision,
+        alert,
+        result,
+        now,
+        user_id=user_id,
+        event_type="action_manually_released",
+        reason="Contención liberada manualmente por un administrador",
+    )
+    return action, None
+
+
+def keep_action(
+    session: Session,
+    action_id: int,
+    user_id: int,
+    clock=lambda: datetime.now(timezone.utc),
+) -> Action | None:
+    """Desactiva el TTL automático de una acción ejecutada."""
+    action = session.scalar(
+        select(Action).where(Action.action_id == action_id).with_for_update()
+    )
+    if action is None:
+        return None
+    if action.status != "executed":
+        raise ActionAuthorizationError("La acción no está activa")
+
+    now = clock().astimezone(timezone.utc)
+    if action.expires_at is not None and action.expires_at <= now:
+        raise ActionAuthorizationError("El TTL de la acción ya venció")
+
+    decision = session.get(PolicyDecision, action.decision_id)
+    if decision is None:
+        raise ActionAuthorizationError("La decisión de la acción no existe")
+    alert = session.scalar(
+        select(Alert)
+        .where(Alert.alert_id == decision.alert_id)
+        .with_for_update()
+    )
+    if alert is None or alert.status != "contained":
+        raise ActionAuthorizationError("La alerta no está en contención")
+    if action.expires_at is None:
+        return action
+
+    action.expires_at = None
+    session.add(AuditEvent(
+        user_id=user_id,
+        event_type="action_ttl_disabled",
+        entity_type="action",
+        entity_id=str(action.action_id),
+    ))
+    session.flush()
+    return action
+
+
 def release_expired_actions(
     session: Session,
     releaser,
@@ -175,51 +279,86 @@ def release_expired_actions(
     now = clock().astimezone(timezone.utc)
     actions = session.scalars(
         select(Action)
-        .join(PolicyDecision, PolicyDecision.decision_id == Action.decision_id)
-        .where(Action.status == "executed")
+        .where(
+            Action.status == "executed",
+            Action.expires_at.is_not(None),
+            Action.expires_at <= now,
+        )
         .with_for_update()
     ).all()
     released = 0
     for action in actions:
         decision = session.get(PolicyDecision, action.decision_id)
-        if decision is None or decision.ttl_min is None or action.executed_at is None:
+        if decision is None:
             continue
-        executed_at = action.executed_at.astimezone(timezone.utc)
-        if now < executed_at + timedelta(minutes=decision.ttl_min):
-            continue
+        alert = session.scalar(
+            select(Alert)
+            .where(Alert.alert_id == decision.alert_id)
+            .with_for_update()
+        )
         host = session.get(Host, decision.target_host_id)
-        if host is None:
-            raise ActionReleaseError(
-                f"No existe el host de la acción {action.action_id}"
-            )
-        container_id = None
-        if action.result:
-            match = re.search(r"(?:^|; )container=([^;]+)", action.result)
-            container_id = match.group(1) if match else None
+        if alert is None or alert.status != "contained" or host is None:
+            continue
+        container_id = _container_id(action.result)
         try:
             result = releaser.release_host(str(host.ip_address), container_id)
-        except ActionExecutionError as error:
-            action.result = f"release_failed: {error}"
+        except ActionExecutionError:
             session.add(AuditEvent(
                 event_type="action_release_failed",
                 entity_type="action",
                 entity_id=str(action.action_id),
             ))
             continue
-        action.status = "released"
-        action.released_at = now
-        action.result = result
-        session.add(AuditEvent(
-            event_type="action_released",
-            entity_type="action",
-            entity_id=str(action.action_id),
-        ))
-        transition_alert(
+        _mark_action_released(
             session,
-            decision.alert_id,
-            "reverted",
-            "TTL de contención expirado; host liberado",
+            action,
+            decision,
+            alert,
+            result,
+            now,
+            user_id=None,
+            event_type="action_released",
+            reason="TTL de contención expirado; host liberado",
         )
         released += 1
     session.flush()
     return released
+
+
+def _container_id(result: str | None) -> str | None:
+    if not result:
+        return None
+    match = re.search(r"(?:^|; )container=([^;]+)", result)
+    return match.group(1) if match else None
+
+
+def _mark_action_released(
+    session: Session,
+    action: Action,
+    decision: PolicyDecision,
+    alert: Alert,
+    result: str,
+    released_at: datetime,
+    *,
+    user_id: int | None,
+    event_type: str,
+    reason: str,
+) -> None:
+    action.status = "released"
+    action.released_at = released_at
+    action.expires_at = None
+    action.result = result
+    session.add(AuditEvent(
+        user_id=user_id,
+        event_type=event_type,
+        entity_type="action",
+        entity_id=str(action.action_id),
+    ))
+    transition_alert(
+        session,
+        decision.alert_id,
+        "reverted",
+        reason,
+        changed_by=user_id,
+    )
+    session.flush()
