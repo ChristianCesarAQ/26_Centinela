@@ -5,6 +5,7 @@ import { ComingSoon } from "./components/ui/ComingSoon";
 import { AlertsPage } from "./features/alerts/AlertsPage";
 import { LoginPage } from "./features/auth/LoginPage";
 import { HostsPage } from "./features/hosts/HostsPage";
+import { LandingPage } from "./features/landing/LandingPage";
 
 function AlertsRoute() {
   const { alertsState: s } = useOutletContext();
@@ -26,8 +27,8 @@ function AlertsRoute() {
 function App() {
   return (
     <Routes>
-      {/* Paso 4: aquí irá la página de inicio. Por ahora "/" lleva al panel. */}
-      <Route path="/" element={<Navigate to="/panel" replace />} />
+      {/* Rutas publicas*/}
+      <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
 
       <Route element={<ProtectedRoute />}>

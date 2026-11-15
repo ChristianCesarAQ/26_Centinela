@@ -80,6 +80,7 @@
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
   --color-nav: var(--nav);
+  --color-brand: #6fb0cb;
 
   /* Fuentes del sistema: funcionan sin internet */
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -91,4 +92,9 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-variant-numeric: tabular-nums; /* los números alinean en columnas */
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
