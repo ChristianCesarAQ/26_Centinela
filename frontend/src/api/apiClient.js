@@ -198,12 +198,39 @@ export const apiClient = {
         method: "POST",
         body: { text, top_k: topK },
       }),
+    reindex: (csrfToken) =>
+      request("/knowledge/reindex", {
+        method: "POST",
+        csrfToken,
+        requireCsrf: true,
+      }),
     documents: {
       list: () => request("/knowledge/documents"),
       get: (docId) =>
         request(`/knowledge/documents/${encodeURIComponent(docId)}`),
+      create: (document, csrfToken) =>
+        request("/knowledge/documents", {
+          method: "POST",
+          body: document,
+          csrfToken,
+          requireCsrf: true,
+        }),
+      update: (docId, text, csrfToken) =>
+        request(`/knowledge/documents/${encodeURIComponent(docId)}`, {
+          method: "PUT",
+          body: { text },
+          csrfToken,
+          requireCsrf: true,
+        }),
+      delete: (docId, csrfToken) =>
+        request(`/knowledge/documents/${encodeURIComponent(docId)}`, {
+          method: "DELETE",
+          csrfToken,
+          requireCsrf: true,
+        }),
     },
   },
+
 };
 
 export default apiClient;
