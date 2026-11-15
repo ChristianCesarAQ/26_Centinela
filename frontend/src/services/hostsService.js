@@ -1,27 +1,36 @@
-import { USE_MOCK } from "../config/constants";
+import { apiClient } from "../api/apiClient";
+import { hostFromApi } from "../api/adapters";
+import { USE_MOCK_HOSTS } from "../config/constants";
 import { mockHosts } from "../data/mock/hosts";
 
 // [DEMO] Copia de trabajo de los mocks. Vive en memoria: si recargas la
-// página, vuelve al estado inicial. Existe para que "Liberar host" se vea
-// funcionando sin backend.
+// página, vuelve al estado inicial.
 let mockState = structuredClone(mockHosts);
 
-// Simula la espera de una llamada de red
 const fakeLatency = () => new Promise((resolve) => setTimeout(resolve, 200));
 
-// Lista todos los hosts de la red.
+const PAGE_SIZE = 100;
+
+export async function fetchAllHosts() {
+  const hosts = [];
+  for (let page = 1; ; page += 1) {
+    const result = await apiClient.hosts.list({ page, pageSize: PAGE_SIZE });
+    hosts.push(...result.items.map(hostFromApi));
+    if (result.items.length === 0 || hosts.length >= result.total) return hosts;
+  }
+}
+
 export async function getHosts() {
-  if (USE_MOCK) {
+  if (USE_MOCK_HOSTS) {
     await fakeLatency();
     return structuredClone(mockState);
   }
-  // TODO(backend): GET /hosts
-  throw new Error("getHosts: API real aún no implementada");
+  return fetchAllHosts();
 }
 
-// Saca un host de la cuarentena y lo devuelve a vlan-corp.
-export async function releaseHost(hostId) {
-  if (USE_MOCK) {
+// En la API se libera la acción de contención, no el host.
+export async function releaseHost(hostId, { csrfToken } = {}) {
+  if (USE_MOCK_HOSTS) {
     await fakeLatency();
     mockState = mockState.map((host) =>
       host.id === hostId
@@ -30,8 +39,10 @@ export async function releaseHost(hostId) {
     );
     return structuredClone(mockState.find((host) => host.id === hostId));
   }
-  // TODO(backend): POST /hosts/{id}/release
-  throw new Error("releaseHost: API real aún no implementada");
+  const detail = await apiClient.hosts.get(hostId);
+  const active = detail.actions.find((action) => action.status === "executed");
+  if (!active) throw new Error("El host no tiene una contención activa");
+  await apiClient.actions.release(active.action_id, csrfToken);
 }
 
 // [DEMO] Solo para el mock: alertsService lo usa para que aprobar o revertir

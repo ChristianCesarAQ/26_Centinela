@@ -23,3 +23,5 @@ export const SEGMENTS = {
 // [DEMO] Mientras no exista el backend, los servicios usan datos mock.
 // Cuando las rutas de FastAPI estén listas, se pondrá en false.
 export const USE_MOCK = true;
+export const USE_MOCK_ALERTS = USE_MOCK;
+export const USE_MOCK_HOSTS = USE_MOCK;

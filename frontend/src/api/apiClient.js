@@ -187,6 +187,11 @@ export const apiClient = {
         method: "POST",
         body: { text, top_k: topK },
       }),
+    documents: {
+      list: () => request("/knowledge/documents"),
+      get: (docId) =>
+        request(`/knowledge/documents/${encodeURIComponent(docId)}`),
+    },
   },
 };
 

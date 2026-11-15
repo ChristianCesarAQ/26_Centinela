@@ -1,6 +1,10 @@
-import { CONTAINMENT_TTL_SECONDS, USE_MOCK } from "../config/constants";
+import { apiClient } from "../api/apiClient";
+import { alertDetailFromApi, alertFromApi } from "../api/adapters";
+import { CONTAINMENT_TTL_SECONDS, USE_MOCK_ALERTS } from "../config/constants";
 import { mockAlerts } from "../data/mock/alerts";
-import { setMockHostStatus } from "./hostsService";
+import { fetchAllHosts, setMockHostStatus } from "./hostsService";
+
+const LIST_PAGE_SIZE = 100;
 
 // [DEMO] Copia en memoria; al recargar la página vuelve al estado inicial.
 let mockState = structuredClone(mockAlerts);
@@ -24,7 +28,6 @@ function expireContainments() {
   }
 }
 
-// Mismos errores que define el contrato: 404 (no existe) y 409 (ya no aplica).
 function findAlert(id) {
   const alert = mockState.find((a) => a.id === id);
   if (!alert) throw new Error("Alerta no encontrada");
@@ -37,18 +40,44 @@ function requireStatus(alert, status) {
   }
 }
 
+function requireAction(actionId) {
+  if (!actionId) throw new Error("La alerta no tiene una contención activa");
+}
+
 export async function getAlerts() {
-  if (USE_MOCK) {
+  if (USE_MOCK_ALERTS) {
     await fakeLatency();
     expireContainments();
     return structuredClone(mockState);
   }
-  // TODO(backend): GET /alerts
-  throw new Error("getAlerts: API real aún no implementada");
+  const [page, hosts, actions] = await Promise.all([
+    apiClient.alerts.list({ page: 1, pageSize: LIST_PAGE_SIZE }),
+    fetchAllHosts(),
+    apiClient.actions.list({ page: 1, pageSize: LIST_PAGE_SIZE, status: "executed" }),
+  ]);
+  const hostsById = new Map(hosts.map((host) => [host.id, host]));
+  const actionsByAlert = new Map(actions.items.map((action) => [action.alert_id, action]));
+  return page.items.map((item) => alertFromApi(item, { hostsById, actionsByAlert }));
 }
 
-export async function approveAlert(id) {
-  if (USE_MOCK) {
+export async function getAlertDetail(id) {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    expireContainments();
+    return structuredClone(findAlert(id));
+  }
+  const detail = await apiClient.alerts.get(id);
+  const docId = detail.analyses?.[0]?.context_doc_ids?.[0];
+  const [hosts, contextDoc] = await Promise.all([
+    fetchAllHosts(),
+    docId ? apiClient.knowledge.documents.get(docId).catch(() => null) : null,
+  ]);
+  const hostsById = new Map(hosts.map((host) => [host.id, host]));
+  return alertDetailFromApi(detail, { hostsById, contextDoc });
+}
+
+export async function approveAlert(id, { csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
     await fakeLatency();
     expireContainments();
     const alert = findAlert(id);
@@ -60,12 +89,12 @@ export async function approveAlert(id) {
     setMockHostStatus(alert.host_id, "quarantined");
     return structuredClone(alert);
   }
-  // TODO(backend): POST /alerts/{id}/approve
-  throw new Error("approveAlert: API real aún no implementada");
+  await apiClient.alerts.approve(id, null, csrfToken);
+  return getAlertDetail(id);
 }
 
-export async function rejectAlert(id) {
-  if (USE_MOCK) {
+export async function rejectAlert(id, { csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
     await fakeLatency();
     expireContainments();
     const alert = findAlert(id);
@@ -73,13 +102,13 @@ export async function rejectAlert(id) {
     alert.status = "rejected";
     return structuredClone(alert);
   }
-  // TODO(backend): POST /alerts/{id}/reject
-  throw new Error("rejectAlert: API real aún no implementada");
+  await apiClient.alerts.reject(id, null, csrfToken);
+  return getAlertDetail(id);
 }
 
 // Cancela la reversión automática: la alerta sigue "contained" pero sin fecha.
-export async function keepAlert(id) {
-  if (USE_MOCK) {
+export async function keepAlert(id, { actionId, csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
     await fakeLatency();
     expireContainments();
     const alert = findAlert(id);
@@ -90,12 +119,13 @@ export async function keepAlert(id) {
     alert.containment_expires_at = null;
     return structuredClone(alert);
   }
-  // TODO(backend): POST /alerts/{id}/keep
-  throw new Error("keepAlert: API real aún no implementada");
+  requireAction(actionId);
+  await apiClient.actions.keep(actionId, csrfToken);
+  return getAlertDetail(id);
 }
 
-export async function revertAlert(id) {
-  if (USE_MOCK) {
+export async function revertAlert(id, { actionId, csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
     await fakeLatency();
     expireContainments();
     const alert = findAlert(id);
@@ -105,6 +135,7 @@ export async function revertAlert(id) {
     setMockHostStatus(alert.host_id, "normal");
     return structuredClone(alert);
   }
-  // TODO(backend): POST /alerts/{id}/revert
-  throw new Error("revertAlert: API real aún no implementada");
+  requireAction(actionId);
+  await apiClient.actions.release(actionId, csrfToken);
+  return getAlertDetail(id);
 }
