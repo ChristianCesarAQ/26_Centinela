@@ -163,6 +163,18 @@ export const apiClient = {
     list: (options) =>
       request("/actions", { query: paginationQuery(options) }),
     get: (actionId) => request(`/actions/${encodeURIComponent(actionId)}`),
+    keep: (actionId, csrfToken) =>
+      request(`/actions/${encodeURIComponent(actionId)}/keep`, {
+        method: "POST",
+        csrfToken,
+        requireCsrf: true,
+      }),
+    release: (actionId, csrfToken) =>
+      request(`/actions/${encodeURIComponent(actionId)}/release`, {
+        method: "POST",
+        csrfToken,
+        requireCsrf: true,
+      }),
   },
   auditEvents: {
     list: (options) =>

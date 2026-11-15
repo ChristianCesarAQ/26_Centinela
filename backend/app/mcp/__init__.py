@@ -6,7 +6,9 @@ from .actions import (
     ActionReleaseError,
     create_signed_action,
     execute_persisted_action,
+    keep_action,
     release_expired_actions,
+    release_action,
 )
 from .execution import (
     ActionExecutionError,
@@ -33,6 +35,8 @@ __all__ = [
     "SignedCommandExecutor",
     "create_signed_action",
     "execute_persisted_action",
+    "keep_action",
     "release_expired_actions",
+    "release_action",
     "quarantine_executor_from_env",
 ]
