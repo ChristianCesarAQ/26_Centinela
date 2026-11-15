@@ -39,6 +39,13 @@ test("login sends JSON credentials and includes the session cookie", async () =>
   assert.equal(result.csrf_token, "csrf-value");
 });
 
+test("Google login starts at the backend OAuth route", () => {
+  assert.equal(
+    apiClient.auth.googleLoginUrl(),
+    "http://localhost:8000/auth/google",
+  );
+});
+
 test("logout requires and sends the CSRF token", async () => {
   let requestOptions;
   globalThis.fetch = async (_url, options) => {

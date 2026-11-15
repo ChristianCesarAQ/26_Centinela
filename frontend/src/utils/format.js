@@ -1,6 +1,12 @@
-// Puntaje 0.91 -> "0,91" 
+// Puntaje 0.91 -> "0,91"; sin dato -> "—"
 export function formatScore(score) {
+  if (score == null) return "—";
   return score.toFixed(2).replace(".", ",");
+}
+
+// "a1b2c3d4-0000-4000-8000-000000000001" -> "a1b2c3d4". Los ids de ejemplo ("A-104") quedan igual.
+export function formatAlertId(id) {
+  return id.length > 12 ? id.slice(0, 8) : id;
 }
 
 // 1800 segundos -> "30:00"

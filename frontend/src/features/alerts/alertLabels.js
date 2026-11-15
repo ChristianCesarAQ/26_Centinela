@@ -2,11 +2,26 @@
 // encuentra tal cual en el código.
 
 export const ALERT_STATUS = {
+  received: { label: "Recibida", tone: "muted" },
   pending_approval: { label: "Requiere aprobación", tone: "warn" },
+  approved: { label: "Aprobada", tone: "warn" },
   contained: { label: "Contenida", tone: "danger" },
+  logged: { label: "Solo registro", tone: "muted" },
   log_only: { label: "Solo registro", tone: "muted" },
   rejected: { label: "Rechazada", tone: "muted" },
   reverted: { label: "Revertida", tone: "ok" },
+};
+
+// Un estado que no conozcamos se muestra tal cual, en vez de romper la pantalla.
+export function statusInfo(status) {
+  return ALERT_STATUS[status] ?? { label: status, tone: "muted" };
+}
+
+export const DECISION_LABELS = {
+  autonomous: "Contención autónoma",
+  approval_required: "Requiere aprobación",
+  log_only: "Solo registro",
+  rejected: "Vetada por la política",
 };
 
 // Color de la barra de puntaje según la banda (utils/scoring.js)

@@ -23,7 +23,11 @@ export function AlertActions({ alert, busy, onApprove, onReject, onKeep, onRever
         </Button>
         <span className="text-[13.5px] text-muted md:ml-auto">
           Si se aprueba, se revierte sola en{" "}
-          <b className="font-mono text-warn">{formatCountdown(CONTAINMENT_TTL_SECONDS)}</b>{" "}
+          <b className="font-mono text-warn">
+            {formatCountdown(
+              alert.decision?.ttl_min ? alert.decision.ttl_min * 60 : CONTAINMENT_TTL_SECONDS,
+            )}
+          </b>{" "}
           sin confirmación
         </span>
       </div>

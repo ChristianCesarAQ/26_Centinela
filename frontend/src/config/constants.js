@@ -12,6 +12,7 @@ export const CONTAINMENT_TTL_SECONDS = 30 * 60;
 
 // Cada cuánto se vuelve a pedir la lista de alertas (el contrato propone ~5 s)
 export const ALERTS_POLL_INTERVAL_MS = 5000;
+export const HOSTS_POLL_INTERVAL_MS = 10000;
 
 // Nombres de los segmentos de red del laboratorio
 export const SEGMENTS = {
@@ -20,6 +21,8 @@ export const SEGMENTS = {
   quarantine: "vlan-quarantine",
 };
 
-// [DEMO] Mientras no exista el backend, los servicios usan datos mock.
-// Cuando las rutas de FastAPI estén listas, se pondrá en false.
-export const USE_MOCK = true;
+// VITE_USE_MOCK=true usa datos de ejemplo en alertas y hosts.
+// El inicio de sesión siempre va al backend.
+export const USE_MOCK = import.meta.env?.VITE_USE_MOCK === "true";
+export const USE_MOCK_ALERTS = USE_MOCK;
+export const USE_MOCK_HOSTS = USE_MOCK;

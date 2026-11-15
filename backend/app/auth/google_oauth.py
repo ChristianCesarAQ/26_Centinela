@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from urllib.parse import urlencode
 
 import requests
-from google.auth.exceptions import GoogleAuthError
+from google.auth.exceptions import GoogleAuthError, TransportError
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token
 
@@ -102,7 +102,24 @@ def exchange_code_for_identity(
             audience=client_id,
         )
     except (GoogleAuthError, ValueError) as error:
-        raise GoogleOAuthError("invalid_id_token") from error
+        message = str(error).casefold()
+        if isinstance(error, TransportError) or "could not fetch certificates" in message:
+            code = "google_signing_certificates_unavailable"
+        elif "audience" in message:
+            code = "invalid_id_token_audience"
+        elif "expired" in message or "issued in the future" in message:
+            code = "invalid_id_token_time"
+        elif "issuer" in message:
+            code = "invalid_id_token_issuer"
+        elif "could not verify token signature" in message:
+            code = "invalid_id_token_signature"
+        elif "certificate for key id" in message:
+            code = "google_signing_certificate_missing"
+        elif "malformed" in message:
+            code = "malformed_id_token"
+        else:
+            code = f"invalid_id_token_{type(error).__name__.casefold()}"
+        raise GoogleOAuthError(code) from error
 
     token_nonce = claims.get("nonce")
     if not isinstance(token_nonce, str) or not hmac.compare_digest(

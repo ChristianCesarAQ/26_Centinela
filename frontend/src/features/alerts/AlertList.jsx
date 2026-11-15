@@ -1,14 +1,14 @@
 import { Card } from "../../components/ui/Card";
 import { Chip } from "../../components/ui/Chip";
-import { formatRelativeTime, formatScore } from "../../utils/format";
 import { getBand } from "../../utils/scoring";
-import { ALERT_STATUS, BAND_BAR_CLASS } from "./alertLabels";
+import { formatAlertId, formatRelativeTime, formatScore } from "../../utils/format";
+import { BAND_BAR_CLASS, statusInfo } from "./alertLabels";
 
 export function AlertList({ alerts, selectedId, onSelect }) {
   return (
     <Card className="overflow-hidden">
       {alerts.map((alert) => {
-        const status = ALERT_STATUS[alert.status];
+        const status = statusInfo(alert.status);
         const selected = alert.id === selectedId;
         const waitingConfirmation =
           alert.status === "contained" && Boolean(alert.containment_expires_at);
@@ -26,7 +26,7 @@ export function AlertList({ alerts, selectedId, onSelect }) {
               <span className="font-mono text-[13px]">{formatScore(alert.score)}</span>
             </span>
             <span className="block text-[13px] text-muted">
-              {alert.id}, {formatRelativeTime(alert.detected_at)}
+              {formatAlertId(alert.id)}, {formatRelativeTime(alert.detected_at)}
             </span>
             <span className="mt-1.5 flex flex-wrap gap-1.5">
               <Chip tone={status.tone}>{status.label}</Chip>
