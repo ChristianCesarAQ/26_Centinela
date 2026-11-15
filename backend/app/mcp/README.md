@@ -55,6 +55,7 @@ PolicyEngine
 | `execution.py` | Valida comandos y delega únicamente a adaptadores permitidos       |
 | `server.py`   | Expone la herramienta MCP `quarantine_host` por el transporte configurado |
 | `worker.py`   | Revierte contenciones cuyo TTL ya terminó                         |
+| `keygen.py`   | Genera el par de claves PEM durante la instalación                |
 | `__init__.py` | API pública del paquete MCP                                        |
 
 ## Contrato `ActionCommand`
@@ -199,6 +200,27 @@ Las variables se declaran en la raíz [`.env.example`](../../../.env.example).
 En Docker Compose las claves se esperan en `/run/secrets`. El Compose monta la
 carpeta local `./secrets` como solo lectura; los archivos PEM deben existir
 localmente y están excluidos por `.gitignore`.
+
+Para crearlas, una sola vez:
+
+```bash
+docker compose run --rm mcp-keygen
+```
+
+El servicio `mcp-keygen` (perfil `setup`) usa la imagen del backend sin red,
+monta `./secrets` con escritura y ejecuta `python -m app.mcp.keygen /keys`.
+Genera un par P-256 nuevo: la privada en PKCS#8, creada con permisos `600`
+cuando el sistema de archivos los admite, y la pública en SubjectPublicKeyInfo. Si el par ya existe no lo modifica; si
+solo existe uno de los dos archivos, se detiene sin tocarlo. Para rotar las
+claves:
+
+```bash
+docker compose run --rm mcp-keygen python -m app.mcp.keygen /keys --force
+```
+
+El backend vuelve a leer las claves en cada alerta y cada aprobación, así que
+no hace falta reiniciarlo. Las acciones pendientes firmadas con la clave
+anterior dejarán de verificarse.
 
 Para ejecutar contra los contenedores del laboratorio, `backend` y
 `mcp-worker` montan `/var/run/docker.sock`. `backend` ejecuta la acción
