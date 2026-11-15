@@ -108,6 +108,16 @@ services:
       vlan-mgmt: {}
       vlan-quarantine: {}
 
+  # Paso único de instalación: genera las claves PEM de MCP en ./secrets.
+  #   docker compose run --rm mcp-keygen
+  mcp-keygen:
+    build: ./backend
+    profiles: [ "setup" ] # solo se ejecuta al pedirlo explícitamente
+    command: python -m app.mcp.keygen /keys
+    network_mode: none
+    volumes:
+      - ./secrets:/keys
+
   postgres:
     image: postgres:16-alpine
     container_name: centinela-postgres

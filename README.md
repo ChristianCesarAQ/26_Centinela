@@ -55,17 +55,43 @@ Centinela/
 
 ## Setup rapido (primera vez)
 
-```bash
-git clone https://github.com/ChristianCesarAQ/Centinela.git
-cd Centinela
-Copy-Item .env.example .env
-docker compose up -d --build
-```
+1. Clona el repositorio y crea tu `.env` a partir de la plantilla:
 
-El backend ejecuta las migraciones de Alembic antes de iniciar la API. El
-archivo `.env` es local y no debe subirse al repositorio; usa `.env.example`
-como plantilla. Define `AGENT_MODEL` y `OPENAI_API_KEY` en `.env` para que
-`POST /alerts` pueda analizar alertas; sin ellas responde 503.
+   ```bash
+   git clone https://github.com/ChristianCesarAQ/Centinela.git
+   cd Centinela
+   cp .env.example .env
+   ```
+
+   En PowerShell usa `Copy-Item .env.example .env` en lugar de `cp`. El archivo
+   `.env` es local y no debe subirse al repositorio.
+
+2. Completa `.env` siguiendo sus comentarios. Como mínimo define
+   `POSTGRES_PASSWORD`, `SENSOR_API_KEY` y el administrador inicial
+   (`BOOTSTRAP_ADMIN_EMAIL` y `BOOTSTRAP_ADMIN_PASSWORD`). Define también
+   `AGENT_MODEL` y `OPENAI_API_KEY` para que `POST /alerts` pueda analizar
+   alertas; sin ellas responde 503.
+
+3. Genera las claves de firma MCP (solo la primera vez):
+
+   ```bash
+   docker compose run --rm mcp-keygen
+   ```
+
+   Crea `secrets/mcp-private-key.pem` y `secrets/mcp-public-key.pem`, que Git
+   ignora; si ya existen, no las reemplaza. La primera ejecución construye la
+   imagen del backend y tarda varios minutos. Sin estas claves `POST /alerts`
+   responde 503 (*Contención MCP no disponible*).
+
+4. Construye y levanta el entorno:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   El backend ejecuta las migraciones de Alembic antes de iniciar la API. La
+   imagen del sensor entrena el modelo Isolation Forest durante el build a
+   partir de `sensor/data/baseline.jsonl`; el modelo entrenado no se versiona.
 
 La API operativa expone consultas paginadas para hosts, alertas, acciones y
 auditoría. También permite aprobar o rechazar alertas pendientes; las

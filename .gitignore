@@ -12,6 +12,7 @@ dist/
 .env
 *.pem
 *.key
+secrets/
 
 # local  (dataset, training data, vectorial DB)
 sensor/models/*.pkl
