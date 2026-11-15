@@ -1,5 +1,5 @@
 // Barra de navegación lateral (en pantallas chicas pasa a ser horizontal).
-export function Sidebar({ sections, current, onSelect, pendingAlerts, onToggleTheme }) {
+export function Sidebar({ sections, current, onSelect, pendingAlerts, onToggleTheme, user, onLogout }) {
   return (
     <nav
       aria-label="Secciones"
@@ -11,6 +11,7 @@ export function Sidebar({ sections, current, onSelect, pendingAlerts, onToggleTh
       </div>
 
       {sections.map((section) => (
+        
         <button
           key={section.id}
           type="button"
@@ -25,7 +26,15 @@ export function Sidebar({ sections, current, onSelect, pendingAlerts, onToggleTh
             </span>
           )}
         </button>
+        
       ))}
+      <button
+        type="button"
+        onClick={onLogout}
+        className="cursor-pointer rounded-md px-2.5 py-2 whitespace-nowrap hover:bg-white/10 md:hidden"
+      >
+        Salir
+      </button>
 
       <div className="mt-auto hidden p-2.5 text-sm text-white/50 md:block">
         {/* [DEMO] Estado fijo. Cuando exista el sensor real, vendrá del backend. */}
@@ -38,6 +47,23 @@ export function Sidebar({ sections, current, onSelect, pendingAlerts, onToggleTh
         >
           Cambiar tema
         </button>
+                {user && (
+          <div className="mt-3 border-t border-white/10 pt-3">
+            <div className="truncate text-white/80" title={user.email}>
+              {user.username}
+            </div>
+            <div className="text-xs">
+              {user.role === "admin" ? "Administrador" : "Analista"}
+            </div>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="mt-2 cursor-pointer rounded-md bg-white/10 px-2.5 py-1.5 text-white/70 hover:bg-white/15"
+            >
+              Cerrar sesión
+            </button>
+          </div>
+        )}
       </div>
     </nav>
   );
