@@ -12,7 +12,7 @@ export function PanelLayout() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { user, logout } = useAuth();
-  const { toggleTheme } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const alertsState = useAlerts();
 
   const pendingAlerts = alertsState.alerts.filter(
@@ -30,6 +30,7 @@ export function PanelLayout() {
           current={current}
           onSelect={(id) => navigate(`/panel/${id}`)}
           pendingAlerts={pendingAlerts}
+          theme={theme}
           onToggleTheme={toggleTheme}
           user={user}
           onLogout={logout}

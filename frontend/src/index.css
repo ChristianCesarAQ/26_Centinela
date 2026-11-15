@@ -1,69 +1,62 @@
 @import "tailwindcss";
 
-/* ------------------------------------------------------------------
-   Colores del panel.
-   Se declaran como variables CSS: el tema claro es el de :root y el
-   oscuro lo sobrescribe. Así cambiar de tema solo cambia estas variables.
-   ------------------------------------------------------------------ */
 :root {
-  --bg: #e6eaee;
+  color-scheme: light;
+  --bg: #f2f5f7;
   --surface: #ffffff;
-  --surface-2: #f5f7f9;
-  --ink: #17232e;
-  --muted: #5a6a78;
-  --line: #d3dae1;
-  --accent: #1d5b78;
-  --accent-soft: #dceaf0;
-  --warn: #9a6512;
-  --warn-soft: #f6e9cf;
-  --danger: #a3382b;
-  --danger-soft: #f5ddd9;
-  --ok: #2f6f5b;
-  --ok-soft: #d9ebe4;
-  --nav: #12202b;
+  --surface-2: #eaf0f3;
+  --ink: #162631;
+  --muted: #5b6d79;
+  --line: #d7e0e5;
+  --accent: #087c9d;
+  --accent-soft: #d9eef4;
+  --warn: #98630a;
+  --warn-soft: #f7ebd1;
+  --danger: #a33e3a;
+  --danger-soft: #f5e1df;
+  --ok: #207257;
+  --ok-soft: #dcefe8;
+  --nav: #10232e;
 }
 
-/* Tema oscuro automático (según el sistema), salvo que el usuario fuerce el claro */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0e1820;
-    --surface: #15232d;
-    --surface-2: #1a2b36;
-    --ink: #e3e9ee;
-    --muted: #93a3b0;
-    --line: #2a3c48;
-    --accent: #6fb0cb;
-    --accent-soft: #1b3542;
-    --warn: #e0a64a;
-    --warn-soft: #3a2e17;
-    --danger: #e27c6d;
-    --danger-soft: #3d1f1b;
-    --ok: #6fbe9f;
-    --ok-soft: #183329;
+    color-scheme: dark;
+    --bg: #0c171e;
+    --surface: #12232d;
+    --surface-2: #192d38;
+    --ink: #e6edf1;
+    --muted: #9aabb5;
+    --line: #2a3f4b;
+    --accent: #54bfd6;
+    --accent-soft: #183b47;
+    --warn: #e7b45a;
+    --warn-soft: #3a311f;
+    --danger: #e47d75;
+    --danger-soft: #402522;
+    --ok: #67c39c;
+    --ok-soft: #1d3b31;
   }
 }
 
-/* Tema oscuro forzado con el botón "Cambiar tema" */
 :root[data-theme="dark"] {
-  --bg: #0e1820;
-  --surface: #15232d;
-  --surface-2: #1a2b36;
-  --ink: #e3e9ee;
-  --muted: #93a3b0;
-  --line: #2a3c48;
-  --accent: #6fb0cb;
-  --accent-soft: #1b3542;
-  --warn: #e0a64a;
-  --warn-soft: #3a2e17;
-  --danger: #e27c6d;
-  --danger-soft: #3d1f1b;
-  --ok: #6fbe9f;
-  --ok-soft: #183329;
+  color-scheme: dark;
+  --bg: #0c171e;
+  --surface: #12232d;
+  --surface-2: #192d38;
+  --ink: #e6edf1;
+  --muted: #9aabb5;
+  --line: #2a3f4b;
+  --accent: #54bfd6;
+  --accent-soft: #183b47;
+  --warn: #e7b45a;
+  --warn-soft: #3a311f;
+  --danger: #e47d75;
+  --danger-soft: #402522;
+  --ok: #67c39c;
+  --ok-soft: #1d3b31;
 }
 
-/* Le dice a Tailwind que estas variables son colores y fuentes suyos.
-   "inline" hace que Tailwind lea la variable en tiempo real, por eso
-   los colores cambian al cambiar de tema. */
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -82,17 +75,18 @@
   --color-nav: var(--nav);
   --color-brand: #6fb0cb;
 
-  /* Fuentes del sistema: funcionan sin internet */
-  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --font-sans: "IBM Plex Sans", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
 }
 
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-variant-numeric: tabular-nums; /* los números alinean en columnas */
+  font-variant-numeric: tabular-nums;
+  font-family: "IBM Plex Sans", sans-serif;
 }
+
 @media (prefers-reduced-motion: no-preference) {
   html {
     scroll-behavior: smooth;
