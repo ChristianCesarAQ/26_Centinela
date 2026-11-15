@@ -7,6 +7,8 @@ from http.cookies import SimpleCookie
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
+from google.auth.exceptions import TransportError
+
 from app.auth.config import load_settings
 from app.auth.google_oauth import (
     GoogleIdentity,
@@ -17,6 +19,7 @@ from app.auth.google_oauth import (
 from app.auth.routes import (
     GOOGLE_STATE_COOKIE,
     _consume_google_attempt,
+    _google_redirect,
     _google_user,
     google_login,
 )
@@ -34,6 +37,43 @@ def google_settings():
 
 
 class GoogleOAuthTests(unittest.TestCase):
+    def test_google_success_redirects_to_panel(self):
+        response = _google_redirect(google_settings(), failed=False)
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(
+            response.headers["location"], "http://localhost:5173/panel")
+
+    def test_google_failure_redirects_to_login_with_supported_error(self):
+        response = _google_redirect(google_settings(), failed=True)
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(
+            response.headers["location"],
+            "http://localhost:5173/login?error=google_failed",
+        )
+
+    def test_google_account_conflict_redirects_with_safe_public_error(self):
+        response = _google_redirect(
+            google_settings(),
+            failed=True,
+            error_code="google_account_unlinked",
+        )
+
+        self.assertEqual(
+            response.headers["location"],
+            "http://localhost:5173/login?error=google_account_unlinked",
+        )
+
+    def test_google_redirect_does_not_expose_unknown_error_codes(self):
+        response = _google_redirect(
+            google_settings(),
+            failed=True,
+            error_code="internal-secret-detail",
+        )
+
+        self.assertIn("error=google_failed", response.headers["location"])
+
     def test_authorization_url_uses_state_nonce_and_pkce_s256(self):
         verifier = "a" * 64
         url = build_authorization_url(
@@ -130,6 +170,51 @@ class GoogleOAuthTests(unittest.TestCase):
         }
 
         with self.assertRaisesRegex(GoogleOAuthError, "unverified_identity"):
+            exchange_code_for_identity(
+                google_settings(), "one-time-code", "verifier", "expected-nonce")
+
+    @mock.patch("app.auth.google_oauth.GoogleRequest")
+    @mock.patch("app.auth.google_oauth.id_token.verify_oauth2_token")
+    @mock.patch("app.auth.google_oauth.requests.post")
+    def test_reports_id_token_audience_mismatch_without_token_details(
+        self, post, verify, _google_request
+    ):
+        post.return_value.json.return_value = {"id_token": "signed-token"}
+        post.return_value.is_redirect = False
+        verify.side_effect = ValueError("Token audience does not match")
+
+        with self.assertRaisesRegex(
+            GoogleOAuthError, "invalid_id_token_audience"):
+            exchange_code_for_identity(
+                google_settings(), "one-time-code", "verifier", "expected-nonce")
+
+    @mock.patch("app.auth.google_oauth.GoogleRequest")
+    @mock.patch("app.auth.google_oauth.id_token.verify_oauth2_token")
+    @mock.patch("app.auth.google_oauth.requests.post")
+    def test_reports_google_certificate_fetch_failure_without_url_details(
+        self, post, verify, _google_request
+    ):
+        post.return_value.json.return_value = {"id_token": "signed-token"}
+        post.return_value.is_redirect = False
+        verify.side_effect = TransportError("Could not fetch certificates at URL")
+
+        with self.assertRaisesRegex(
+            GoogleOAuthError, "google_signing_certificates_unavailable"):
+            exchange_code_for_identity(
+                google_settings(), "one-time-code", "verifier", "expected-nonce")
+
+    @mock.patch("app.auth.google_oauth.GoogleRequest")
+    @mock.patch("app.auth.google_oauth.id_token.verify_oauth2_token")
+    @mock.patch("app.auth.google_oauth.requests.post")
+    def test_reports_invalid_id_token_signature_without_token_details(
+        self, post, verify, _google_request
+    ):
+        post.return_value.json.return_value = {"id_token": "signed-token"}
+        post.return_value.is_redirect = False
+        verify.side_effect = ValueError("Could not verify token signature.")
+
+        with self.assertRaisesRegex(
+            GoogleOAuthError, "invalid_id_token_signature"):
             exchange_code_for_identity(
                 google_settings(), "one-time-code", "verifier", "expected-nonce")
 

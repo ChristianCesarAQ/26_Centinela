@@ -111,10 +111,26 @@ def auth_config():
     )
 
 
-def _google_redirect(settings, *, failed: bool) -> RedirectResponse:
-    destination = f"{settings.allowed_origins[0]}/"
+def _google_redirect(
+    settings,
+    *,
+    failed: bool,
+    error_code: str = "google_failed",
+) -> RedirectResponse:
+    destination = f"{settings.allowed_origins[0]}/panel"
     if failed:
-        destination = f"{destination}?{urlencode({'auth_error': 'google'})}"
+        public_errors = {
+            "google_failed",
+            "google_account_unlinked",
+            "google_registration_disabled",
+            "google_inactive",
+        }
+        if error_code not in public_errors:
+            error_code = "google_failed"
+        destination = (
+            f"{settings.allowed_origins[0]}/login?"
+            f"{urlencode({'error': error_code})}"
+        )
     response = RedirectResponse(destination, status_code=303)
     response.delete_cookie(
         GOOGLE_STATE_COOKIE,
@@ -286,7 +302,13 @@ def google_callback(
                 db, user, "google", settings.session_ttl_hours)
     except GoogleOAuthError as oauth_error:
         log.warning("Google OAuth account rejected: %s", oauth_error.code)
-        return _google_redirect(settings, failed=True)
+        public_error = {
+            "identity_link_required": "google_account_unlinked",
+            "google_registration_disabled": "google_registration_disabled",
+            "account_inactive": "google_inactive",
+        }.get(oauth_error.code, "google_failed")
+        return _google_redirect(
+            settings, failed=True, error_code=public_error)
     except IntegrityError:
         log.warning("Google OAuth account creation conflicted with existing data")
         return _google_redirect(settings, failed=True)
