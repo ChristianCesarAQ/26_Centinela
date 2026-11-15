@@ -40,6 +40,12 @@ function errorMessage(payload, status) {
   }
   return `La solicitud falló (HTTP ${status}).`;
 }
+let unauthorizedHandler = null;
+
+// AuthProvider lo registra para volver al login cuando una petición responde 401.
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
+}
 
 async function request(
   path,
@@ -63,6 +69,11 @@ async function request(
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+    // Las rutas /auth/ responden 401 por motivos normales (p. ej. sin sesión al
+  // arrancar o credenciales erróneas), así que no cuentan como sesión vencida.
+  if (response.status === 401 && !path.startsWith("/auth/")) {
+    unauthorizedHandler?.();
+  }
 
   if (response.status === 204) {
     if (!response.ok) {
@@ -187,6 +198,11 @@ export const apiClient = {
         method: "POST",
         body: { text, top_k: topK },
       }),
+    documents: {
+      list: () => request("/knowledge/documents"),
+      get: (docId) =>
+        request(`/knowledge/documents/${encodeURIComponent(docId)}`),
+    },
   },
 };
 

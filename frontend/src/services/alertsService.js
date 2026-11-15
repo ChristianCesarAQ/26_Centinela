@@ -1,0 +1,141 @@
+import { apiClient } from "../api/apiClient";
+import { alertDetailFromApi, alertFromApi } from "../api/adapters";
+import { CONTAINMENT_TTL_SECONDS, USE_MOCK_ALERTS } from "../config/constants";
+import { mockAlerts } from "../data/mock/alerts";
+import { fetchAllHosts, setMockHostStatus } from "./hostsService";
+
+const LIST_PAGE_SIZE = 100;
+
+// [DEMO] Copia en memoria; al recargar la página vuelve al estado inicial.
+let mockState = structuredClone(mockAlerts);
+
+const fakeLatency = () => new Promise((resolve) => setTimeout(resolve, 200));
+
+// [DEMO] Imita al backend: al vencer containment_expires_at la contención
+// se revierte sola y el host vuelve a vlan-corp.
+function expireContainments() {
+  const now = Date.now();
+  for (const alert of mockState) {
+    if (
+      alert.status === "contained" &&
+      alert.containment_expires_at &&
+      new Date(alert.containment_expires_at).getTime() <= now
+    ) {
+      alert.status = "reverted";
+      alert.containment_expires_at = null;
+      setMockHostStatus(alert.host_id, "normal");
+    }
+  }
+}
+
+function findAlert(id) {
+  const alert = mockState.find((a) => a.id === id);
+  if (!alert) throw new Error("Alerta no encontrada");
+  return alert;
+}
+
+function requireStatus(alert, status) {
+  if (alert.status !== status) {
+    throw new Error("La alerta ya no admite esta acción");
+  }
+}
+
+function requireAction(actionId) {
+  if (!actionId) throw new Error("La alerta no tiene una contención activa");
+}
+
+export async function getAlerts() {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    expireContainments();
+    return structuredClone(mockState);
+  }
+  const [page, hosts, actions] = await Promise.all([
+    apiClient.alerts.list({ page: 1, pageSize: LIST_PAGE_SIZE }),
+    fetchAllHosts(),
+    apiClient.actions.list({ page: 1, pageSize: LIST_PAGE_SIZE, status: "executed" }),
+  ]);
+  const hostsById = new Map(hosts.map((host) => [host.id, host]));
+  const actionsByAlert = new Map(actions.items.map((action) => [action.alert_id, action]));
+  return page.items.map((item) => alertFromApi(item, { hostsById, actionsByAlert }));
+}
+
+export async function getAlertDetail(id) {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    expireContainments();
+    return structuredClone(findAlert(id));
+  }
+  const detail = await apiClient.alerts.get(id);
+  const docId = detail.analyses?.[0]?.context_doc_ids?.[0];
+  const [hosts, contextDoc] = await Promise.all([
+    fetchAllHosts(),
+    docId ? apiClient.knowledge.documents.get(docId).catch(() => null) : null,
+  ]);
+  const hostsById = new Map(hosts.map((host) => [host.id, host]));
+  return alertDetailFromApi(detail, { hostsById, contextDoc });
+}
+
+export async function approveAlert(id, { csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    expireContainments();
+    const alert = findAlert(id);
+    requireStatus(alert, "pending_approval");
+    alert.status = "contained";
+    alert.containment_expires_at = new Date(
+      Date.now() + CONTAINMENT_TTL_SECONDS * 1000,
+    ).toISOString();
+    setMockHostStatus(alert.host_id, "quarantined");
+    return structuredClone(alert);
+  }
+  await apiClient.alerts.approve(id, null, csrfToken);
+  return getAlertDetail(id);
+}
+
+export async function rejectAlert(id, { csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    expireContainments();
+    const alert = findAlert(id);
+    requireStatus(alert, "pending_approval");
+    alert.status = "rejected";
+    return structuredClone(alert);
+  }
+  await apiClient.alerts.reject(id, null, csrfToken);
+  return getAlertDetail(id);
+}
+
+// Cancela la reversión automática: la alerta sigue "contained" pero sin fecha.
+export async function keepAlert(id, { actionId, csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    expireContainments();
+    const alert = findAlert(id);
+    requireStatus(alert, "contained");
+    if (!alert.containment_expires_at) {
+      throw new Error("La alerta ya no admite esta acción");
+    }
+    alert.containment_expires_at = null;
+    return structuredClone(alert);
+  }
+  requireAction(actionId);
+  await apiClient.actions.keep(actionId, csrfToken);
+  return getAlertDetail(id);
+}
+
+export async function revertAlert(id, { actionId, csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    expireContainments();
+    const alert = findAlert(id);
+    requireStatus(alert, "contained");
+    alert.status = "reverted";
+    alert.containment_expires_at = null;
+    setMockHostStatus(alert.host_id, "normal");
+    return structuredClone(alert);
+  }
+  requireAction(actionId);
+  await apiClient.actions.release(actionId, csrfToken);
+  return getAlertDetail(id);
+}

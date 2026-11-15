@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { ApiError, apiClient } from "./apiClient.js";
+import { ApiError, apiClient, setUnauthorizedHandler } from "./apiClient.js";
 
 const originalFetch = globalThis.fetch;
 
@@ -37,6 +37,13 @@ test("login sends JSON credentials and includes the session cookie", async () =>
     password: "example-password",
   });
   assert.equal(result.csrf_token, "csrf-value");
+});
+
+test("Google login starts at the backend OAuth route", () => {
+  assert.equal(
+    apiClient.auth.googleLoginUrl(),
+    "http://localhost:8000/auth/google",
+  );
 });
 
 test("logout requires and sends the CSRF token", async () => {
@@ -153,4 +160,21 @@ test("API failures preserve HTTP status and backend detail", async () => {
     assert.equal(error.detail, "No autorizado");
     return true;
   });
+});
+test("un 401 fuera de /auth avisa al manejador de sesión", async () => {
+  let calls = 0;
+  setUnauthorizedHandler(() => {
+    calls += 1;
+  });
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ detail: "No autenticado" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  await assert.rejects(apiClient.hosts.list());
+  assert.equal(calls, 1);
+  await assert.rejects(apiClient.auth.me());
+  assert.equal(calls, 1); // /auth/ no dispara el manejador
+  setUnauthorizedHandler(null);
 });

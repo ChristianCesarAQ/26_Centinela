@@ -1,1 +1,94 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #f2f5f7;
+  --surface: #ffffff;
+  --surface-2: #eaf0f3;
+  --ink: #162631;
+  --muted: #5b6d79;
+  --line: #d7e0e5;
+  --accent: #087c9d;
+  --accent-soft: #d9eef4;
+  --warn: #98630a;
+  --warn-soft: #f7ebd1;
+  --danger: #a33e3a;
+  --danger-soft: #f5e1df;
+  --ok: #207257;
+  --ok-soft: #dcefe8;
+  --nav: #10232e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0c171e;
+    --surface: #12232d;
+    --surface-2: #192d38;
+    --ink: #e6edf1;
+    --muted: #9aabb5;
+    --line: #2a3f4b;
+    --accent: #54bfd6;
+    --accent-soft: #183b47;
+    --warn: #e7b45a;
+    --warn-soft: #3a311f;
+    --danger: #e47d75;
+    --danger-soft: #402522;
+    --ok: #67c39c;
+    --ok-soft: #1d3b31;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0c171e;
+  --surface: #12232d;
+  --surface-2: #192d38;
+  --ink: #e6edf1;
+  --muted: #9aabb5;
+  --line: #2a3f4b;
+  --accent: #54bfd6;
+  --accent-soft: #183b47;
+  --warn: #e7b45a;
+  --warn-soft: #3a311f;
+  --danger: #e47d75;
+  --danger-soft: #402522;
+  --ok: #67c39c;
+  --ok-soft: #1d3b31;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-nav: var(--nav);
+  --color-brand: #6fb0cb;
+
+  --font-sans: "IBM Plex Sans", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-family: "IBM Plex Sans", sans-serif;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}

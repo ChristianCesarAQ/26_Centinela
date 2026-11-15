@@ -1,8 +1,48 @@
+import { Navigate, Route, Routes, useOutletContext } from "react-router-dom";
+import { ProtectedRoute } from "./auth/ProtectedRoute";
+import { PanelLayout } from "./components/layout/PanelLayout";
+import { ComingSoon } from "./components/ui/ComingSoon";
+import { AlertsPage } from "./features/alerts/AlertsPage";
+import { LoginPage } from "./features/auth/LoginPage";
+import { HostsPage } from "./features/hosts/HostsPage";
+import { LandingPage } from "./features/landing/LandingPage";
+
+function AlertsRoute() {
+  const { alertsState: s } = useOutletContext();
+  return (
+    <AlertsPage
+      alerts={s.alerts}
+      loading={s.loading}
+      error={s.error}
+      actionError={s.actionError}
+      busyId={s.busyId}
+      onApprove={s.approve}
+      onReject={s.reject}
+      onKeep={s.keep}
+      onRevert={s.revert}
+    />
+  );
+}
+
 function App() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100">
-      <h1 className="text-3xl font-bold text-red-600">Centinela-IA running</h1>
-    </div>
+    <Routes>
+      {/* Rutas publicas*/}
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/login" element={<LoginPage />} />
+
+      <Route element={<ProtectedRoute />}>
+        <Route path="/panel" element={<PanelLayout />}>
+          <Route index element={<Navigate to="hosts" replace />} />
+          <Route path="hosts" element={<HostsPage />} />
+          <Route path="alerts" element={<AlertsRoute />} />
+          <Route path="knowledge" element={<ComingSoon title="Conocimiento" />} />
+          <Route path="audit-log" element={<ComingSoon title="Bitácora" />} />
+        </Route>
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }
 
