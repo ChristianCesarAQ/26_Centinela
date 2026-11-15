@@ -173,6 +173,18 @@ class DockerQuarantineExecutor:
             )
         container = matches[0]
         networks = container.attrs.get("NetworkSettings", {}).get("Networks", {})
+        if (
+            self._corporate_network in networks
+            and networks[self._corporate_network].get("IPAddress") == target_ip
+        ):
+            if self._quarantine_network in networks:
+                try:
+                    quarantine.disconnect(container)
+                except Exception as error:
+                    raise ActionExecutionError(
+                        "No se pudo completar la liberación del contenedor"
+                    ) from error
+            return f"container={container.id}; released=true"
         if self._quarantine_network not in networks:
             raise ActionExecutionError("El contenedor objetivo no está en cuarentena")
         try:

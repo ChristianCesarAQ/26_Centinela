@@ -246,6 +246,27 @@ Busca acciones `executed` cuyo TTL expiró, revierte el contenedor a
 falla, conserva la acción `executed`, audita el error y reintentará en el
 siguiente ciclo.
 
+## Controles manuales de contención
+
+Las rutas `POST /actions/{action_id}/keep` y
+`POST /actions/{action_id}/release` requieren una sesión de administrador y
+`X-CSRF-Token`.
+
+- `keep` desactiva el vencimiento automático de la acción sin modificar el TTL
+  original de la decisión; el worker deja de seleccionarla.
+- `release` devuelve el contenedor a `vlan-corp`, conserva su IP del inventario,
+  marca la acción como `released`, transiciona la alerta a `reverted` y registra
+  la operación en auditoría.
+- Ambas operaciones solo aplican a acciones ejecutadas. `keep` rechaza acciones
+  cuyo TTL ya venció; `release` es idempotente para una acción ya liberada.
+- Si Docker no completa la liberación, la API responde `503`, registra el fallo
+  y conserva la acción ejecutada para permitir un reintento.
+
+La fecha de expiración efectiva se guarda en `actions.expires_at`. Las acciones
+ejecutadas que ya existían al aplicar la migración reciben una fecha calculada
+desde su `executed_at` y el TTL registrado; una fecha nula significa que la
+reversión automática está desactivada.
+
 ## Pruebas
 
 Pruebas unitarias sin Docker:
