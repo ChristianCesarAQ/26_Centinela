@@ -123,8 +123,14 @@ async function request(
 function paginationQuery({ page, pageSize, ...filters } = {}) {
   const query = { page, page_size: pageSize };
   for (const [key, value] of Object.entries(filters)) {
-    const queryKey =
-      key === "hostId" ? "host_id" : key === "sensorId" ? "sensor_id" : key;
+    const queryKeys = {
+      hostId: "host_id",
+      sensorId: "sensor_id",
+      eventType: "event_type",
+      entityType: "entity_type",
+      entityId: "entity_id",
+    };
+    const queryKey = queryKeys[key] ?? key;
     query[queryKey] = value;
   }
   return query;

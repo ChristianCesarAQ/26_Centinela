@@ -117,6 +117,30 @@ test("alert filters are serialized using backend parameter names", async () => {
   );
 });
 
+test("audit event filters use the backend query parameter names", async () => {
+  let requestUrl;
+  globalThis.fetch = async (url) => {
+    requestUrl = url;
+    return new Response(
+      JSON.stringify({ items: [], page: 2, page_size: 10, total: 0 }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  await apiClient.auditEvents.list({
+    page: 2,
+    pageSize: 10,
+    eventType: "alert_received",
+    entityType: "alert",
+    entityId: "alert-123",
+  });
+
+  assert.equal(
+    requestUrl,
+    "http://localhost:8000/audit-events?page=2&page_size=10&event_type=alert_received&entity_type=alert&entity_id=alert-123",
+  );
+});
+
 test("manual action controls require CSRF and call their action endpoints", async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {

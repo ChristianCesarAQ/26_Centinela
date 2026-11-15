@@ -1,8 +1,8 @@
 import { Navigate, Route, Routes, useOutletContext } from "react-router-dom";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { PanelLayout } from "./components/layout/PanelLayout";
-import { ComingSoon } from "./components/ui/ComingSoon";
 import { AlertsPage } from "./features/alerts/AlertsPage";
+import { AuditLogPage } from "./features/audit-log/AuditLogPage";
 import { LoginPage } from "./features/auth/LoginPage";
 import { HostsPage } from "./features/hosts/HostsPage";
 import { KnowledgePage } from "./features/knowledge/KnowledgePage";
@@ -38,7 +38,7 @@ function App() {
           <Route path="hosts" element={<HostsPage />} />
           <Route path="alerts" element={<AlertsRoute />} />
           <Route path="knowledge" element={<KnowledgePage />} />
-          <Route path="audit-log" element={<ComingSoon title="Bitácora" />} />
+          <Route path="audit-log" element={<AuditLogPage />} />
         </Route>
       </Route>
 
