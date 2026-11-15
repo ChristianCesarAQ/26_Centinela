@@ -7,6 +7,9 @@ import { formatScore } from "../../utils/format";
 // en rojo y muestran el botón "Liberar host".
 // Recibe un arreglo de hosts (ver data/mock/hosts.js para su forma).
 export function HostList({ hosts, onRelease }) {
+  // La API no entrega puntaje por host: la columna solo aparece si hay datos.
+  const showScore = hosts.some((host) => host.last_score != null);
+
   return (
     <Card className="overflow-x-auto">
       <table className="w-full min-w-[560px] border-collapse text-left">
@@ -16,7 +19,7 @@ export function HostList({ hosts, onRelease }) {
             <th className="px-3.5 py-2.5 font-medium">Dirección</th>
             <th className="px-3.5 py-2.5 font-medium">Segmento</th>
             <th className="px-3.5 py-2.5 font-medium">Estado</th>
-            <th className="px-3.5 py-2.5 font-medium">Puntaje</th>
+            {showScore && <th className="px-3.5 py-2.5 font-medium">Puntaje</th>}
             <th className="px-3.5 py-2.5" />
           </tr>
         </thead>
@@ -41,9 +44,11 @@ export function HostList({ hosts, onRelease }) {
                     {host.whitelisted && <Chip tone="muted">Lista blanca</Chip>}
                   </span>
                 </td>
-                <td className="px-3.5 py-3 font-mono text-[13px]">
-                  {formatScore(host.last_score)}
-                </td>
+                {showScore && (
+                  <td className="px-3.5 py-3 font-mono text-[13px]">
+                    {formatScore(host.last_score)}
+                  </td>
+                )}
                 <td className="px-3.5 py-3">
                   {quarantined && (
                     <Button size="sm" onClick={() => onRelease(host.id)}>

@@ -1,11 +1,12 @@
 import { useState } from "react";
+import { Card } from "../../components/ui/Card";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { useAlertDetail } from "../../hooks/useAlertDetail";
 import { AlertDetail } from "./AlertDetail";
 import { AlertList } from "./AlertList";
 
 // Recibe lo que devuelve useAlerts(); App.jsx lo llama una sola vez para que
 // el contador del Sidebar y esta pantalla compartan los mismos datos.
-// [DEMO] No hay autenticación: cualquiera puede aprobar o rechazar.
 export function AlertsPage({
   alerts,
   loading,
@@ -20,6 +21,9 @@ export function AlertsPage({
   const [selectedId, setSelectedId] = useState(null);
   // Mientras no se elija una (o si desaparece), se muestra la primera.
   const selected = alerts.find((a) => a.id === selectedId) ?? alerts[0] ?? null;
+  const { extra, error: detailError } = useAlertDetail(selected);
+  const shown = selected && selected.features == null && extra ? { ...selected, ...extra } : selected;
+  const detailReady = shown != null && shown.features != null;
 
   return (
     <>
@@ -40,14 +44,20 @@ export function AlertsPage({
       {selected && (
         <div className="grid items-start gap-4 md:grid-cols-[300px_1fr]">
           <AlertList alerts={alerts} selectedId={selected.id} onSelect={setSelectedId} />
-          <AlertDetail
-            alert={selected}
-            busy={busyId === selected.id}
-            onApprove={onApprove}
-            onReject={onReject}
-            onKeep={onKeep}
-            onRevert={onRevert}
-          />
+          {detailReady ? (
+            <AlertDetail
+              alert={shown}
+              busy={busyId === selected.id}
+              onApprove={onApprove}
+              onReject={onReject}
+              onKeep={onKeep}
+              onRevert={onRevert}
+            />
+          ) : (
+            <Card className="p-5 text-muted">
+              {detailError ? `No se pudo cargar el detalle: ${detailError}` : "Cargando detalle…"}
+            </Card>
+          )}
         </div>
       )}
     </>

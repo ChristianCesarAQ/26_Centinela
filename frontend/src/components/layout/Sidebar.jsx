@@ -28,13 +28,10 @@ export function Sidebar({ sections, current, onSelect, pendingAlerts, onToggleTh
       ))}
 
       <div className="mt-auto hidden p-2.5 text-sm text-white/50 md:block">
-        {/* [DEMO] Estado fijo. Cuando exista el sensor real, vendrá del backend. */}
-        <span className="text-ok">●</span> Sensor capturando
-        <div className="font-mono text-xs">br-vlancorp</div>
         <button
           type="button"
           onClick={onToggleTheme}
-          className="mt-2.5 cursor-pointer rounded-md bg-white/10 px-2.5 py-1.5 text-white/70 hover:bg-white/15"
+          className="cursor-pointer rounded-md bg-white/10 px-2.5 py-1.5 text-white/70 hover:bg-white/15"
         >
           Cambiar tema
         </button>
