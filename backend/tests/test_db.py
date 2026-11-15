@@ -23,9 +23,11 @@ from app.db.models import (
     AlertFeatures,
     AlertStatusHistory,
     AgentAnalysis,
+    AuditEvent,
     Host,
     PolicyDecision,
     Sensor,
+    User,
 )
 from app.agent import AgentDependencies, AlertAgent, RetrievedContext
 from app.agent.adapters import (
@@ -43,6 +45,9 @@ from app.mcp import (
     SignedCommandExecutor,
     create_signed_action,
     execute_persisted_action,
+    keep_action,
+    release_action,
+    release_expired_actions,
 )
 from app.db.repository import (
     InvalidAlertTransition,
@@ -101,6 +106,9 @@ EMPTY_KB = SimpleNamespace(
 
 class FailingQuarantine:
     def quarantine_host(self, target_ip, ttl_min):
+        raise ActionExecutionError("Docker no disponible")
+
+    def release_host(self, target_ip, container_id=None):
         raise ActionExecutionError("Docker no disponible")
 
 
@@ -353,7 +361,149 @@ class PersistenceTests(unittest.TestCase):
         )
         self.assertIn("dry_run", result.result)
         self.assertEqual(action.status, "executed")
+        self.assertEqual(
+            action.expires_at,
+            alert.observed_at + timedelta(minutes=31),
+        )
         self.assertEqual(self.session.get(Alert, alert.alert_id).status, "contained")
+
+    def _executed_action(self, ttl_min=30):
+        alert = self._alert()
+        save_alert(self.session, alert)
+        host_id = self.session.get(Alert, alert.alert_id).host_id
+        decision = PolicyDecision(
+            alert_id=alert.alert_id,
+            target_host_id=host_id,
+            proposed_action="quarantine_host",
+            confidence=0.95,
+            reversible=True,
+            ttl_min=ttl_min,
+            decision_type="autonomous",
+            reason="prueba",
+            autonomous_actions_in_window=0,
+        )
+        self.session.add(decision)
+        self.session.flush()
+        transition_alert(self.session, alert.alert_id, "approved", "prueba")
+        signer = make_signer()
+        action, signed = create_signed_action(
+            self.session, decision.decision_id, signer,
+            clock=lambda: alert.observed_at)
+        execute_persisted_action(
+            self.session,
+            signed,
+            SignedCommandExecutor(
+                signer,
+                DryRunQuarantineExecutor(),
+                clock=lambda: alert.observed_at + timedelta(minutes=1),
+            ),
+        )
+        return alert, action
+
+    def _admin_user(self):
+        user = User(
+            username="action-admin",
+            email="action-admin@example.test",
+            password_hash=None,
+            role="admin",
+        )
+        self.session.add(user)
+        self.session.flush()
+        return user
+
+    def test_keep_action_disables_ttl_and_worker_skips_it(self):
+        _, action = self._executed_action()
+        admin = self._admin_user()
+        kept = keep_action(
+            self.session,
+            action.action_id,
+            admin.user_id,
+            clock=lambda: action.expires_at - timedelta(seconds=1),
+        )
+        self.assertIsNone(kept.expires_at)
+        self.assertEqual(kept.status, "executed")
+        self.assertEqual(
+            self.session.scalar(
+                select(func.count()).select_from(AuditEvent).where(
+                    AuditEvent.event_type == "action_ttl_disabled",
+                    AuditEvent.entity_id == str(action.action_id),
+                )
+            ),
+            1,
+        )
+        self.assertEqual(
+            release_expired_actions(
+                self.session,
+                DryRunQuarantineExecutor(),
+                clock=lambda: action.executed_at + timedelta(days=1),
+            ),
+            0,
+        )
+        self.assertEqual(action.status, "executed")
+
+    def test_manual_release_updates_action_alert_and_audit(self):
+        alert, action = self._executed_action()
+        admin = self._admin_user()
+        released, error = release_action(
+            self.session,
+            action.action_id,
+            DryRunQuarantineExecutor(),
+            admin.user_id,
+        )
+        self.assertIsNone(error)
+        self.assertEqual(released.status, "released")
+        self.assertIsNone(released.expires_at)
+        self.assertEqual(self.session.get(Alert, alert.alert_id).status, "reverted")
+        event = self.session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == "action_manually_released",
+                AuditEvent.entity_id == str(action.action_id),
+            )
+        )
+        self.assertEqual(event.user_id, admin.user_id)
+        history = self.session.scalar(
+            select(AlertStatusHistory).where(
+                AlertStatusHistory.alert_id == alert.alert_id,
+                AlertStatusHistory.new_status == "reverted",
+            )
+        )
+        self.assertEqual(history.changed_by, admin.user_id)
+
+    def test_failed_manual_release_keeps_action_retryable(self):
+        _, action = self._executed_action()
+        admin = self._admin_user()
+        original_result = action.result
+        released, error = release_action(
+            self.session,
+            action.action_id,
+            FailingQuarantine(),
+            admin.user_id,
+        )
+        self.assertIsNotNone(error)
+        self.assertEqual(released.status, "executed")
+        self.assertEqual(released.result, original_result)
+        self.assertEqual(
+            self.session.scalar(
+                select(func.count()).select_from(AuditEvent).where(
+                    AuditEvent.event_type == "action_release_failed",
+                    AuditEvent.user_id == admin.user_id,
+                    AuditEvent.entity_id == str(action.action_id),
+                )
+            ),
+            1,
+        )
+
+    def test_expired_action_is_released_and_alert_transitioned(self):
+        alert, action = self._executed_action()
+        released = release_expired_actions(
+            self.session,
+            DryRunQuarantineExecutor(),
+            clock=lambda: action.expires_at + timedelta(seconds=1),
+        )
+        self.assertEqual(released, 1)
+        self.assertEqual(action.status, "released")
+        self.assertIsNone(action.expires_at)
+        self.assertEqual(self.session.get(Alert, alert.alert_id).status, "reverted")
 
     def test_alert_status_transition_is_recorded(self):
         alert = self._alert()

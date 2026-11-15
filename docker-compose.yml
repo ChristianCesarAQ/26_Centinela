@@ -57,11 +57,24 @@ services:
       - MCP_DRY_RUN=${MCP_DRY_RUN:-true}
       - MCP_TRANSPORT=${MCP_TRANSPORT:-stdio}
       - MCP_TTL_CHECK_INTERVAL_S=${MCP_TTL_CHECK_INTERVAL_S:-30}
+
+      - AUTH_COOKIE_SECURE=${AUTH_COOKIE_SECURE:-false}
+      - AUTH_SESSION_TTL_HOURS=${AUTH_SESSION_TTL_HOURS:-8}
+      - AUTH_ALLOWED_ORIGINS=${AUTH_ALLOWED_ORIGINS:-http://localhost:5173}
+      - AUTH_ALLOW_REGISTRATION=${AUTH_ALLOW_REGISTRATION:-false}
+      - AUTH_ALLOW_GOOGLE_REGISTRATION=${AUTH_ALLOW_GOOGLE_REGISTRATION:-false}
+      - SENSOR_API_KEY
+      - BOOTSTRAP_ADMIN_EMAIL
+      - BOOTSTRAP_ADMIN_PASSWORD
+      - GOOGLE_CLIENT_ID
+      - GOOGLE_CLIENT_SECRET
+      - GOOGLE_REDIRECT_URI
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - chroma-data:/app/chroma_data   # índice vectorial persistente entre reinicios
+      - knowledge-data:/app/knowledge  # documentos editables desde la API
       - ./secrets:/run/secrets:ro      # claves PEM MCP, nunca se versionan
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
@@ -157,4 +170,5 @@ networks:
 
 volumes:
   chroma-data:
+  knowledge-data:
   postgres-data:

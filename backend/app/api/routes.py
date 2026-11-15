@@ -6,13 +6,16 @@ transiciones válidas y respuestas consistentes para el panel y otros clientes.
 
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import and_, desc, func, select
 from sqlalchemy.orm import Session
+
+from app.auth.dependencies import AuthUser, require_admin_csrf, require_user
 
 from app.db.database import get_engine
 from app.db.models import (
@@ -26,7 +29,7 @@ from app.db.models import (
     Host,
     PolicyDecision,
     Sensor,
-    User,
+
 )
 from app.db.repository import InvalidAlertTransition, transition_alert
 from app.mcp import (
@@ -36,7 +39,9 @@ from app.mcp import (
     SignedCommandExecutor,
     create_signed_action,
     execute_persisted_action,
+    keep_action,
     quarantine_executor_from_env,
+    release_action,
 )
 
 from .schemas import (
@@ -54,7 +59,8 @@ from .schemas import (
     ReviewResponse,
 )
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_user)])
+log = logging.getLogger(__name__)
 
 
 def get_session():
@@ -91,19 +97,13 @@ def _alert_item(session: Session, alert: Alert) -> AlertItem:
 def _action_item(session: Session, action: Action) -> ActionItem:
     decision = session.get(PolicyDecision, action.decision_id)
     ttl = decision.ttl_min if decision else None
-    # `executed_at` is the authoritative start of the TTL; requested_at is
-    # only the time at which the action was persisted.
     expires = (
-        action.executed_at.astimezone(timezone.utc)
-        if action.executed_at and action.executed_at.tzinfo
-        else action.executed_at.replace(tzinfo=timezone.utc)
-        if action.executed_at
+        action.expires_at.astimezone(timezone.utc)
+        if action.expires_at and action.expires_at.tzinfo
+        else action.expires_at.replace(tzinfo=timezone.utc)
+        if action.expires_at
         else None
     )
-    if expires and ttl:
-        from datetime import timedelta
-
-        expires += timedelta(minutes=ttl)
     return ActionItem(
         action_id=action.action_id,
         decision_id=action.decision_id,
@@ -307,7 +307,7 @@ def get_alert(alert_id: UUID, session: Session = Depends(get_session)):
     )
 
 
-def _build_executor(signer: CommandSigner) -> SignedCommandExecutor:
+def _build_quarantine_executor():
     client = None
     if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() != "true":
         try:
@@ -319,27 +319,27 @@ def _build_executor(signer: CommandSigner) -> SignedCommandExecutor:
         except docker.errors.DockerException as error:
             raise ValueError(
                 "Docker no está disponible para la contención MCP") from error
-    return SignedCommandExecutor(signer, quarantine_executor_from_env(client))
+    return quarantine_executor_from_env(client)
 
 
-def _review_user(session: Session, user_id: int) -> User:
-    user = session.get(User, user_id)
-    if user is None or not user.is_active or user.role != "admin":
-        raise HTTPException(status_code=403, detail="Usuario no autorizado")
-    return user
+def _build_executor(signer: CommandSigner) -> SignedCommandExecutor:
+    return SignedCommandExecutor(signer, _build_quarantine_executor())
+
+
+
 
 
 @router.post("/alerts/{alert_id}/approve", response_model=ReviewResponse)
 def approve_alert(
     alert_id: UUID,
     body: ReviewRequest,
+    user: AuthUser = Depends(require_admin_csrf),
     session: Session = Depends(get_session),
 ):
     try:
         # Review and status transition are committed before invoking MCP so a
         # failed containment remains auditable and can be diagnosed or retried.
         with session.begin():
-            _review_user(session, body.user_id)
             alert = session.scalar(select(Alert).where(
                 Alert.alert_id == alert_id).with_for_update())
             if alert is None:
@@ -358,18 +358,18 @@ def approve_alert(
                     status_code=409, detail="La alerta ya fue procesada")
             session.add(DecisionReview(
                 decision_id=decision.decision_id,
-                reviewed_by=body.user_id,
+                reviewed_by=user.user_id,
                 outcome="approved",
                 comment=body.comment,
             ))
             session.add(AuditEvent(
-                user_id=body.user_id,
+                user_id=user.user_id,
                 event_type="decision_approved",
                 entity_type="alert",
                 entity_id=str(alert_id),
             ))
             transition_alert(session, alert_id, "approved",
-                             body.comment, body.user_id)
+                             body.comment, user.user_id)
         try:
             signer = CommandSigner.from_env()
             executor = _build_executor(signer)
@@ -411,10 +411,10 @@ def approve_alert(
 def reject_alert(
     alert_id: UUID,
     body: ReviewRequest,
+    user: AuthUser = Depends(require_admin_csrf),
     session: Session = Depends(get_session),
 ):
     with session.begin():
-        _review_user(session, body.user_id)
         alert = session.scalar(select(Alert).where(
             Alert.alert_id == alert_id).with_for_update())
         if alert is None:
@@ -428,18 +428,18 @@ def reject_alert(
                 status_code=409, detail="La alerta no requiere aprobación")
         session.add(DecisionReview(
             decision_id=decision.decision_id,
-            reviewed_by=body.user_id,
+            reviewed_by=user.user_id,
             outcome="denied",
             comment=body.comment,
         ))
         session.add(AuditEvent(
-            user_id=body.user_id,
+            user_id=user.user_id,
             event_type="decision_rejected",
             entity_type="alert",
             entity_id=str(alert_id),
         ))
         transition_alert(session, alert_id, "rejected",
-                         body.comment, body.user_id)
+                         body.comment, user.user_id)
     return ReviewResponse(
         alert_id=alert_id,
         decision_id=decision.decision_id,
@@ -471,6 +471,56 @@ def get_action(action_id: int, session: Session = Depends(get_session)):
     action = session.get(Action, action_id)
     if action is None:
         raise HTTPException(status_code=404, detail="Acción no encontrada")
+    return _action_item(session, action)
+
+
+@router.post(
+    "/actions/{action_id}/keep",
+    response_model=ActionItem,
+)
+def keep_containment(
+    action_id: int = Path(gt=0),
+    user: AuthUser = Depends(require_admin_csrf),
+    session: Session = Depends(get_session),
+):
+    try:
+        with session.begin():
+            action = keep_action(session, action_id, user.user_id)
+            if action is None:
+                raise HTTPException(status_code=404, detail="Acción no encontrada")
+    except ActionAuthorizationError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return _action_item(session, action)
+
+
+@router.post(
+    "/actions/{action_id}/release",
+    response_model=ActionItem,
+)
+def release_containment(
+    action_id: int = Path(gt=0),
+    user: AuthUser = Depends(require_admin_csrf),
+    session: Session = Depends(get_session),
+):
+    try:
+        with session.begin():
+            try:
+                releaser = _build_quarantine_executor()
+            except (ValueError, OSError, ImportError) as error:
+                raise HTTPException(
+                    status_code=503, detail="Contención MCP no disponible"
+                ) from error
+            action, execution_error = release_action(
+                session, action_id, releaser, user.user_id)
+            if action is None:
+                raise HTTPException(status_code=404, detail="Acción no encontrada")
+    except ActionAuthorizationError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    if execution_error is not None:
+        log.error("No se pudo liberar la acción %s", action_id)
+        raise HTTPException(
+            status_code=503, detail="No se pudo liberar el host; puede reintentarse"
+        ) from execution_error
     return _action_item(session, action)
 
 

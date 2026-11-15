@@ -19,6 +19,7 @@ import hashlib
 import json
 import logging
 import os
+import threading
 import time
 from collections import Counter
 from dataclasses import asdict, dataclass
@@ -30,6 +31,7 @@ from .config import RagConfig
 from .corpus import CHUNKER_VERSION, Fragment, load_documents, split_sections
 from .fusion import rrf_fuse
 from .lexical import TfidfIndex
+from .store import DocumentStore
 
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")  # antes de importar chromadb
 
@@ -117,8 +119,19 @@ class KnowledgeBase:
     def __init__(self, config: RagConfig, embedder: Embedder | None = None, client=None) -> None:
         t0 = time.perf_counter()
         self.config = config
-        self.documents = {d.id: d for d in load_documents(config.knowledge_dir)}
+        self._lock = threading.RLock()
         self.embedder = embedder or SentenceTransformerEmbedder(config.model_name)
+        self.client = client or self._make_client(config)
+        self._load_corpus()
+        self.load_seconds = round(time.perf_counter() - t0, 2)
+        log.info(
+            "Base de conocimiento lista: %d documentos, %d fragmentos, modelo %s, %s en %.1f s",
+            len(self.documents), len(self.fragments), self.embedder.name,
+            "índice reconstruido" if self.reindexed else "índice reutilizado", self.load_seconds,
+        )
+
+    def _load_corpus(self, force_reindex: bool = False) -> None:
+        self.documents = {d.id: d for d in load_documents(self.config.knowledge_dir)}
         self.fragments: list[Fragment] = [
             f
             for d in self.documents.values()
@@ -128,17 +141,10 @@ class KnowledgeBase:
                 count_tokens=self.embedder.count_tokens,
             )
         ]
-        self.client = client or self._make_client(config)
         self.fingerprint = self._fingerprint()
-        self.collection, self.reindexed = self._sync_collection()
+        self.collection, self.reindexed = self._sync_collection(force_reindex)
         self.lexical = TfidfIndex([f.text for f in self.fragments])
         self.over_window = self._check_lengths()
-        self.load_seconds = round(time.perf_counter() - t0, 2)
-        log.info(
-            "Base de conocimiento lista: %d documentos, %d fragmentos, modelo %s, %s en %.1f s",
-            len(self.documents), len(self.fragments), self.embedder.name,
-            "índice reconstruido" if self.reindexed else "índice reutilizado", self.load_seconds,
-        )
 
     # ---------------------------------------------------------------- índice
     @staticmethod
@@ -164,7 +170,7 @@ class KnowledgeBase:
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
-    def _sync_collection(self):
+    def _sync_collection(self, force: bool = False):
         """Reutiliza el índice guardado si coincide la huella; si no, lo reconstruye."""
         name = self.config.collection
         try:
@@ -173,7 +179,11 @@ class KnowledgeBase:
             collection = None
         if collection is not None:
             meta = collection.metadata or {}
-            if meta.get("fingerprint") == self.fingerprint and collection.count() == len(self.fragments):
+            if (
+                not force
+                and meta.get("fingerprint") == self.fingerprint
+                and collection.count() == len(self.fragments)
+            ):
                 return collection, False
             log.info("El corpus, el modelo o la fragmentación cambiaron: se reconstruye el índice '%s'", name)
             self.client.delete_collection(name)
@@ -220,6 +230,10 @@ class KnowledgeBase:
 
     # ---------------------------------------------------------------- búsqueda
     def rank(self, query: str) -> list[Hit]:
+        with self._lock:
+            return self._rank(query)
+
+    def _rank(self, query: str) -> list[Hit]:
         """Ranking híbrido de TODOS los documentos para la consulta."""
         vector = self.embedder.encode([query])[0]
         n = min(self.collection.count(), MAX_CANDIDATES)
@@ -283,3 +297,54 @@ class KnowledgeBase:
             "threshold": self.config.threshold,
             "load_seconds": self.load_seconds,
         }
+
+    @staticmethod
+    def _describe(doc, fragments: int) -> dict:
+        return {
+            "id": doc.id, "title": doc.title, "kind": doc.kind, "date": doc.date,
+            "characters": len(doc.text), "fragments": fragments,
+        }
+
+    def list_documents(self) -> list[dict]:
+        with self._lock:
+            counts = Counter(f.doc_id for f in self.fragments)
+            return [self._describe(d, counts[d.id]) for d in self.documents.values()]
+
+    def get_document(self, doc_id: str) -> dict | None:
+        with self._lock:
+            doc = self.documents.get(doc_id)
+            if doc is None:
+                return None
+            count = sum(1 for f in self.fragments if f.doc_id == doc_id)
+            return {**self._describe(doc, count), "text": doc.text}
+
+    def add_document(self, doc_id: str, text: str) -> None:
+        store = DocumentStore(self.config.knowledge_dir)
+        with self._lock:
+            store.create(doc_id, text)
+            self._commit(lambda: store.restore(doc_id, None))
+
+    def update_document(self, doc_id: str, text: str) -> None:
+        store = DocumentStore(self.config.knowledge_dir)
+        with self._lock:
+            previous = store.replace(doc_id, text)
+            self._commit(lambda: store.restore(doc_id, previous))
+
+    def delete_document(self, doc_id: str) -> None:
+        store = DocumentStore(self.config.knowledge_dir)
+        with self._lock:
+            previous = store.remove(doc_id)
+            self._commit(lambda: store.restore(doc_id, previous))
+
+    def rebuild_index(self) -> None:
+        with self._lock:
+            self._load_corpus(force_reindex=True)
+
+    def _commit(self, rollback) -> None:
+        """Reindexa tras el cambio; si falla, lo deshace en disco y recarga el estado anterior."""
+        try:
+            self._load_corpus()
+        except Exception:
+            rollback()
+            self._load_corpus()
+            raise

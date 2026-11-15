@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { ApiError, apiClient } from "./apiClient.js";
+
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+test("login sends JSON credentials and includes the session cookie", async () => {
+  let requestUrl;
+  let requestOptions;
+  globalThis.fetch = async (url, options) => {
+    requestUrl = url;
+    requestOptions = options;
+    return new Response(
+      JSON.stringify({
+        user: { user_id: 7, email: "analyst@example.test", role: "analyst" },
+        csrf_token: "csrf-value",
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  const result = await apiClient.auth.login({
+    email: "analyst@example.test",
+    password: "example-password",
+  });
+
+  assert.equal(requestUrl, "http://localhost:8000/auth/login");
+  assert.equal(requestOptions.method, "POST");
+  assert.equal(requestOptions.credentials, "include");
+  assert.equal(requestOptions.headers["X-CSRF-Token"], undefined);
+  assert.deepEqual(JSON.parse(requestOptions.body), {
+    email: "analyst@example.test",
+    password: "example-password",
+  });
+  assert.equal(result.csrf_token, "csrf-value");
+});
+
+test("logout requires and sends the CSRF token", async () => {
+  let requestOptions;
+  globalThis.fetch = async (_url, options) => {
+    requestOptions = options;
+    return new Response(null, { status: 204 });
+  };
+
+  await assert.rejects(apiClient.auth.logout(), TypeError);
+  assert.equal(requestOptions, undefined);
+
+  const result = await apiClient.auth.logout("csrf-value");
+  assert.equal(result, undefined);
+  assert.equal(requestOptions.headers["X-CSRF-Token"], "csrf-value");
+  assert.equal(requestOptions.credentials, "include");
+});
+
+test("alert reviews require CSRF and use the backend query contract", async () => {
+  let requestUrl;
+  let requestOptions;
+  globalThis.fetch = async (url, options) => {
+    requestUrl = url;
+    requestOptions = options;
+    return new Response(JSON.stringify({ alert_status: "approved" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  await assert.rejects(
+    apiClient.alerts.approve("alert-id", "Reviewed", undefined),
+    TypeError,
+  );
+  const result = await apiClient.alerts.approve(
+    "alert-id",
+    "Reviewed",
+    "csrf-value",
+  );
+
+  assert.equal(
+    requestUrl,
+    "http://localhost:8000/alerts/alert-id/approve",
+  );
+  assert.equal(requestOptions.headers["X-CSRF-Token"], "csrf-value");
+  assert.deepEqual(JSON.parse(requestOptions.body), { comment: "Reviewed" });
+  assert.equal(result.alert_status, "approved");
+});
+
+test("alert filters are serialized using backend parameter names", async () => {
+  let requestUrl;
+  globalThis.fetch = async (url) => {
+    requestUrl = url;
+    return new Response(
+      JSON.stringify({ items: [], page: 2, page_size: 10, total: 0 }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  await apiClient.alerts.list({
+    page: 2,
+    pageSize: 10,
+    hostId: 12,
+    sensorId: 3,
+    status: "pending_approval",
+  });
+
+  assert.equal(
+    requestUrl,
+    "http://localhost:8000/alerts?page=2&page_size=10&host_id=12&sensor_id=3&status=pending_approval",
+  );
+});
+
+test("manual action controls require CSRF and call their action endpoints", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return new Response(JSON.stringify({ action_id: 14, status: "released" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  await assert.rejects(apiClient.actions.keep(14), TypeError);
+  await assert.rejects(apiClient.actions.release(14), TypeError);
+  assert.equal(requests.length, 0);
+
+  await apiClient.actions.keep(14, "csrf-value");
+  await apiClient.actions.release(14, "csrf-value");
+  assert.deepEqual(
+    requests.map(({ url, options }) => [
+      url,
+      options.method,
+      options.headers["X-CSRF-Token"],
+    ]),
+    [
+      ["http://localhost:8000/actions/14/keep", "POST", "csrf-value"],
+      ["http://localhost:8000/actions/14/release", "POST", "csrf-value"],
+    ],
+  );
+});
+
+test("API failures preserve HTTP status and backend detail", async () => {
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ detail: "No autorizado" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  await assert.rejects(apiClient.auth.me(), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.status, 403);
+    assert.equal(error.message, "No autorizado");
+    assert.equal(error.detail, "No autorizado");
+    return true;
+  });
+});

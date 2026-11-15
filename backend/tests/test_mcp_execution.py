@@ -57,6 +57,24 @@ class DockerQuarantineExecutorTests(unittest.TestCase):
         self.assertEqual(
             client.corporate.calls, [("connect", {"ipv4_address": "172.30.0.12"})])
 
+    def test_release_is_idempotent_when_host_is_already_in_corporate_network(self):
+        client = FakeDocker({"vlan-corp": {"IPAddress": "172.30.0.12"}})
+        result = DockerQuarantineExecutor(client).release_host(
+            "172.30.0.12", "abc123")
+        self.assertIn("released=true", result)
+        self.assertEqual(client.corporate.calls, [])
+        self.assertEqual(client.quarantine.calls, [])
+
+    def test_release_detaches_quarantine_if_both_networks_are_attached(self):
+        client = FakeDocker({
+            "vlan-corp": {"IPAddress": "172.30.0.12"},
+            "vlan-quarantine": {"IPAddress": "172.20.0.5"},
+        })
+        DockerQuarantineExecutor(client).release_host(
+            "172.30.0.12", "abc123")
+        self.assertEqual(client.quarantine.calls, [("disconnect", {})])
+        self.assertEqual(client.corporate.calls, [])
+
     def test_failed_quarantine_restores_inventory_ip(self):
         client = FakeDocker(
             {"vlan-corp": {"IPAddress": "172.30.0.12"}}, quarantine_fails=True)
