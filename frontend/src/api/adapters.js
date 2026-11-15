@@ -1,20 +1,15 @@
 // Convierten las respuestas de la API al formato que ya usan las pantallas.
-// La extensión .js en el import es para que también funcione con `node --test`.
-import { SEGMENTS } from "../config/constants.js";
-
 export function hostFromApi(item) {
   const quarantined = item.status === "quarantine";
   return {
     id: item.host_id,
     name: item.hostname || item.ip_address,
     ip: item.ip_address,
-    // La API no informa los segmentos: se deducen del estado.
-    segments: [quarantined ? SEGMENTS.quarantine : SEGMENTS.corp],
-    status: quarantined ? "quarantined" : "normal",
-    last_score: null,
-    whitelisted: item.is_protected,
-    active_alerts: item.active_alerts,
-    last_seen: item.last_seen,
+    status: quarantined ? "quarantined" : item.status,
+    protected: item.is_protected,
+    registered: item.is_registered,
+    activeAlerts: item.active_alerts,
+    lastSeen: item.last_seen,
   };
 }
 

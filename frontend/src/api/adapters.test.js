@@ -20,33 +20,41 @@ const apiAlert = {
   },
 };
 
-test("un host en cuarentena se adapta al formato de la interfaz", () => {
+test("un host en cuarentena conserva los campos del inventario real", () => {
   const host = hostFromApi({
     host_id: 2,
     ip_address: "172.30.0.12",
     hostname: "client-b",
     is_protected: false,
+    is_registered: true,
     status: "quarantine",
     active_alerts: 1,
     last_seen: "2026-11-14T10:00:00Z",
   });
   assert.equal(host.status, "quarantined");
-  assert.deepEqual(host.segments, ["vlan-quarantine"]);
   assert.equal(host.name, "client-b");
-  assert.equal(host.whitelisted, false);
+  assert.equal(host.protected, false);
+  assert.equal(host.registered, true);
+  assert.equal(host.activeAlerts, 1);
+  assert.equal(host.lastSeen, "2026-11-14T10:00:00Z");
+  assert.equal("segments" in host, false);
 });
 
-test("un host sin hostname se muestra por su IP", () => {
+test("un host protegido sin hostname se muestra por su IP", () => {
   const host = hostFromApi({
     host_id: 9,
     ip_address: "172.30.0.99",
     hostname: null,
     is_protected: true,
+    is_registered: false,
     status: "protected",
+    active_alerts: 0,
+    last_seen: null,
   });
   assert.equal(host.name, "172.30.0.99");
-  assert.equal(host.status, "normal");
-  assert.equal(host.whitelisted, true);
+  assert.equal(host.status, "protected");
+  assert.equal(host.protected, true);
+  assert.equal(host.registered, false);
 });
 
 test("la alerta toma el nombre del host y la expiración de su acción", () => {

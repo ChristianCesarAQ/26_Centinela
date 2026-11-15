@@ -1,16 +1,19 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-// Alterna entre tema claro y oscuro. Guarda la elección en el atributo
-// data-theme de <html>, que es lo que leen las variables de index.css.
-// (No se guarda en localStorage: es una decisión de la demo.)
 export function useTheme() {
+  const [theme, setTheme] = useState(() => {
+    const explicitTheme = document.documentElement.dataset.theme;
+    if (explicitTheme) return explicitTheme;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
   const toggleTheme = useCallback(() => {
-    const root = document.documentElement;
-    const isDark = root.dataset.theme
-      ? root.dataset.theme === "dark"
-      : window.matchMedia("(prefers-color-scheme: dark)").matches;
-    root.dataset.theme = isDark ? "light" : "dark";
+    setTheme((currentTheme) => (currentTheme === "dark" ? "light" : "dark"));
   }, []);
 
-  return { toggleTheme };
+  return { theme, toggleTheme };
 }

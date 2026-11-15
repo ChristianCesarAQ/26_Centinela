@@ -1,50 +1,87 @@
 import { useCallback, useEffect, useState } from "react";
-import { useAuth } from "../auth/useAuth";
-import { getHosts, releaseHost } from "../services/hostsService";
+import { HOSTS_POLL_INTERVAL_MS } from "../config/constants";
+import { getHosts, keepHost, releaseHost } from "../services/hostsService";
 
-// Carga los hosts y expone sus estados de carga y error.
-// `actionError` es del botón "Liberar host" y no oculta la lista.
-export function useHosts() {
-  const { csrfToken } = useAuth();
+export function useHosts(csrfToken) {
   const [hosts, setHosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [busyAction, setBusyAction] = useState(null);
+
+  const reload = useCallback(async () => {
+    try {
+      setHosts(await getHosts());
+      setError(null);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    // "cancelled" evita actualizar el estado si el componente se desmontó
-    // antes de que llegara la respuesta.
-    let cancelled = false;
+    let active = true;
+    let requestInFlight = false;
+    const load = async () => {
+      if (requestInFlight) return;
+      requestInFlight = true;
+      try {
+        const data = await getHosts();
+        if (active) {
+          setHosts(data);
+          setError(null);
+        }
+      } catch (requestError) {
+        if (active) setError(requestError.message);
+      } finally {
+        requestInFlight = false;
+        if (active) setLoading(false);
+      }
+    };
 
-    getHosts()
-      .then((data) => {
-        if (!cancelled) setHosts(data);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err.message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
+    load();
+    const interval = window.setInterval(load, HOSTS_POLL_INTERVAL_MS);
     return () => {
-      cancelled = true;
+      active = false;
+      window.clearInterval(interval);
     };
   }, []);
 
-  // Saca un host de cuarentena y vuelve a pedir la lista actualizada.
+  const runAction = useCallback(async (hostId, action, handler) => {
+    setBusyId(hostId);
+    setBusyAction(action);
+    setActionError(null);
+    try {
+      await handler(hostId, { csrfToken });
+      await reload();
+    } catch (requestError) {
+      setActionError(requestError.message);
+    } finally {
+      setBusyId(null);
+      setBusyAction(null);
+    }
+  }, [csrfToken, reload]);
+
   const release = useCallback(
-    async (hostId) => {
-      setActionError(null);
-      try {
-        await releaseHost(hostId, { csrfToken });
-        setHosts(await getHosts());
-      } catch (err) {
-        setActionError(err.message);
-      }
-    },
-    [csrfToken],
+    (hostId) => runAction(hostId, "release", releaseHost),
+    [runAction],
+  );
+  const keep = useCallback(
+    (hostId) => runAction(hostId, "keep", keepHost),
+    [runAction],
   );
 
-  return { hosts, loading, error, actionError, release };
+  return {
+    hosts,
+    loading,
+    error,
+    actionError,
+    busyId,
+    busyAction,
+    release,
+    keep,
+    reload,
+  };
 }

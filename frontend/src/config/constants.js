@@ -12,6 +12,7 @@ export const CONTAINMENT_TTL_SECONDS = 30 * 60;
 
 // Cada cuánto se vuelve a pedir la lista de alertas (el contrato propone ~5 s)
 export const ALERTS_POLL_INTERVAL_MS = 5000;
+export const HOSTS_POLL_INTERVAL_MS = 10000;
 
 // Nombres de los segmentos de red del laboratorio
 export const SEGMENTS = {
