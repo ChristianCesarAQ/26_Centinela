@@ -1,0 +1,15 @@
+// Tras el flujo de Google, el backend redirige a /login?error=<código>.
+// Solo se muestran mensajes de esta lista: nunca texto tomado de la URL.
+const GOOGLE_ERRORS = {
+  google_not_configured: "El acceso con Google aún no está configurado.",
+  google_denied: "Cancelaste el acceso con Google.",
+  google_unverified_email: "Google no ha verificado el correo de esa cuenta.",
+  google_account_unlinked:
+    "Ya existe una cuenta con ese correo. Inicia sesión con tu contraseña; un administrador puede vincular Google.",
+  google_inactive: "Tu cuenta está desactivada. Contacta a un administrador.",
+  google_failed: "No se pudo completar el acceso con Google. Inténtalo de nuevo.",
+};
+
+export function googleErrorMessage(code) {
+  return GOOGLE_ERRORS[code] ?? GOOGLE_ERRORS.google_failed;
+}

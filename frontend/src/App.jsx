@@ -1,59 +1,48 @@
-import { useState } from "react";
-import { AppLayout } from "./components/layout/AppLayout";
-import { Sidebar } from "./components/layout/Sidebar";
+import { Navigate, Route, Routes, useOutletContext } from "react-router-dom";
+import { ProtectedRoute } from "./auth/ProtectedRoute";
+import { PanelLayout } from "./components/layout/PanelLayout";
 import { ComingSoon } from "./components/ui/ComingSoon";
-import { SECTIONS } from "./config/sections";
 import { AlertsPage } from "./features/alerts/AlertsPage";
+import { LoginPage } from "./features/auth/LoginPage";
 import { HostsPage } from "./features/hosts/HostsPage";
-import { useAlerts } from "./hooks/useAlerts";
-import { useTheme } from "./hooks/useTheme";
+import { LandingPage } from "./features/landing/LandingPage";
+
+function AlertsRoute() {
+  const { alertsState: s } = useOutletContext();
+  return (
+    <AlertsPage
+      alerts={s.alerts}
+      loading={s.loading}
+      error={s.error}
+      actionError={s.actionError}
+      busyId={s.busyId}
+      onApprove={s.approve}
+      onReject={s.reject}
+      onKeep={s.keep}
+      onRevert={s.revert}
+    />
+  );
+}
 
 function App() {
-  const [section, setSection] = useState("hosts");
-  const { toggleTheme } = useTheme();
-
-  const { alerts, loading, error, actionError, busyId, approve, reject, keep, revert } =
-    useAlerts();
-  const pendingAlerts = alerts.filter((a) => a.status === "pending_approval").length;
-
-  const current = SECTIONS.find((s) => s.id === section);
-
-  let page;
-  if (section === "hosts") {
-    page = <HostsPage />;
-  } else if (section === "alerts") {
-    page = (
-      <AlertsPage
-        alerts={alerts}
-        loading={loading}
-        error={error}
-        actionError={actionError}
-        busyId={busyId}
-        onApprove={approve}
-        onReject={reject}
-        onKeep={keep}
-        onRevert={revert}
-      />
-    );
-  } else {
-    // Conocimiento y Bitácora se construyen en otros PR.
-    page = <ComingSoon title={current.label} />;
-  }
-
   return (
-    <AppLayout
-      sidebar={
-        <Sidebar
-          sections={SECTIONS}
-          current={section}
-          onSelect={setSection}
-          pendingAlerts={pendingAlerts}
-          onToggleTheme={toggleTheme}
-        />
-      }
-    >
-      {page}
-    </AppLayout>
+    <Routes>
+      {/* Rutas publicas*/}
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/login" element={<LoginPage />} />
+
+      <Route element={<ProtectedRoute />}>
+        <Route path="/panel" element={<PanelLayout />}>
+          <Route index element={<Navigate to="hosts" replace />} />
+          <Route path="hosts" element={<HostsPage />} />
+          <Route path="alerts" element={<AlertsRoute />} />
+          <Route path="knowledge" element={<ComingSoon title="Conocimiento" />} />
+          <Route path="audit-log" element={<ComingSoon title="Bitácora" />} />
+        </Route>
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }
 
