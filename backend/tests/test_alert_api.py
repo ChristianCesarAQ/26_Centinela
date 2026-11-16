@@ -13,7 +13,8 @@ from app import main
 def payload(**overrides):
     values = {
         "sensor_id": "sensor-lab",
-        "host_id": "172.30.0.66",
+        "source_ip": "172.30.0.66",
+        "target_ip": "172.30.0.12",
         "observed_at": "2026-11-08T12:00:05Z",
         "window_start": "2026-11-08T12:00:00Z",
         "window_end": "2026-11-08T12:00:10Z",
@@ -33,6 +34,14 @@ def payload(**overrides):
 
 class AlertEndpointTests(unittest.TestCase):
     def setUp(self):
+        dependency_overrides = main.app.dependency_overrides.copy()
+        main.app.dependency_overrides[main.require_sensor] = lambda: None
+
+        def restore_dependency_overrides():
+            main.app.dependency_overrides.clear()
+            main.app.dependency_overrides.update(dependency_overrides)
+
+        self.addCleanup(restore_dependency_overrides)
         patcher = mock.patch.object(
             main, "get_engine", side_effect=OperationalError("SELECT 1", {}, Exception()))
         self.get_engine = patcher.start()

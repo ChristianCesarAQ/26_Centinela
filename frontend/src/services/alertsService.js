@@ -60,6 +60,24 @@ export async function getAlerts() {
   return page.items.map((item) => alertFromApi(item, { hostsById, actionsByAlert }));
 }
 
+export async function getUnreadAlertsCount() {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    return mockState.filter((alert) => !alert.is_read).length;
+  }
+  const result = await apiClient.alerts.unreadCount();
+  return result.count;
+}
+
+export async function markAlertRead(id, { csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    findAlert(id).is_read = true;
+    return;
+  }
+  await apiClient.alerts.markRead(id, csrfToken);
+}
+
 export async function getAlertDetail(id) {
   if (USE_MOCK_ALERTS) {
     await fakeLatency();

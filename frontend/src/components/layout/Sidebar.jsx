@@ -21,7 +21,7 @@ export function Sidebar({
   sections,
   current,
   onSelect,
-  pendingAlerts,
+  unreadAlerts,
   theme,
   onToggleTheme,
   user,
@@ -62,9 +62,13 @@ export function Sidebar({
               aria-hidden="true"
             />
             <span className="flex-1">{section.label}</span>
-            {section.id === "alerts" && pendingAlerts > 0 && (
-              <span className="rounded-full bg-warn px-2 py-0.5 text-xs text-white">
-                {pendingAlerts}
+            {section.id === "alerts" && unreadAlerts > 0 && (
+              <span
+                aria-label={`${unreadAlerts} alertas no leídas`}
+                title={`${unreadAlerts} alertas no leídas`}
+                className="rounded-full bg-warn px-2 py-0.5 text-xs text-white"
+              >
+                {unreadAlerts > 99 ? "99+" : unreadAlerts}
               </span>
             )}
           </button>

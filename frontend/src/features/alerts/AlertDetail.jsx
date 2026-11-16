@@ -17,12 +17,27 @@ export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert
   const context = alert.retrieved_context;
   const decision = alert.decision;
   const policyChecks = alert.policy_checks ?? [];
+  const reasoning =
+    alert.reasoning ??
+    (alert.analysis_status === "failed"
+      ? "El análisis con IA no pudo completarse."
+      : "No hay razonamiento disponible para esta alerta.");
 
   return (
     <Card className="p-5">
       <h2 className="text-lg font-semibold">{alert.host_id}</h2>
       <p className="mb-2 text-sm text-muted">
         {formatAlertId(alert.id)}, {formatRelativeTime(alert.detected_at)}
+      </p>
+      <p className="mb-2 text-xs text-muted">
+        Equipo afectado
+      </p>
+      <p className="mb-2 text-sm">
+        <span className="text-muted">Origen observado: </span>
+        {alert.source_host ?? "No disponible"}
+        {alert.source_ip && alert.source_host !== alert.source_ip && (
+          <span className="ml-1 font-mono text-xs text-muted">({alert.source_ip})</span>
+        )}
       </p>
       <Chip tone={status.tone}>{status.label}</Chip>
 
@@ -31,6 +46,9 @@ export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert
       <div className="grid gap-5 md:grid-cols-2">
         <section>
           <h3 className="mb-2 text-sm font-semibold">Qué se observó</h3>
+          <p className="mb-2 text-xs text-muted">
+            Métricas del tráfico dirigido a este equipo afectado.
+          </p>
           <dl>
             {Object.entries(alert.features ?? {}).map(([key, value]) => {
               const meta = FEATURE_LABELS[key] ?? { label: key };
@@ -52,6 +70,9 @@ export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert
 
         <section>
           <h3 className="mb-2 text-sm font-semibold">Contexto recuperado</h3>
+          <p className="mb-2 text-xs text-muted">
+            Es un antecedente de la base de conocimiento, no una medición de esta alerta.
+          </p>
           {context ? (
             <>
               <div className={`${evidenceClass} max-h-64 overflow-y-auto whitespace-pre-wrap`}>
@@ -70,13 +91,27 @@ export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert
           )}
 
           <h3 className="mb-2 text-sm font-semibold">Razonamiento</h3>
-          <div className={evidenceClass}>{alert.reasoning ?? "Sin análisis disponible."}</div>
+          <div className={evidenceClass}>{reasoning}</div>
+          {alert.analysis_status === "failed" && alert.analysis_errors?.length > 0 && (
+            <div role="status" className={`${evidenceClass} text-danger`}>
+              <p className="font-semibold">Detalle del fallo</p>
+              <ul className="list-disc pl-5">
+                {alert.analysis_errors.map((error, index) => (
+                  <li key={`${index}-${error}`}>{error}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
       </div>
 
       {decision && (
         <section className="mt-3.5">
           <h3 className="mb-2 text-sm font-semibold">Decisión de política</h3>
+          <p className="mb-1 text-sm">
+            <span className="text-muted">Equipo objetivo de la acción: </span>
+            {alert.action_host ?? "Ninguno"}
+          </p>
           <p className="text-sm">
             <b>{DECISION_LABELS[decision.decision_type] ?? decision.decision_type}</b>
             {alert.confidence != null && (

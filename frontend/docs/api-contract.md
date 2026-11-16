@@ -1,9 +1,8 @@
 # Contrato de API frontend ↔ backend (borrador)
 
-> Estado: **propuesta**, pendiente de revisión por el equipo de backend.
+> Estado: contrato de referencia del frontend; algunas formas de ejemplo son mock.
 > Base: `http://localhost:8000`. JSON en `snake_case`. Fechas en ISO 8601 (UTC).
-> Fase actual: sin autenticación ni permisos. El frontend usa datos mock
-> (`frontend/src/data/mock/`) con exactamente estas formas.
+> Las rutas operativas requieren sesión; las escrituras requieren CSRF.
 
 ## Convenciones
 
@@ -11,8 +10,9 @@
   Códigos usados: `404` (no existe), `409` (la acción ya no aplica, ej. alerta ya resuelta).
 - El backend necesita `CORSMiddleware` permitiendo `http://localhost:5173`.
 - El frontend actualizará los datos por polling (cada ~5 s). Más adelante se puede pasar a SSE.
-- El **backend es la autoridad** de la decisión (`status`). El frontend solo usa los
-  umbrales 0,60 / 0,85 para dibujar la escala de colores.
+- El **backend es la autoridad** de la decisión (`status`). El frontend dibuja las
+  bandas de score según los umbrales actuales 0,40 / 0,70. El score no es una
+  probabilidad calibrada.
 
 ## Rutas
 
@@ -21,6 +21,8 @@
 | GET | `/hosts` | Lista de hosts | `Host[]` |
 | POST | `/hosts/{id}/release` | Saca un host de cuarentena | `Host` |
 | GET | `/alerts` | Alertas, más recientes primero | `Alert[]` |
+| GET | `/alerts/unread-count` | Alertas no leídas para el usuario autenticado | `{"count": number}` |
+| POST | `/alerts/{id}/read` | Marca una alerta como leída para el usuario actual (idempotente; requiere CSRF) | `204 No Content` |
 | POST | `/alerts/{id}/approve` | Aprueba la contención propuesta | `Alert` |
 | POST | `/alerts/{id}/reject` | Rechaza la propuesta | `Alert` |
 | POST | `/alerts/{id}/keep` | Confirma una contención y cancela la reversión automática | `Alert` |
@@ -29,6 +31,18 @@
 | GET | `/audit-log` | Bitácora encadenada | `AuditLog` |
 
 ## Formas de los datos
+
+La respuesta operativa de `GET /alerts` incluye `is_read` por usuario. El detalle
+también lo incluye. Abrir el detalle marca la alerta como leída; el contador consulta
+`/alerts/unread-count` para incluir alertas fuera de la página visible. Las lecturas
+se guardan en la base de datos y no cambian el estado operativo de la alerta.
+
+El backend omite el análisis LLM para scores menores a 0,40: registra la alerta como
+`logged` con una razón explícita. Solo se registran alertas cuyo destino es un host
+registrado no protegido; destinos protegidos o no registrados se suprimen con
+`204 No Content`.
+El sensor emite una alerta al inicio de cada episodio anómalo y se rearma tras una
+transición a normal o inactividad de una ventana.
 
 ### Host
 
@@ -51,9 +65,13 @@
 ```json
 {
   "id": "A-104",
+  "host_ref": 2,
   "host_id": "client-a",
+  "source_ip": "172.18.0.66",
+  "source_host": "attacker",
   "score": 0.81,
   "status": "pending_approval",
+  "is_read": false,
   "detected_at": "2026-10-13T15:20:00Z",
   "features": {
     "dst_ports_distinct": 1000,
@@ -73,13 +91,21 @@
     { "rule": "Acciones esta hora: 1 de 5", "passed": true },
     { "rule": "Acción reversible", "passed": true }
   ],
+  "action_host": "attacker",
   "containment_expires_at": null
 }
 ```
 
+- `host_id` identifica el equipo afectado (el destino del tráfico); `source_ip` y
+  `source_host` identifican por separado el origen observado.
+- `action_host` es el equipo sobre el que se propone o ejecuta una acción. Puede ser
+  `null` si no hay acción autorizada; nunca debe asumirse que es el equipo afectado.
+- En la respuesta HTTP sin adaptar, `host_id` es el ID numérico y la decisión contiene
+  `action_host_id` / `action_host_name`. El frontend adapta esos valores a `host_ref`,
+  nombres de host y los campos anteriores.
 - `status`: `"pending_approval"` | `"contained"` | `"log_only"` | `"rejected"` | `"reverted"`.
-- `features`: los 6 atributos del dossier (`sensor/features.py`). La interfaz decide
-  qué etiqueta mostrar para cada clave.
+- `features`: los 6 atributos medidos para el tráfico dirigido al equipo afectado
+  (`sensor/features.py`). La interfaz decide qué etiqueta mostrar para cada clave.
 - `retrieved_context`: `null` si el RAG no encontró nada relevante.
 - `containment_expires_at`: fecha en que la contención se revierte sola (30 min tras
   contener). `null` si no hay contención activa o ya fue confirmada con `/keep`.

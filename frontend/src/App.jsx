@@ -17,10 +17,12 @@ function AlertsRoute() {
       error={s.error}
       actionError={s.actionError}
       busyId={s.busyId}
+      unreadError={s.unreadError}
       onApprove={s.approve}
       onReject={s.reject}
       onKeep={s.keep}
       onRevert={s.revert}
+      onMarkRead={s.markRead}
     />
   );
 }

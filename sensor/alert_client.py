@@ -37,21 +37,22 @@ class AlertClient:
 
         threading.Thread(target=self._run, daemon=True).start()
 
-    def send(self, src_ip, vector, score):
+    def send(self, src_ip, target_ip, vector, score):
         """Encola la alerta y vuelve enseguida, sin bloquear al agregador."""
-        payload = self._build_payload(src_ip, vector, score)
+        payload = self._build_payload(src_ip, target_ip, vector, score)
         try:
             self._queue.put_nowait(payload)
         except queue.Full:
-            _log(f"cola llena, se descarta la alerta de {src_ip}")
+            _log(f"cola llena, se descarta la alerta de {src_ip} -> {target_ip}")
 
-    def _build_payload(self, src_ip, vector, score):
+    def _build_payload(self, src_ip, target_ip, vector, score):
         window_end = datetime.now(timezone.utc)
         window_start = window_end - timedelta(seconds=WINDOW_SECONDS)
         return {
             "alert_id": str(uuid.uuid4()),
             "sensor_id": self._sensor_id,
-            "host_id": src_ip,
+            "source_ip": src_ip,
+            "target_ip": target_ip,
             "observed_at": window_end.isoformat(),
             "window_start": window_start.isoformat(),
             "window_end": window_end.isoformat(),
@@ -74,22 +75,26 @@ class AlertClient:
         # Mismo cuerpo en cada intento: así el backend reconoce el reenvío
         # (mismo alert_id y misma ventana) y no lo cuenta como alerta nueva.
         body = json.dumps(payload).encode("utf-8")
-        host = payload["host_id"]
+        source_ip = payload["source_ip"]
+        target_ip = payload["target_ip"]
 
         for attempt in range(1, MAX_ATTEMPTS + 1):
             outcome = self._post(body)
             if outcome == "ok":
-                _log(f"alerta de {host} entregada")
+                _log(f"alerta de {source_ip} -> {target_ip} entregada")
                 return
             if outcome == "duplicate":
-                _log(f"alerta de {host} ya estaba registrada")
+                _log(f"alerta de {source_ip} -> {target_ip} ya estaba registrada")
                 return
             if outcome == "fatal":
                 return
             if attempt < MAX_ATTEMPTS:
                 time.sleep(BACKOFF_BASE_S**attempt)
 
-        _log(f"alerta de {host} descartada tras {MAX_ATTEMPTS} intentos")
+        _log(
+            f"alerta de {source_ip} -> {target_ip} "
+            f"descartada tras {MAX_ATTEMPTS} intentos"
+        )
 
     def _post(self, body):
         headers = {"Content-Type": "application/json"}

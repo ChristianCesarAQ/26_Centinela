@@ -141,6 +141,35 @@ test("audit event filters use the backend query parameter names", async () => {
   );
 });
 
+test("unread alerts use the per-user routes and mark-read requires CSRF", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return options.method === "POST"
+      ? new Response(null, { status: 204 })
+      : new Response(JSON.stringify({ count: 3 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+  };
+
+  assert.deepEqual(await apiClient.alerts.unreadCount(), { count: 3 });
+  await assert.rejects(apiClient.alerts.markRead("alert-id"), TypeError);
+  await apiClient.alerts.markRead("alert-id", "csrf-value");
+
+  assert.deepEqual(
+    requests.map(({ url, options }) => [
+      url,
+      options.method,
+      options.headers["X-CSRF-Token"],
+    ]),
+    [
+      ["http://localhost:8000/alerts/unread-count", "GET", undefined],
+      ["http://localhost:8000/alerts/alert-id/read", "POST", "csrf-value"],
+    ],
+  );
+});
+
 test("manual action controls require CSRF and call their action endpoints", async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {

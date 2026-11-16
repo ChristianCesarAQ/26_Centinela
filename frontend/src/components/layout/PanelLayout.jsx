@@ -15,9 +15,6 @@ export function PanelLayout() {
   const { theme, toggleTheme } = useTheme();
   const alertsState = useAlerts();
 
-  const pendingAlerts = alertsState.alerts.filter(
-    (alert) => alert.status === "pending_approval",
-  ).length;
   const current =
     SECTIONS.find((section) => pathname.startsWith(`/panel/${section.id}`))?.id ??
     SECTIONS[0].id;
@@ -29,7 +26,7 @@ export function PanelLayout() {
           sections={SECTIONS}
           current={current}
           onSelect={(id) => navigate(`/panel/${id}`)}
-          pendingAlerts={pendingAlerts}
+          unreadAlerts={alertsState.unreadCount}
           theme={theme}
           onToggleTheme={toggleTheme}
           user={user}

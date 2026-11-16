@@ -160,7 +160,14 @@ export const apiClient = {
   alerts: {
     list: (options) =>
       request("/alerts", { query: paginationQuery(options) }),
+    unreadCount: () => request("/alerts/unread-count"),
     get: (alertId) => request(`/alerts/${encodeURIComponent(alertId)}`),
+    markRead: (alertId, csrfToken) =>
+      request(`/alerts/${encodeURIComponent(alertId)}/read`, {
+        method: "POST",
+        csrfToken,
+        requireCsrf: true,
+      }),
     approve: (alertId, comment, csrfToken) =>
       request(`/alerts/${encodeURIComponent(alertId)}/approve`, {
         method: "POST",

@@ -1,9 +1,11 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from uuid import uuid4
 
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import desc, select, text
@@ -11,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.agent import AgentDependencies, AlertAgent
+from app.agent.models import AnalysisRecord, AnalysisStatus
 from app.agent.adapters import (
     KnowledgeBaseRetriever,
     OpenAIChatModel,
@@ -27,9 +30,11 @@ from app.db.repository import (
     save_alert,
 )
 from app.rag import KnowledgeBase, RagConfig, SearchResult
-from app.policy import DecisionType
+
 from app.alerts import AnomalyAlert
-from app.db.models import PolicyDecision
+from app.alerts.triage import AlertDisposition, classify_alert
+from app.policy import DecisionType, PolicyConfig
+from app.db.models import Host, PolicyDecision, Sensor
 from app.mcp import (
     ActionAuthorizationError,
     ActionExecutionError,
@@ -48,6 +53,7 @@ logging.basicConfig(level=logging.WARNING,
                     format="%(levelname)s:     %(name)s - %(message)s")
 logging.getLogger("app").setLevel(logging.INFO)
 log = logging.getLogger("app.main")
+POLICY_CONFIG = PolicyConfig()
 
 
 def build_knowledge_base() -> KnowledgeBase:
@@ -118,7 +124,7 @@ def _build_alert_agent(session: Session) -> AlertAgent:
         AgentDependencies(
             retriever=retriever,
             model=OpenAIChatModel.from_env(),
-            policy=PostgreSQLPolicyEvaluator(session),
+            policy=PostgreSQLPolicyEvaluator(session, config=POLICY_CONFIG),
             inventory=PerCallHostInventory(lambda: Session(get_engine())),
             recorder=PostgreSQLAnalysisRecorder(session),
         )
@@ -192,10 +198,101 @@ def _register_alert(session: Session, alert: AnomalyAlert) -> AnomalyAlert:
 
 
 @app.post("/alerts", response_model=AlertProcessingResponse,
-dependencies=[Depends(require_sensor)])
+dependencies=[Depends(require_sensor)],
+responses={204: {"description": "Alerta suprimida por pertenecer a un host protegido."}})
 
 def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
     """Guarda la alerta, la analiza, registra el resultado y contiene si procede."""
+    try:
+        with Session(get_engine()) as inventory_session:
+            sensor_id = inventory_session.scalar(
+                select(Sensor.sensor_id).where(
+                    Sensor.name == alert.sensor_id,
+                    Sensor.is_active.is_(True),
+                )
+            )
+            if sensor_id is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Sensor no registrado o inactivo: {alert.sensor_id}",
+                )
+            target_host = inventory_session.scalar(
+                select(Host).where(
+                    Host.ip_address == alert.target_ip,
+                    Host.is_registered.is_(True),
+                )
+            )
+            source_host = inventory_session.scalar(
+                select(Host).where(
+                    Host.ip_address == alert.source_ip,
+                    Host.is_registered.is_(True),
+                )
+            )
+    except SQLAlchemyError:
+        log.exception("No se pudo consultar la lista de hosts protegidos")
+        raise HTTPException(status_code=503, detail="Inventario no disponible")
+    if target_host is None or target_host.is_protected:
+        log.info(
+            "Alerta suprimida: el destino no es un host registrado no protegido (%s)",
+            alert.target_ip,
+        )
+        return Response(status_code=204)
+    disposition = classify_alert(
+        alert.anomaly_score,
+        is_protected=source_host is not None and source_host.is_protected,
+        minimum_analysis_score=POLICY_CONFIG.medium_score_min,
+    )
+    if disposition is AlertDisposition.SUPPRESS:
+        log.info(
+            "Alerta de origen protegido omitida antes del análisis: %s",
+            source_host.hostname if source_host else alert.source_ip,
+        )
+        return Response(status_code=204)
+
+    if disposition is AlertDisposition.LOG_ONLY:
+        now = datetime.now(timezone.utc)
+        reason = (
+            f"Score de anomalía {alert.anomaly_score:.2f} inferior al umbral "
+            f"{POLICY_CONFIG.medium_score_min:.2f}; se registra sin invocar el LLM."
+        )
+        try:
+            with Session(get_engine()) as session:
+                with session.begin():
+                    alert = _register_alert(session, alert)
+                    record = AnalysisRecord(
+                        analysis_id=uuid4(),
+                        alert_id=alert.alert_id,
+                        status=AnalysisStatus.COMPLETED,
+                        started_at=now,
+                        finished_at=now,
+                        host_ip=alert.target_ip,
+                        host_name=target_host.hostname,
+                        anomaly_score=alert.anomaly_score,
+                        action="quarantine_host",
+                        confidence=0.0,
+                        rationale=reason,
+                        decision_type=DecisionType.LOG_ONLY,
+                        decision_reason=reason,
+                        target_host_id=None,
+                        evaluated_at=now,
+                        autonomous_actions_in_window=0,
+                    )
+                    PostgreSQLAnalysisRecorder(session).record(record)
+                return AlertProcessingResponse(
+                    alert_id=str(alert.alert_id),
+                    analysis_id=str(record.analysis_id),
+                    analysis_status=record.status.value,
+                    decision_type=record.decision_type.value,
+                    alert_status="logged",
+                )
+        except UnknownSensorError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except HTTPException:
+            raise
+        except SQLAlchemyError:
+            log.exception("Error de persistencia al registrar alerta de score bajo")
+            raise HTTPException(status_code=503, detail="Persistencia no disponible")
+
     action_status = None
     try:
         with Session(get_engine()) as session:

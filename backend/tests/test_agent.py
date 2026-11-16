@@ -56,7 +56,11 @@ POLICY = ContextDocument(
     semantic_similarity=0.55,
     text="Score alto: se puede aislar de forma autónoma si el host no está protegido.",
 )
-HOSTS = {"172.19.0.6": "client-b", "172.19.0.2": "backend"}
+HOSTS = {
+    "172.19.0.6": "attacker",
+    "172.19.0.7": "client-b",
+    "172.19.0.2": "backend",
+}
 _DEFAULT = object()
 
 
@@ -67,7 +71,8 @@ def setUpModule():
 def alert_payload(**overrides):
     values = {
         "sensor_id": "sensor-lab",
-        "host_id": "172.19.0.6",
+        "source_ip": "172.19.0.6",
+        "target_ip": "172.19.0.7",
         "observed_at": datetime(2026, 11, 2, 17, 0, 5, tzinfo=timezone.utc),
         "window_start": datetime(2026, 11, 2, 17, 0, tzinfo=timezone.utc),
         "window_end": datetime(2026, 11, 2, 17, 0, 10, tzinfo=timezone.utc),
@@ -204,8 +209,14 @@ class FlowTests(AgentTestCase):
     def test_rag_is_queried_with_alert_data(self):
         self.run_alert()
         query = self.retriever.queries[0]
-        for expected in ("172.19.0.6", "121 puertos distintos", "1 IP destino",
-                         "10 segundos", "121 paquetes SYN", "0.71 (alto)"):
+        for expected in (
+            "172.19.0.6",
+            "172.19.0.7",
+            "121 puertos distintos",
+            "10 segundos",
+            "121 paquetes SYN",
+            "0.71 (alto)",
+        ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, query)
 
@@ -221,7 +232,7 @@ class FlowTests(AgentTestCase):
         self.run_alert()
         proposal = self.policy.proposals[0]
         self.assertEqual(proposal.action, "quarantine_host")
-        self.assertEqual(proposal.host_id, "client-b")  # nombre del inventario, no la IP
+        self.assertEqual(proposal.host_id, "attacker")
         self.assertEqual(proposal.anomaly_score, 0.709)  # de la alerta, no del modelo
         self.assertEqual(proposal.confidence, 0.9)
         self.assertIs(proposal.reversible, True)
@@ -230,7 +241,7 @@ class FlowTests(AgentTestCase):
 
     def test_record_contains_analysis_result(self):
         record = self.run_alert()
-        self.assertEqual(record.host_ip, "172.19.0.6")
+        self.assertEqual(record.host_ip, "172.19.0.7")
         self.assertEqual(record.host_name, "client-b")
         self.assertTrue(record.rag_available)
         self.assertEqual(record.context_doc_ids, ("Incidente_001", "politica_contencion"))
@@ -359,12 +370,15 @@ class InputTests(AgentTestCase):
     def test_invalid_alert_stops_before_rag(self):
         cases = {
             "campo desconocido": alert_payload(untrusted_command="docker rm -f backend"),
-            "host sin IP": alert_payload(host_id="backend"),
+            "destino sin IP": alert_payload(target_ip="backend"),
+            "origen sin IP": alert_payload(source_ip="backend"),
             "score fuera de rango": alert_payload(anomaly_score=1.5),
             "JSON inválido": "{no es json",
             "tipo no admitido": 42,
             "sin alerta": None,
-            "instancia sin validar": valid_alert().model_copy(update={"host_id": "backend"}),
+            "instancia sin validar": valid_alert().model_copy(
+                update={"target_ip": "backend"}
+            ),
         }
         for name, raw in cases.items():
             with self.subTest(case=name):
@@ -380,10 +394,10 @@ class InputTests(AgentTestCase):
         self.assertEqual(record.status, AnalysisStatus.FAILED)
         self.assertEqual(self.retriever.queries, [])
         self.assert_no_proposal(record)
-        self.assertEqual(record.host_ip, "172.19.0.6")
+        self.assertEqual(record.host_ip, "172.19.0.7")
 
     def test_inventory_must_answer_for_the_alert_host(self):
-        other = HostInfo(ip="172.19.0.7", name="client-c", exists=True)
+        other = HostInfo(ip="172.19.0.8", name="client-c", exists=True)
         record = self.run_alert(inventory=FakeInventory(result=other))
         self.assertEqual(record.status, AnalysisStatus.FAILED)
         self.assert_no_proposal(record)
@@ -391,13 +405,13 @@ class InputTests(AgentTestCase):
 
 class PolicyTests(AgentTestCase):
     def test_protected_host_is_rejected_by_policy(self):
-        record = self.run_alert(valid_alert(host_id="172.19.0.2"))
+        record = self.run_alert(valid_alert(source_ip="172.19.0.2"))
         self.assertEqual(self.policy.proposals[0].host_id, "backend")
         self.assertEqual(record.decision_type, DecisionType.REJECTED)
         self.assertIn("protegida", record.decision_reason)
 
     def test_unknown_host_is_rejected_by_policy(self):
-        record = self.run_alert(valid_alert(host_id="172.19.0.99"))
+        record = self.run_alert(valid_alert(source_ip="172.19.0.99"))
         self.assertIs(self.policy.proposals[0].host_exists, False)
         self.assertEqual(record.decision_type, DecisionType.REJECTED)
         self.assertIn("no existe", record.decision_reason)

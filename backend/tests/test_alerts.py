@@ -10,7 +10,8 @@ from app.alerts import AnomalyAlert
 def valid_alert(**overrides):
     values = {
         "sensor_id": "sensor-lab",
-        "host_id": "172.19.0.6",
+        "source_ip": "172.19.0.66",
+        "target_ip": "172.19.0.12",
         "observed_at": datetime(2026, 11, 2, 17, 0, 5, tzinfo=timezone.utc),
         "window_start": datetime(2026, 11, 2, 17, 0, tzinfo=timezone.utc),
         "window_end": datetime(2026, 11, 2, 17, 0, 10, tzinfo=timezone.utc),
@@ -32,7 +33,8 @@ class AlertContractTests(unittest.TestCase):
     def test_valid_alert_is_typed(self):
         alert = valid_alert()
         self.assertIsInstance(alert.alert_id, UUID)
-        self.assertEqual(alert.host_id, "172.19.0.6")
+        self.assertEqual(alert.source_ip, "172.19.0.66")
+        self.assertEqual(alert.target_ip, "172.19.0.12")
         self.assertEqual(alert.features.syn_count, 121)
 
     def test_rejects_extra_fields(self):
@@ -61,7 +63,7 @@ class AlertContractTests(unittest.TestCase):
 
     def test_rejects_non_ip_host(self):
         with self.assertRaises(ValueError):
-            valid_alert(host_id="backend")
+            valid_alert(target_ip="backend")
 
     def test_rejects_coercible_strings(self):
         with self.assertRaises(ValueError):

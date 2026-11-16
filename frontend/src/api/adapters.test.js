@@ -10,6 +10,7 @@ const apiAlert = {
   host_id: 2,
   anomaly_score: 0.91,
   status: "contained",
+  is_read: true,
   observed_at: "2026-11-14T10:00:00Z",
   received_at: "2026-11-14T10:00:01Z",
   decision: {
@@ -66,6 +67,7 @@ test("la alerta toma el nombre del host y la expiración de su acción", () => {
   assert.equal(alert.host_id, "client-b");
   assert.equal(alert.host_ref, 2);
   assert.equal(alert.score, 0.91);
+  assert.equal(alert.is_read, true);
   assert.equal(alert.action_id, 14);
   assert.equal(alert.containment_expires_at, "2026-11-14T10:30:00Z");
   assert.equal(alert.features, null);
@@ -84,8 +86,10 @@ test("el detalle usa el razonamiento del análisis y el contexto recuperado", ()
       analyses: [
         {
           rationale: "Escaneo de puertos",
+          status: "completed",
           confidence: 0.9,
           context_doc_ids: ["Incidente_001"],
+          errors: [],
         },
       ],
       actions: [
@@ -99,10 +103,33 @@ test("el detalle usa el razonamiento del análisis y el contexto recuperado", ()
     { hostsById, contextDoc: { id: "Incidente_001", text: "INCIDENTE Incidente_001" } },
   );
   assert.equal(detail.reasoning, "Escaneo de puertos");
+  assert.equal(detail.analysis_status, "completed");
   assert.equal(detail.confidence, 0.9);
   assert.equal(detail.retrieved_context.source.document_id, "Incidente_001");
   assert.equal(detail.action_id, 15);
   assert.equal(detail.features.dst_ports_distinct, 1000);
+});
+
+test("el detalle conserva los errores registrados cuando falla el análisis", () => {
+  const detail = alertDetailFromApi(
+    {
+      ...apiAlert,
+      features: {},
+      analyses: [
+        {
+          status: "failed",
+          errors: ["El modelo no respondió (APITimeoutError)"],
+        },
+      ],
+      actions: [],
+      history: [],
+      reviews: [],
+      audit_events: [],
+    },
+    { hostsById },
+  );
+  assert.equal(detail.analysis_status, "failed");
+  assert.deepEqual(detail.analysis_errors, ["El modelo no respondió (APITimeoutError)"]);
 });
 
 test("sin documento de contexto, el detalle queda sin contexto", () => {

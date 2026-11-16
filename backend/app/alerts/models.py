@@ -28,20 +28,21 @@ class FlowFeatures(BaseModel):
 
 
 class AnomalyAlert(BaseModel):
-    """Evento de detección que el backend puede aceptar y procesar"""
+    """Flujo anómalo desde un origen hacia el endpoint afectado."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     alert_id: UUID = Field(default_factory=uuid4)
     sensor_id: str = Field(min_length=1, max_length=64)
-    host_id: str = Field(min_length=1, max_length=255)
+    source_ip: str = Field(min_length=1, max_length=255)
+    target_ip: str = Field(min_length=1, max_length=255)
     observed_at: datetime
     window_start: datetime
     window_end: datetime
     features: FlowFeatures
     anomaly_score: Score
 
-    @field_validator("sensor_id", "host_id")
+    @field_validator("sensor_id", "source_ip", "target_ip")
     @classmethod
     def identifiers_must_be_safe(cls, value: str) -> str:
         normalized = value.strip()
@@ -57,14 +58,14 @@ class AnomalyAlert(BaseModel):
             raise ValueError("Las fechas deben incluir zona horaria")
         return value
 
-    @field_validator("host_id")
+    @field_validator("source_ip", "target_ip")
     @classmethod
-    def host_must_be_ip(cls, value: str) -> str:
+    def endpoints_must_be_ips(cls, value: str) -> str:
         try:
             ip_address(value)
         except ValueError as error:
             raise ValueError(
-                "host_id debe ser una dirección IP válida") from error
+                "source_ip y target_ip deben ser direcciones IP válidas") from error
         return value
 
     @model_validator(mode="after")

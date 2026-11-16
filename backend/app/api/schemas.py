@@ -70,16 +70,21 @@ class DecisionItem(BaseModel):
     ttl_min: int | None
     reason: str
     evaluated_at: datetime
+    action_host_id: int | None = None
+    action_host_name: str | None = None
 
 
 class AlertItem(BaseModel):
     alert_id: UUID
     sensor_id: int
     host_id: int
+    source_ip: str | None = None
+    source_hostname: str | None = None
     anomaly_score: float
     status: str
     observed_at: datetime
     received_at: datetime
+    is_read: bool = False
     decision: DecisionItem | None = None
 
 

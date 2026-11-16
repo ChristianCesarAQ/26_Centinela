@@ -23,6 +23,11 @@ class FlowWindow:
         self.synack_count = 0
         self.pkt_count = 0
         self.total_bytes = 0
+        self._target_packets = Counter()
+        self._target_bytes = Counter()
+        self._target_ports = defaultdict(Counter)
+        self._target_syn = Counter()
+        self._target_synack = Counter()
 
     def add_packet(self, packet, timestamp=None):
         if timestamp is None:
@@ -50,11 +55,18 @@ class FlowWindow:
 
         if dst_ip is not None:
             self._dst_ips[dst_ip] += 1
+            self._target_packets[dst_ip] += 1
+            self._target_bytes[dst_ip] += packet_size
 
         if dst_port is not None:
             self._dst_ports[dst_port] += 1
+            if dst_ip is not None:
+                self._target_ports[dst_ip][dst_port] += 1
         self.syn_count += is_syn
         self.synack_count += is_synack
+        if dst_ip is not None:
+            self._target_syn[dst_ip] += is_syn
+            self._target_synack[dst_ip] += is_synack
 
     def expire_before(self, cutoff):
         """Retira paquetes anteriores al inicio de la ventana activa"""
@@ -71,11 +83,26 @@ class FlowWindow:
                 self._dst_ips[dst_ip] -= 1
                 if self._dst_ips[dst_ip] == 0:
                     del self._dst_ips[dst_ip]
+                self._target_packets[dst_ip] -= 1
+                self._target_bytes[dst_ip] -= packet_size
+                self._target_syn[dst_ip] -= is_syn
+                self._target_synack[dst_ip] -= is_synack
 
             if dst_port is not None:
                 self._dst_ports[dst_port] -= 1
                 if self._dst_ports[dst_port] == 0:
                     del self._dst_ports[dst_port]
+                if dst_ip is not None:
+                    self._target_ports[dst_ip][dst_port] -= 1
+                    if self._target_ports[dst_ip][dst_port] == 0:
+                        del self._target_ports[dst_ip][dst_port]
+
+            if dst_ip is not None and self._target_packets[dst_ip] == 0:
+                del self._target_packets[dst_ip]
+                del self._target_bytes[dst_ip]
+                del self._target_syn[dst_ip]
+                del self._target_synack[dst_ip]
+                del self._target_ports[dst_ip]
 
     def to_vector(self):
         mean_pkt_size = self.total_bytes / self.pkt_count if self.pkt_count else 0.0
@@ -94,6 +121,27 @@ class FlowWindow:
             "pkt_count": self.pkt_count,
             "mean_pkt_size": round(mean_pkt_size, 2),
         }
+
+    def to_target_vectors(self):
+        """Devuelve evidencia separada por destino, manteniendo el score por origen."""
+        target_vectors = {}
+        for dst_ip, pkt_count in self._target_packets.items():
+            syn_count = self._target_syn[dst_ip]
+            synack_count = self._target_synack[dst_ip]
+            syn_ack_ratio = (
+                syn_count / synack_count if synack_count else float(syn_count)
+            )
+            target_vectors[dst_ip] = {
+                "dst_ports_distinct": len(self._target_ports[dst_ip]),
+                "dst_ips_distinct": 1,
+                "syn_count": syn_count,
+                "syn_ack_ratio": round(syn_ack_ratio, 3),
+                "pkt_count": pkt_count,
+                "mean_pkt_size": round(
+                    self._target_bytes[dst_ip] / pkt_count, 2
+                ),
+            }
+        return target_vectors
 
 
 class FlowAggregator:
@@ -164,11 +212,13 @@ class FlowAggregator:
                 for src_ip, window in list(self._windows.items()):
                     window.expire_before(cutoff)
                     if window.pkt_count:
-                        updates.append((src_ip, window.to_vector()))
+                        updates.append(
+                            (src_ip, window.to_vector(), window.to_target_vectors())
+                        )
                     else:
                         del self._windows[src_ip]
 
-            for src_ip, vector in updates:
-                self.on_window_update(src_ip, vector)
+            for src_ip, vector, target_vectors in updates:
+                self.on_window_update(src_ip, vector, target_vectors)
         finally:
             self._schedule_flush()
