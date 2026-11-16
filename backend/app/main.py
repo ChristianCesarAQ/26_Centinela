@@ -222,7 +222,7 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
                     Host.is_registered.is_(True),
                 )
             )
-            source_host = inventory_session.scalar(
+            registered_source = inventory_session.scalar(
                 select(Host).where(
                     Host.ip_address == alert.source_ip,
                     Host.is_registered.is_(True),
@@ -239,13 +239,13 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
         return Response(status_code=204)
     disposition = classify_alert(
         alert.anomaly_score,
-        is_protected=source_host is not None and source_host.is_protected,
+        is_protected=registered_source is not None and registered_source.is_protected,
         minimum_analysis_score=POLICY_CONFIG.medium_score_min,
     )
     if disposition is AlertDisposition.SUPPRESS:
         log.info(
             "Alerta de origen protegido omitida antes del análisis: %s",
-            source_host.hostname if source_host else alert.source_ip,
+            registered_source.hostname if registered_source else alert.source_ip,
         )
         return Response(status_code=204)
 

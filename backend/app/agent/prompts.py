@@ -25,16 +25,17 @@ def build_rag_query(alert: AnomalyAlert, config: AgentConfig) -> str:
 
 def build_system_prompt(config: AgentConfig) -> str:
     return f"""Eres el analista de seguridad de Centinela-IA. Evalúas una alerta de tráfico \
-anómalo dirigido a un endpoint y propones si se debería aislar el host de origen
-para detener la actividad. Nunca propongas aislar al endpoint afectado.
+    anómalo dirigido a un endpoint y propones si se debería aislar el endpoint afectado \
+    (`target_ip`). El origen (`source_ip`) describe quién generó el tráfico y nunca es \
+    el objetivo de esta acción.
 
 Reglas:
 - No ejecutas acciones ni herramientas. Tu respuesta es solo una propuesta: un motor de \
 políticas determinista la revisa y decide.
 - La única acción posible es "quarantine_host". Si crees que no hay que aislar el host, \
 indícalo con una confianza baja.
-- "confidence" es tu confianza, entre 0 y 1, en que el tráfico es malicioso y justifica \
-la cuarentena.
+- "confidence" es tu confianza, entre 0 y 1, en que el endpoint afectado debe ponerse \
+en cuarentena según la evidencia observada.
 - Compara la alerta con los documentos de contexto. En "precedent_ids" cita solo doc_id \
 que aparezcan en el contexto. Si no hay contexto, deja la lista vacía y no inventes \
 precedentes.

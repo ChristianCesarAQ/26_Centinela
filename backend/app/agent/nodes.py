@@ -60,7 +60,6 @@ class AlertNodes:
 
         try:
             host = self.deps.inventory.resolve(alert.target_ip)
-            source_host = self.deps.inventory.resolve(alert.source_ip)
         except Exception as error:
             log.warning("Inventario no disponible para %s: %s", alert.alert_id, type(error).__name__)
             return _failed(
@@ -69,15 +68,7 @@ class AlertNodes:
             )
         if not isinstance(host, HostInfo) or not _same_ip(host.ip, alert.target_ip):
             return _failed("El inventario devolvió un host que no corresponde a la alerta", alert=alert)
-        if (
-            not isinstance(source_host, HostInfo)
-            or not _same_ip(source_host.ip, alert.source_ip)
-        ):
-            return _failed(
-                "El inventario devolvió un origen que no corresponde a la alerta",
-                alert=alert,
-            )
-        return {"alert": alert, "host": host, "source_host": source_host}
+        return {"alert": alert, "host": host}
 
     # ------------------------------------------------------------- consultar_rag
     def retrieve_context(self, state: AgentState) -> dict:
@@ -132,7 +123,7 @@ class AlertNodes:
     # --------------------------------------------------------- generar_propuesta
     def generate_proposal(self, state: AgentState) -> dict:
         alert = state["alert"]
-        source_host = state["source_host"]
+        host = state["host"]
         assessment = state["assessment"]
         confidence = assessment.confidence
         if not state["rag_available"]:
@@ -140,13 +131,13 @@ class AlertNodes:
         # El modelo solo aporta confianza y TTL; el resto sale de fuentes confiables.
         proposal = ActionProposal(
             action=assessment.action,
-            host_id=source_host.name or alert.source_ip,
+            host_id=host.name or alert.target_ip,
             anomaly_score=alert.anomaly_score,
             confidence=confidence,
             ttl_min=assessment.ttl_min,
             reversible=True,
-            host_exists=source_host.exists,
-            host_protected=source_host.is_protected,
+            host_exists=host.exists,
+            host_protected=host.is_protected,
         )
         return {"proposal": proposal}
 
@@ -197,7 +188,6 @@ def build_record(state: AgentState, finished_at: datetime) -> AnalysisRecord:
 
     alert = state.get("alert")
     host = state.get("host")
-    source_host = state.get("source_host")
     context = state.get("context")
     assessment = state.get("assessment")
     proposal = state.get("proposal")
@@ -221,7 +211,7 @@ def build_record(state: AgentState, finished_at: datetime) -> AnalysisRecord:
         decision_type=decision.decision.type if decision else None,
         decision_reason=decision.decision.reason if decision else None,
         decision_ttl_min=decision.decision.ttl_min if decision else None,
-        target_host_id=source_host.host_id if source_host else None,
+        target_host_id=host.host_id if host else None,
         evaluated_at=decision.evaluated_at if decision else None,
         autonomous_actions_in_window=(
             decision.autonomous_actions_in_window if decision else None
