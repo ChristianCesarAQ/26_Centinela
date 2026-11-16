@@ -36,9 +36,10 @@ registrar_resultado ◄───────────────────
 - La respuesta se valida con `LLMAssessment` (`strict`, `extra="forbid"`):
   campos desconocidos, acciones distintas de `quarantine_host`, confianza fuera
   de `[0, 1]`, tipos incorrectos o texto que no sea JSON se rechazan.
-- El modelo **no elige el host, el score ni la reversibilidad**. El host sale
-  del inventario, el score de la alerta y `reversible` es siempre `True`. El
-  modelo solo aporta confianza, TTL, justificación y precedentes.
+- El modelo **no elige el host, el score ni la reversibilidad**. El endpoint
+  objetivo es `target_ip` de la alerta, resuelto en el inventario; el score sale
+  de la alerta y `reversible` es siempre `True`. El modelo solo aporta
+  confianza, TTL, justificación y precedentes.
 - Los `precedent_ids` deben estar entre los documentos que devolvió el RAG; si
   el modelo cita uno inventado, la respuesta se rechaza.
 - La única arista que sale de `generar_propuesta` va a `evaluar_politica`
@@ -78,13 +79,19 @@ adaptadores de PostgreSQL; los demás sirven para pruebas y demostraciones.
 | `HostInventory` | `PostgreSQLHostInventory` | `StaticHostInventory` (mapa IP → nombre) |
 | `AnalysisRecorder` | `PostgreSQLAnalysisRecorder` | `LoggingAnalysisRecorder` / `InMemoryAnalysisRecorder` |
 
-### Inventario: IP frente a nombre
+### Inventario: endpoint afectado, IP y nombre
 
-`AnomalyAlert.host_id` es una IP, pero el Policy Engine compara la lista
-protegida por nombre (`gateway`, `dns`, `backend`, `sensor`). Por eso el
-inventario traduce la IP al nombre canónico antes de crear la propuesta. Una IP
-que no esté en el inventario se envía como `host_exists=False` y el Policy
-Engine la rechaza. Los hosts protegidos deben figurar en el inventario con su IP.
+`AnomalyAlert` distingue `source_ip` (origen del tráfico) y `target_ip`
+(endpoint afectado). La cuarentena solo puede dirigirse a `target_ip`, resuelta
+en el inventario; el origen puede ser externo y no necesita estar inventariado.
+El inventario traduce la IP objetivo al nombre canónico que compara el Policy
+Engine (`gateway`, `dns`, `backend`, `sensor`). Si el endpoint objetivo no está
+registrado, la política lo rechaza; los endpoints protegidos también deben
+figurar en el inventario con su IP.
+
+Esta acción aísla el endpoint afectado de `vlan-corp`; no bloquea el origen
+remoto. Bloquear una fuente externa requeriría una integración de firewall o de
+perímetro distinta al ejecutor Docker de cuarentena.
 
 `backend/inventory.json` es la fuente de verdad: al arrancar, `app.db.seed` lo
 carga en `hosts` y `sensors`, y lo que deja de figurar pierde su registro.

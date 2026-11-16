@@ -21,7 +21,7 @@ class AgentState(TypedDict, total=False):
 
     # Lo agrega cada nodo.
     alert: AnomalyAlert
-    host: HostInfo
+    host: HostInfo  # endpoint afectado
     context: RetrievedContext
     rag_available: bool
     assessment: LLMAssessment

@@ -37,6 +37,9 @@ export function ScoreScale({ score }) {
         </span>
         <span>Automática: {formatScore(auto)} o más</span>
       </div>
+      <p className="mt-1 text-xs text-muted">
+        Score de anomalía del detector; no representa una probabilidad.
+      </p>
     </div>
   );
 }

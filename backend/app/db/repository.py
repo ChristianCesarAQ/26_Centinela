@@ -76,7 +76,8 @@ def find_retryable_alert_id(session: Session, alert: AnomalyAlert) -> UUID | Non
         .join(Host, Alert.host_id == Host.host_id)
         .where(
             Sensor.name == alert.sensor_id,
-            Host.ip_address == str(ip_address(alert.host_id)),
+            Host.ip_address == str(ip_address(alert.target_ip)),
+            Alert.source_ip == str(ip_address(alert.source_ip)),
             Alert.window_start == alert.window_start,
             Alert.window_end == alert.window_end,
             Alert.status == "received",
@@ -98,7 +99,7 @@ def save_alert(session: Session, alert: AnomalyAlert) -> bool:
     if sensor_id is None:
         raise UnknownSensorError(f"Sensor no registrado: {alert.sensor_id}")
 
-    host_id = upsert_host(session, str(ip_address(alert.host_id)), alert.observed_at)
+    host_id = upsert_host(session, str(ip_address(alert.target_ip)), alert.observed_at)
 
     inserted = session.execute(
         pg_insert(Alert)
@@ -106,6 +107,7 @@ def save_alert(session: Session, alert: AnomalyAlert) -> bool:
             alert_id=alert.alert_id,
             sensor_id=sensor_id,
             host_id=host_id,
+            source_ip=str(ip_address(alert.source_ip)),
             observed_at=alert.observed_at,
             window_start=alert.window_start,
             window_end=alert.window_end,

@@ -28,7 +28,7 @@ export const mockAlerts = [
       source: { document_id: "Incidente_001", fragment_index: 0 },
     },
     reasoning:
-      "El patrón coincide con un escaneo TCP SYN de todo el rango de puertos. El puntaje queda entre 0,60 y 0,85, por lo que la política pide confirmación humana antes de aislar.",
+      "El patrón coincide con un escaneo TCP SYN de todo el rango de puertos. Aunque el puntaje supera el umbral alto de 0,70, la política requiere confirmación humana antes de aislar.",
     policy_checks: [
       { rule: "Host fuera de la lista blanca", passed: true },
       { rule: "Acciones esta hora: 1 de 3", passed: true },
@@ -66,7 +66,7 @@ export const mockAlerts = [
   {
     id: "A-102",
     host_id: "client-a",
-    score: 0.52,
+    score: 0.32,
     status: "log_only",
     detected_at: minutesAgo(60),
     features: {
@@ -78,7 +78,7 @@ export const mockAlerts = [
       mean_pkt_size: 420,
     },
     retrieved_context: null,
-    reasoning: "Puntaje bajo el umbral de acción. Solo se registra.",
+    reasoning: "Puntaje bajo el umbral de 0,40; se registra sin invocar al LLM.",
     policy_checks: [],
     containment_expires_at: null,
   },

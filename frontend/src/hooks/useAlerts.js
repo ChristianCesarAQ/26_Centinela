@@ -4,7 +4,9 @@ import { ALERTS_POLL_INTERVAL_MS } from "../config/constants";
 import {
   approveAlert,
   getAlerts,
+  getUnreadAlertsCount,
   keepAlert,
+  markAlertRead,
   rejectAlert,
   revertAlert,
 } from "../services/alertsService";
@@ -18,11 +20,13 @@ export function useAlerts() {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [unreadCount, setUnreadCount] = useState(null);
+  const [unreadError, setUnreadError] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
 
-    const load = () =>
+    const load = () => {
       getAlerts()
         .then((data) => {
           if (cancelled) return;
@@ -35,6 +39,16 @@ export function useAlerts() {
         .finally(() => {
           if (!cancelled) setLoading(false);
         });
+      getUnreadAlertsCount()
+        .then((count) => {
+          if (cancelled) return;
+          setUnreadCount(count);
+          setUnreadError(null);
+        })
+        .catch((err) => {
+          if (!cancelled) setUnreadError(err.message);
+        });
+    };
 
     load();
     const timer = setInterval(load, ALERTS_POLL_INTERVAL_MS);
@@ -70,6 +84,24 @@ export function useAlerts() {
 
   const approve = useCallback((id) => run(approveAlert, id), [run]);
   const reject = useCallback((id) => run(rejectAlert, id), [run]);
+  const markRead = useCallback(
+    async (id) => {
+      if (alerts.find((alert) => alert.id === id)?.is_read) return;
+      try {
+        await markAlertRead(id, { csrfToken });
+        setAlerts((previous) =>
+          previous.map((alert) =>
+            alert.id === id ? { ...alert, is_read: true } : alert,
+          ),
+        );
+        setUnreadCount((count) => (count == null ? count : Math.max(0, count - 1)));
+        setActionError(null);
+      } catch (err) {
+        setActionError(err.message);
+      }
+    },
+    [alerts, csrfToken],
+  );
 
   // Mantener y revertir actúan sobre la acción de contención, no sobre la alerta.
   const keep = useCallback(
@@ -81,5 +113,18 @@ export function useAlerts() {
     [run, alerts],
   );
 
-  return { alerts, loading, error, actionError, busyId, approve, reject, keep, revert };
+  return {
+    alerts,
+    loading,
+    error,
+    actionError,
+    busyId,
+    unreadCount,
+    unreadError,
+    markRead,
+    approve,
+    reject,
+    keep,
+    revert,
+  };
 }

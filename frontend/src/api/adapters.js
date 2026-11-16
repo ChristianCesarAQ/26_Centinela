@@ -17,13 +17,23 @@ export function alertFromApi(item, { hostsById = new Map(), actionsByAlert = new
   const host = hostsById.get(item.host_id);
   const action = actionsByAlert.get(item.alert_id);
   const decision = item.decision ?? null;
+  const actionHostId = decision?.action_host_id ?? null;
+  const actionHost = actionHostId == null ? null : hostsById.get(actionHostId);
   return {
     id: item.alert_id,
     host_ref: item.host_id,
-    // Los componentes muestran host_id como nombre, igual que en los datos de ejemplo.
+    // host_id is the affected endpoint; the source is shown separately.
     host_id: host?.name ?? `host #${item.host_id}`,
+    source_ip: item.source_ip ?? null,
+    source_host: item.source_hostname ?? item.source_ip ?? null,
+    action_host_id: actionHostId,
+    action_host:
+      decision?.action_host_name ??
+      actionHost?.name ??
+      (actionHostId == null ? null : `host #${actionHostId}`),
     score: item.anomaly_score,
     status: item.status,
+    is_read: item.is_read ?? false,
     detected_at: item.observed_at,
     decision,
     reasoning: decision?.reason ?? null,
@@ -43,6 +53,8 @@ export function alertDetailFromApi(detail, { hostsById, contextDoc } = {}) {
     ...base,
     features: detail.features,
     reasoning: analysis?.rationale ?? base.reasoning,
+    analysis_status: analysis?.status ?? null,
+    analysis_errors: analysis?.errors ?? [],
     confidence: analysis?.confidence ?? detail.decision?.confidence ?? null,
     context_doc_ids: analysis?.context_doc_ids ?? [],
     // El RAG entrega documentos completos, no fragmentos numerados.

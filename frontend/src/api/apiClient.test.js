@@ -117,6 +117,59 @@ test("alert filters are serialized using backend parameter names", async () => {
   );
 });
 
+test("audit event filters use the backend query parameter names", async () => {
+  let requestUrl;
+  globalThis.fetch = async (url) => {
+    requestUrl = url;
+    return new Response(
+      JSON.stringify({ items: [], page: 2, page_size: 10, total: 0 }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  await apiClient.auditEvents.list({
+    page: 2,
+    pageSize: 10,
+    eventType: "alert_received",
+    entityType: "alert",
+    entityId: "alert-123",
+  });
+
+  assert.equal(
+    requestUrl,
+    "http://localhost:8000/audit-events?page=2&page_size=10&event_type=alert_received&entity_type=alert&entity_id=alert-123",
+  );
+});
+
+test("unread alerts use the per-user routes and mark-read requires CSRF", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return options.method === "POST"
+      ? new Response(null, { status: 204 })
+      : new Response(JSON.stringify({ count: 3 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+  };
+
+  assert.deepEqual(await apiClient.alerts.unreadCount(), { count: 3 });
+  await assert.rejects(apiClient.alerts.markRead("alert-id"), TypeError);
+  await apiClient.alerts.markRead("alert-id", "csrf-value");
+
+  assert.deepEqual(
+    requests.map(({ url, options }) => [
+      url,
+      options.method,
+      options.headers["X-CSRF-Token"],
+    ]),
+    [
+      ["http://localhost:8000/alerts/unread-count", "GET", undefined],
+      ["http://localhost:8000/alerts/alert-id/read", "POST", "csrf-value"],
+    ],
+  );
+});
+
 test("manual action controls require CSRF and call their action endpoints", async () => {
   const requests = [];
   globalThis.fetch = async (url, options) => {

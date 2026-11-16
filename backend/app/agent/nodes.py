@@ -59,14 +59,14 @@ class AlertNodes:
             return _invalid_input(type(error).__name__)
 
         try:
-            host = self.deps.inventory.resolve(alert.host_id)
+            host = self.deps.inventory.resolve(alert.target_ip)
         except Exception as error:
             log.warning("Inventario no disponible para %s: %s", alert.alert_id, type(error).__name__)
             return _failed(
                 f"No se pudo consultar el inventario de hosts ({type(error).__name__})",
                 alert=alert,
             )
-        if not isinstance(host, HostInfo) or not _same_ip(host.ip, alert.host_id):
+        if not isinstance(host, HostInfo) or not _same_ip(host.ip, alert.target_ip):
             return _failed("El inventario devolvió un host que no corresponde a la alerta", alert=alert)
         return {"alert": alert, "host": host}
 
@@ -122,14 +122,16 @@ class AlertNodes:
 
     # --------------------------------------------------------- generar_propuesta
     def generate_proposal(self, state: AgentState) -> dict:
-        alert, host, assessment = state["alert"], state["host"], state["assessment"]
+        alert = state["alert"]
+        host = state["host"]
+        assessment = state["assessment"]
         confidence = assessment.confidence
         if not state["rag_available"]:
             confidence = min(confidence, self.config.degraded_confidence_cap)
         # El modelo solo aporta confianza y TTL; el resto sale de fuentes confiables.
         proposal = ActionProposal(
             action=assessment.action,
-            host_id=host.name or alert.host_id,
+            host_id=host.name or alert.target_ip,
             anomaly_score=alert.anomaly_score,
             confidence=confidence,
             ttl_min=assessment.ttl_min,
@@ -195,7 +197,7 @@ def build_record(state: AgentState, finished_at: datetime) -> AnalysisRecord:
         status=status,
         started_at=state["started_at"],
         finished_at=finished_at,
-        host_ip=alert.host_id if alert else None,
+        host_ip=alert.target_ip if alert else None,
         host_name=host.name if host else None,
         anomaly_score=alert.anomaly_score if alert else None,
         rag_available=state.get("rag_available", False),

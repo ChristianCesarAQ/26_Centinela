@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MagnifyingGlass, X } from "@phosphor-icons/react";
 import { Card } from "../../components/ui/Card";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -27,10 +27,12 @@ export function AlertsPage({
   error,
   actionError,
   busyId,
+  unreadError,
   onApprove,
   onReject,
   onKeep,
   onRevert,
+  onMarkRead,
 }) {
   const [selectedId, setSelectedId] = useState(null);
   const [query, setQuery] = useState("");
@@ -47,6 +49,12 @@ export function AlertsPage({
   const shown = selected && selected.features == null && extra ? { ...selected, ...extra } : selected;
   const detailReady = shown != null && shown.features != null;
   const hasFilters = query.trim() !== "" || statusFilter !== "all";
+  const selectedAlertId = selected?.id;
+  const selectedIsRead = selected?.is_read;
+
+  useEffect(() => {
+    if (selectedAlertId && !selectedIsRead) onMarkRead?.(selectedAlertId);
+  }, [selectedAlertId, selectedIsRead, onMarkRead]);
 
   function clearFilters() {
     setQuery("");
@@ -61,6 +69,11 @@ export function AlertsPage({
       />
       {loading && <p className="text-muted">Cargando alertas…</p>}
       {error && <p className="text-danger">No se pudieron cargar las alertas: {error}</p>}
+      {unreadError && (
+        <p role="status" className="mb-3 text-muted">
+          No se pudo consultar el contador de alertas no leídas: {unreadError}
+        </p>
+      )}
       {actionError && (
         <p role="alert" className="mb-3 text-danger">
           No se pudo completar la acción: {actionError}

@@ -25,12 +25,21 @@ export function AlertList({ alerts, selectedId, onSelect }) {
               <span>{alert.host_id}</span>
               <span className="font-mono text-[13px]">{formatScore(alert.score)}</span>
             </span>
+            <span className="block text-xs text-muted">
+              Equipo afectado{alert.source_host ? ` · origen: ${alert.source_host}` : ""}
+            </span>
             <span className="block text-[13px] text-muted">
               {formatAlertId(alert.id)}, {formatRelativeTime(alert.detected_at)}
             </span>
             <span className="mt-1.5 flex flex-wrap gap-1.5">
               <Chip tone={status.tone}>{status.label}</Chip>
               {waitingConfirmation && <Chip tone="muted">Esperando confirmación</Chip>}
+              {!alert.is_read && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-accent">
+                  <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+                  No leída
+                </span>
+              )}
             </span>
             <span className="mt-2.5 block h-1 rounded-sm bg-bg" aria-hidden="true">
               <span

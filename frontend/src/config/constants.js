@@ -1,11 +1,9 @@
 // Valores fijos del panel. Se centralizan aquí para no repetirlos
 // en cada componente y cambiarlos en un solo lugar.
 
-// Umbrales de decisión del agente (tres bandas de confianza del dossier):
-//   score < confirm            -> solo se registra
-//   confirm <= score < auto    -> se propone al administrador
-//   score >= auto              -> contención automática
-export const SCORE_THRESHOLDS = { confirm: 0.6, auto: 0.85 };
+// Deben coincidir con PolicyConfig.medium_score_min/high_score_min del backend.
+// El valor es un score del detector, no una probabilidad.
+export const SCORE_THRESHOLDS = { confirm: 0.4, auto: 0.7 };
 
 // Tiempo tras el cual una contención se revierte sola (30 min)
 export const CONTAINMENT_TTL_SECONDS = 30 * 60;

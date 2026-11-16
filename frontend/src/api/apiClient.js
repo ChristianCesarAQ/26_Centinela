@@ -123,8 +123,14 @@ async function request(
 function paginationQuery({ page, pageSize, ...filters } = {}) {
   const query = { page, page_size: pageSize };
   for (const [key, value] of Object.entries(filters)) {
-    const queryKey =
-      key === "hostId" ? "host_id" : key === "sensorId" ? "sensor_id" : key;
+    const queryKeys = {
+      hostId: "host_id",
+      sensorId: "sensor_id",
+      eventType: "event_type",
+      entityType: "entity_type",
+      entityId: "entity_id",
+    };
+    const queryKey = queryKeys[key] ?? key;
     query[queryKey] = value;
   }
   return query;
@@ -154,7 +160,14 @@ export const apiClient = {
   alerts: {
     list: (options) =>
       request("/alerts", { query: paginationQuery(options) }),
+    unreadCount: () => request("/alerts/unread-count"),
     get: (alertId) => request(`/alerts/${encodeURIComponent(alertId)}`),
+    markRead: (alertId, csrfToken) =>
+      request(`/alerts/${encodeURIComponent(alertId)}/read`, {
+        method: "POST",
+        csrfToken,
+        requireCsrf: true,
+      }),
     approve: (alertId, comment, csrfToken) =>
       request(`/alerts/${encodeURIComponent(alertId)}/approve`, {
         method: "POST",
@@ -198,12 +211,39 @@ export const apiClient = {
         method: "POST",
         body: { text, top_k: topK },
       }),
+    reindex: (csrfToken) =>
+      request("/knowledge/reindex", {
+        method: "POST",
+        csrfToken,
+        requireCsrf: true,
+      }),
     documents: {
       list: () => request("/knowledge/documents"),
       get: (docId) =>
         request(`/knowledge/documents/${encodeURIComponent(docId)}`),
+      create: (document, csrfToken) =>
+        request("/knowledge/documents", {
+          method: "POST",
+          body: document,
+          csrfToken,
+          requireCsrf: true,
+        }),
+      update: (docId, text, csrfToken) =>
+        request(`/knowledge/documents/${encodeURIComponent(docId)}`, {
+          method: "PUT",
+          body: { text },
+          csrfToken,
+          requireCsrf: true,
+        }),
+      delete: (docId, csrfToken) =>
+        request(`/knowledge/documents/${encodeURIComponent(docId)}`, {
+          method: "DELETE",
+          csrfToken,
+          requireCsrf: true,
+        }),
     },
   },
+
 };
 
 export default apiClient;

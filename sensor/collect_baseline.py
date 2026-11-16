@@ -23,7 +23,7 @@ class BaselineCollector:
         self._next_sample_at = {}
         self.samples_saved = 0
 
-    def on_window_update(self, src_ip, vector):
+    def on_window_update(self, src_ip, vector, _target_vectors):
         now = time.monotonic()
         next_sample_at = self._next_sample_at.get(src_ip)
 

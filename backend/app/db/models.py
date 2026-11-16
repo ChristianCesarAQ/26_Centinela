@@ -64,6 +64,7 @@ class Alert(Base):
         ForeignKey("sensors.sensor_id", ondelete="RESTRICT"))
     host_id: Mapped[int] = mapped_column(
         ForeignKey("hosts.host_id", ondelete="RESTRICT"))
+    source_ip: Mapped[str | None] = mapped_column(INET)
     observed_at: Mapped[datetime] = mapped_column(TZ)
     window_start: Mapped[datetime] = mapped_column(TZ)
     window_end: Mapped[datetime] = mapped_column(TZ)
@@ -80,9 +81,16 @@ class Alert(Base):
             "status IN ('received', 'pending_approval', 'approved', 'rejected', "
             "'contained', 'reverted', 'logged')",
             name="ck_alerts_status"),
-        UniqueConstraint("sensor_id", "host_id", "window_start",
-                         "window_end", name="uq_alerts_window"),
+        UniqueConstraint(
+            "sensor_id",
+            "source_ip",
+            "host_id",
+            "window_start",
+            "window_end",
+            name="uq_alerts_source_target_window",
+        ),
         Index("ix_alerts_host_id", "host_id"),
+        Index("ix_alerts_source_ip", "source_ip"),
         Index("ix_alerts_sensor_id", "sensor_id"),
         Index("ix_alerts_observed_at", "observed_at"),
     )
@@ -104,6 +112,16 @@ class AlertStatusHistory(Base):
     __table_args__ = (
         Index("ix_alert_status_history_alert_changed", "alert_id", "changed_at"),
     )
+
+
+class AlertRead(Base):
+    __tablename__ = "alert_reads"
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True)
+    alert_id: Mapped[UUID] = mapped_column(
+        ForeignKey("alerts.alert_id", ondelete="CASCADE"), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    __table_args__ = (Index("ix_alert_reads_alert_id", "alert_id"),)
 
 
 class AlertFeatures(Base):

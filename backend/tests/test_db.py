@@ -159,7 +159,7 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(self.session.get(AlertFeatures, alert.alert_id).syn_count, 121)
         self.assertEqual(
             str(self.session.get(Host, stored.host_id).ip_address),
-            "172.19.0.6",
+            "172.19.0.12",
         )
         self.assertEqual(stored.status, "received")
         history = self.session.scalars(
@@ -274,7 +274,7 @@ class PersistenceTests(unittest.TestCase):
             status=AnalysisStatus.COMPLETED,
             started_at=alert.observed_at,
             finished_at=alert.observed_at,
-            host_ip=alert.host_id,
+            host_ip=alert.target_ip,
             host_name=None,
             anomaly_score=alert.anomaly_score,
             rag_available=False,
@@ -310,7 +310,7 @@ class PersistenceTests(unittest.TestCase):
             status=AnalysisStatus.FAILED,
             started_at=alert.observed_at,
             finished_at=alert.observed_at,
-            host_ip=alert.host_id,
+            host_ip=alert.target_ip,
             anomaly_score=alert.anomaly_score,
             errors=("El modelo no respondió (TimeoutError)",),
         )
@@ -558,7 +558,12 @@ class PersistenceTests(unittest.TestCase):
         ))
 
     def _process(self, agent, ip):
-        alert = self._alert(host_id=ip)
+        target_ip = "172.31.9.100"
+        if self.session.scalar(
+            select(Host.host_id).where(Host.ip_address == target_ip)
+        ) is None:
+            self._register_host(target_ip, "endpoint-afectado")
+        alert = self._alert(source_ip=ip, target_ip=target_ip)
         self.assertTrue(save_alert(self.session, alert))
         record = agent.analyze(alert)
         return record, self.session.get(Alert, alert.alert_id).status
@@ -693,8 +698,19 @@ class PersistenceTests(unittest.TestCase):
             .where(Alert.sensor_id == self.sensor_pk)
         ).all()
 
-    def _post(self, client, ip):
-        return client.post("/alerts", content=self._alert(host_id=ip).model_dump_json())
+    def _post(self, client, target_ip):
+        source_ip = "172.31.0.66"
+        if self.session.scalar(
+            select(Host.host_id).where(Host.ip_address == source_ip)
+        ) is None:
+            self._register_host(source_ip, "attacker")
+        return client.post(
+            "/alerts",
+            content=self._alert(
+                source_ip=source_ip,
+                target_ip=target_ip,
+            ).model_dump_json(),
+        )
 
     def test_endpoint_processes_registered_host(self):
         self._register_host("172.31.5.1", "cliente-api")
@@ -720,7 +736,7 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(body["alert_status"], "contained")
         actions = self._actions()
         self.assertEqual([action.status for action in actions], ["executed"])
-        self.assertIn("dry_run: quarantine_host(172.31.5.7", actions[0].result)
+        self.assertIn("dry_run: quarantine_host(172.31.0.66", actions[0].result)
 
     def test_failed_containment_keeps_decision_and_failed_action(self):
         self._register_host("172.31.5.8", "cliente-fallo")

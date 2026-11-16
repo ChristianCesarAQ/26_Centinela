@@ -11,11 +11,17 @@ import os
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from sqlalchemy import and_, desc, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import AuthUser, require_admin_csrf, require_user
+from app.auth.dependencies import (
+    AuthUser,
+    require_admin_csrf,
+    require_csrf,
+    require_user,
+)
 
 from app.db.database import get_engine
 from app.db.models import (
@@ -23,6 +29,7 @@ from app.db.models import (
     AgentAnalysis,
     Alert,
     AlertFeatures,
+    AlertRead,
     AlertStatusHistory,
     AuditEvent,
     DecisionReview,
@@ -78,18 +85,44 @@ def _decision(session: Session, alert_id: UUID) -> DecisionItem | None:
         .where(PolicyDecision.alert_id == alert_id)
         .order_by(desc(PolicyDecision.decision_id))
     )
-    return None if value is None else DecisionItem.model_validate(value, from_attributes=True)
+    if value is None:
+        return None
+    action_host = session.get(Host, value.target_host_id) if value.target_host_id else None
+    return DecisionItem(
+        decision_id=value.decision_id,
+        decision_type=value.decision_type,
+        confidence=value.confidence,
+        ttl_min=value.ttl_min,
+        reason=value.reason,
+        evaluated_at=value.evaluated_at,
+        action_host_id=value.target_host_id,
+        action_host_name=action_host.hostname if action_host else None,
+    )
 
 
-def _alert_item(session: Session, alert: Alert) -> AlertItem:
+def _alert_item(
+    session: Session,
+    alert: Alert,
+    *,
+    is_read: bool = False,
+) -> AlertItem:
+    source_ip = str(alert.source_ip) if alert.source_ip else None
+    source_hostname = (
+        session.scalar(select(Host.hostname).where(Host.ip_address == source_ip))
+        if source_ip
+        else None
+    )
     return AlertItem(
         alert_id=alert.alert_id,
         sensor_id=alert.sensor_id,
         host_id=alert.host_id,
+        source_ip=source_ip,
+        source_hostname=source_hostname,
         anomaly_score=alert.anomaly_score,
         status=alert.status,
         observed_at=alert.observed_at,
         received_at=alert.received_at,
+        is_read=is_read,
         decision=_decision(session, alert.alert_id),
     )
 
@@ -205,6 +238,25 @@ def get_host(host_id: int, session: Session = Depends(get_session)):
     )
 
 
+@router.get("/alerts/unread-count")
+def unread_alert_count(
+    user: AuthUser = Depends(require_user),
+    session: Session = Depends(get_session),
+):
+    count = session.scalar(
+        select(func.count(Alert.alert_id))
+        .outerjoin(
+            AlertRead,
+            and_(
+                AlertRead.alert_id == Alert.alert_id,
+                AlertRead.user_id == user.user_id,
+            ),
+        )
+        .where(AlertRead.alert_id.is_(None), Alert.source_ip.is_not(None))
+    )
+    return {"count": count or 0}
+
+
 @router.get("/alerts", response_model=PageResponse)
 def list_alerts(
     status: AlertStatus | None = None,
@@ -212,6 +264,7 @@ def list_alerts(
     sensor_id: int | None = Query(None, gt=0),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    user: AuthUser = Depends(require_user),
     session: Session = Depends(get_session),
 ):
     filters = []
@@ -221,18 +274,56 @@ def list_alerts(
         filters.append(Alert.host_id == host_id)
     if sensor_id:
         filters.append(Alert.sensor_id == sensor_id)
-    condition = and_(*filters) if filters else True
+    filters.append(Alert.source_ip.is_not(None))
+    condition = and_(*filters)
     total = session.scalar(
         select(func.count()).select_from(Alert).where(condition)) or 0
     alerts = session.scalars(
         select(Alert).where(condition).order_by(desc(Alert.observed_at))
         .offset((page - 1) * page_size).limit(page_size)
     ).all()
-    return _page(page, page_size, total, [_alert_item(session, alert) for alert in alerts])
+    read_ids = set()
+    if alerts:
+        read_ids = set(session.scalars(
+            select(AlertRead.alert_id).where(
+                AlertRead.user_id == user.user_id,
+                AlertRead.alert_id.in_([alert.alert_id for alert in alerts]),
+            )
+        ))
+    return _page(
+        page,
+        page_size,
+        total,
+        [
+            _alert_item(session, alert, is_read=alert.alert_id in read_ids)
+            for alert in alerts
+        ],
+    )
+
+
+@router.post("/alerts/{alert_id}/read", status_code=204)
+def mark_alert_read(
+    alert_id: UUID,
+    user: AuthUser = Depends(require_csrf),
+    session: Session = Depends(get_session),
+):
+    with session.begin():
+        if session.get(Alert, alert_id) is None:
+            raise HTTPException(status_code=404, detail="Alerta no encontrada")
+        session.execute(
+            pg_insert(AlertRead)
+            .values(user_id=user.user_id, alert_id=alert_id)
+            .on_conflict_do_nothing(index_elements=["user_id", "alert_id"])
+        )
+    return Response(status_code=204)
 
 
 @router.get("/alerts/{alert_id}", response_model=AlertDetail)
-def get_alert(alert_id: UUID, session: Session = Depends(get_session)):
+def get_alert(
+    alert_id: UUID,
+    user: AuthUser = Depends(require_user),
+    session: Session = Depends(get_session),
+):
     alert = session.get(Alert, alert_id)
     if alert is None:
         raise HTTPException(status_code=404, detail="Alerta no encontrada")
@@ -262,7 +353,11 @@ def get_alert(alert_id: UUID, session: Session = Depends(get_session)):
         select(AuditEvent).where(AuditEvent.entity_id == str(alert_id))
         .order_by(desc(AuditEvent.occurred_at))
     ).all()
-    item = _alert_item(session, alert)
+    item = _alert_item(
+        session,
+        alert,
+        is_read=session.get(AlertRead, (user.user_id, alert.alert_id)) is not None,
+    )
     feature_values = {
         name: getattr(features, name)
         for name in (
