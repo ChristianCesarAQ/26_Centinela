@@ -1,72 +1,62 @@
-import { CONTAINMENT_TTL_SECONDS } from "../../config/constants";
-
-const ttlMinutes = CONTAINMENT_TTL_SECONDS / 60;
-
-// Datos de la página de inicio. Solo se describe lo que el sistema ya hace
-
-export const HERO_FACTS = [
-  { label: "Ventana de análisis", value: "10 s" },
-  { label: "Atributos por equipo", value: "6" },
-  { label: "Reversión automática", value: `${ttlMinutes} min` },
-];
+// Contenido de la landing: describe capacidades que ya existen en el sistema.
 
 export const FLOW_STEPS = [
   {
     id: "observe",
-    title: "Observa",
-    text: "El sensor resume cada 10 segundos lo que hace cada equipo: puertos, destinos, paquetes SYN y tamaño medio.",
+    title: "Observa la actividad",
+    text: "El sensor resume la actividad de red de cada equipo: puertos, destinos, paquetes SYN y tamaño medio.",
   },
   {
     id: "score",
-    title: "Puntúa",
-    text: "Un Isolation Forest compara ese comportamiento con la línea base y devuelve un puntaje de 0 a 1.",
+    title: "Detecta desviaciones",
+    text: "Isolation Forest compara la actividad con la línea base y calcula un puntaje de anomalía entre 0 y 1.",
   },
   {
     id: "context",
-    title: "Contextualiza",
-    text: "El agente consulta las políticas e incidentes previos de la organización (RAG) antes de decidir.",
+    title: "Añade contexto",
+    text: "El agente consulta las políticas e incidentes previos de la organización antes de formular una respuesta.",
   },
   {
     id: "decide",
-    title: "Decide",
-    text: "Un motor de políticas sin IA puede vetar cualquier acción: la lista blanca es inviolable.",
+    title: "Aplica las políticas",
+    text: "Un motor determinista valida cada acción. La lista blanca y los límites configurados no se pueden omitir.",
   },
   {
     id: "contain",
-    title: "Contiene y registra",
-    text: "El equipo pasa a una red de cuarentena con comandos firmados, se revierte solo y queda auditado.",
+    title: "Contiene y deja registro",
+    text: "Si se autoriza, el equipo pasa a cuarentena mediante comandos firmados. La contención vence y queda auditada.",
   },
 ];
 
 export const SECURITY_POINTS = [
   {
     id: "signed",
-    title: "Comandos firmados",
-    text: "Cada acción de contención se firma (ECDSA) con marca de tiempo y nonce, para que no pueda falsificarse ni repetirse.",
+    title: "Integridad de las acciones",
+    text: "Los comandos de contención se firman con ECDSA e incluyen marca de tiempo y nonce para limitar falsificaciones y repeticiones.",
   },
   {
     id: "guardrails",
-    title: "Reglas que la IA no puede saltarse",
-    text: "Un motor determinista aplica la lista blanca y el límite de acciones por hora antes de cualquier acción.",
+    title: "Políticas independientes de la IA",
+    text: "Un motor determinista valida la lista blanca y el límite de acciones por hora antes de ejecutar una acción.",
   },
   {
     id: "ttl",
-    title: "Reversión automática",
-    text: `Toda contención vence a los ${ttlMinutes} minutos, salvo que un administrador la confirme.`,
+    title: "Contención con vencimiento",
+    text: "La contención se revierte automáticamente, salvo que un administrador la confirme.",
   },
   {
     id: "access",
-    title: "Acceso controlado",
-    text: "Contraseñas con Argon2id, sesiones en cookies HttpOnly, protección CSRF y roles de administrador y analista.",
+    title: "Acceso protegido",
+    text: "Autenticación con Argon2id, cookies HttpOnly, protección CSRF y permisos diferenciados para administración y análisis.",
   },
   {
     id: "audit",
-    title: "Trazabilidad",
-    text: "Cada revisión y cada acción quedan registradas junto con el usuario que las realizó.",
+    title: "Registro auditable",
+    text: "Cada revisión y cada acción quedan asociadas al usuario que las realizó.",
   },
   {
     id: "knowledge",
-    title: "Conocimiento de tu organización",
-    text: "El agente decide con las políticas e incidentes propios, no solo con conocimiento genérico.",
+    title: "Contexto de tu organización",
+    text: "El agente consulta las políticas y los incidentes propios de la organización para aportar contexto a sus propuestas.",
   },
 ];
