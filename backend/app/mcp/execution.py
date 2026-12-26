@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import logging
 import os
 from typing import Protocol
 
 from .contracts import ActionCommand, ActionCommandType
 from .signing import CommandSigner, InvalidCommandSignature
+
+log = logging.getLogger("app.mcp.execution")
 
 
 class ActionExecutionError(RuntimeError):
@@ -125,15 +128,26 @@ class DockerQuarantineExecutor:
                 "No se encontró exactamente un contenedor para el host objetivo"
             )
         container = matches[0]
+        extra = _attached_networks(container) - {
+            self._corporate_network, self._quarantine_network}
+        if extra:
+            # Por esas redes el host seguiría comunicado: no sería una cuarentena.
+            raise ActionExecutionError(
+                "El host está conectado a otras redes y no quedaría aislado: "
+                + ", ".join(sorted(extra))
+            )
         try:
             corporate.disconnect(container)
-            quarantine.connect(container)
+            if self._quarantine_network not in _attached_networks(container):
+                quarantine.connect(container)
+            self._verify_only_in(container, self._quarantine_network)
         except Exception as error:
-            try:
-                quarantine.disconnect(container)
-                corporate.connect(container, **_fixed_address(target_ip))
-            except Exception:
-                pass
+            self._restore(
+                container,
+                leave=(self._quarantine_network, quarantine),
+                back_to=(self._corporate_network, corporate),
+                address=_fixed_address(target_ip),
+            )
             raise ActionExecutionError(
                 "La cuarentena Docker no pudo completarse de forma segura"
             ) from error
@@ -185,21 +199,66 @@ class DockerQuarantineExecutor:
                         "No se pudo completar la liberación del contenedor"
                     ) from error
             return f"container={container.id}; released=true"
-        if self._quarantine_network not in networks:
+        # Sin ninguna red es una operación anterior que quedó a medias: se recupera.
+        if networks and self._quarantine_network not in networks:
             raise ActionExecutionError("El contenedor objetivo no está en cuarentena")
         try:
-            quarantine.disconnect(container)
+            if self._quarantine_network in networks:
+                quarantine.disconnect(container)
             corporate.connect(container, **_fixed_address(target_ip))
+            self._verify_only_in(container, self._corporate_network)
         except Exception as error:
-            try:
-                corporate.disconnect(container)
-                quarantine.connect(container)
-            except Exception:
-                pass
+            self._restore(
+                container,
+                leave=(self._corporate_network, corporate),
+                back_to=(self._quarantine_network, quarantine),
+            )
             raise ActionExecutionError(
                 "La reversión Docker no pudo completarse de forma segura"
             ) from error
         return f"container={container.id}; released=true"
+
+    @staticmethod
+    def _verify_only_in(container, network: str) -> None:
+        """Comprueba el estado real en Docker en lugar de suponer que se aplicó."""
+        attached = _attached_networks(container)
+        if attached != {network}:
+            raise RuntimeError(
+                f"Estado de red inesperado: {sorted(attached)}; se esperaba {network}")
+
+    @staticmethod
+    def _restore(container, leave, back_to, address=None) -> None:
+        """Deshace un cambio parcial sin ocultar el error que lo provocó.
+
+        Parte del estado real y trata cada paso por separado: desconectar una red
+        a la que el host no llegó a unirse falla, y eso no debe impedir que
+        recupere la anterior.
+        """
+        leave_name, leave_network = leave
+        back_name, back_network = back_to
+        try:
+            attached = _attached_networks(container)
+        except Exception:
+            log.exception("No se pudo leer la red de %s; se intenta restaurar", container.id)
+            attached = {leave_name}
+        if leave_name in attached:
+            try:
+                leave_network.disconnect(container)
+            except Exception:
+                log.exception("No se pudo sacar a %s de %s", container.id, leave_name)
+        if back_name not in attached:
+            try:
+                back_network.connect(container, **(address or {}))
+            except Exception:
+                log.exception(
+                    "El contenedor %s no pudo volver a %s: revisar su red a mano",
+                    container.id, back_name)
+
+
+def _attached_networks(container) -> set[str]:
+    """Redes a las que Docker tiene conectado el contenedor en este momento."""
+    container.reload()
+    return set(container.attrs.get("NetworkSettings", {}).get("Networks") or {})
 
 
 def _fixed_address(target_ip: str) -> dict[str, str]:
