@@ -162,6 +162,14 @@ CLI arbitrarios. Al liberarlo, o si la cuarentena falla a medias, lo reconecta a
 `vlan-corp` con la misma IP: `backend/inventory.json` registra los hosts por su
 IP fija y con otra dirección el inventario dejaría de reconocerlo.
 
+Después de cada cambio vuelve a leer el contenedor y exige que esté solo en la red
+esperada; si no, restaura la anterior y devuelve error. Rechaza, sin modificarlo, un
+host conectado además a otras redes, porque seguiría comunicado por ellas. Un host
+que quedó sin ninguna red se recupera al liberarlo.
+
+`vlan-quarantine` es una red `macvlan` en modo `private` e interna: el host aislado
+no llega a Internet, a `vlan-corp`, a `mcp-worker` ni a otros hosts en cuarentena.
+
 La selección se hace con `MCP_DRY_RUN`:
 
 - `true` o ausente: usa `DryRunQuarantineExecutor`;

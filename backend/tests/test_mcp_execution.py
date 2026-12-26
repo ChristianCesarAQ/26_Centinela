@@ -21,28 +21,47 @@ from tests.test_mcp_contracts import command
 
 
 class FakeNetwork:
-    def __init__(self, fail_connect=False):
+    """Se comporta como Docker: desconectar una red ajena al contenedor falla."""
+
+    def __init__(self, name, attached, fail_connect=False, ignore_connect=False):
+        self.name = name
+        self.attached = attached
         self.fail_connect = fail_connect
+        self.ignore_connect = ignore_connect
         self.calls = []
 
     def connect(self, container, **kwargs):
         if self.fail_connect:
             raise RuntimeError("fallo simulado")
         self.calls.append(("connect", kwargs))
+        if not self.ignore_connect:
+            self.attached[self.name] = {
+                "IPAddress": kwargs.get("ipv4_address", "172.20.0.5")}
 
     def disconnect(self, container):
+        if self.name not in self.attached:
+            raise RuntimeError(f"el contenedor no está conectado a {self.name}")
         self.calls.append(("disconnect", {}))
+        del self.attached[self.name]
 
 
 class FakeDocker:
-    def __init__(self, container_network, quarantine_fails=False):
-        self.corporate = FakeNetwork()
-        self.quarantine = FakeNetwork(fail_connect=quarantine_fails)
+    def __init__(self, container_network, quarantine_fails=False,
+                 corporate_fails=False, quarantine_ignored=False):
+        self.attached = dict(container_network)
+        self.corporate = FakeNetwork(
+            "vlan-corp", self.attached, fail_connect=corporate_fails)
+        self.quarantine = FakeNetwork(
+            "vlan-quarantine", self.attached, fail_connect=quarantine_fails,
+            ignore_connect=quarantine_ignored)
         networks = {"vlan-corp": self.corporate, "vlan-quarantine": self.quarantine}
-        container = SimpleNamespace(
-            id="abc123",
-            attrs={"NetworkSettings": {"Networks": container_network}},
-        )
+        container = SimpleNamespace(id="abc123", attrs={})
+
+        def reload():  # como en el SDK, attrs solo cambia al recargar
+            container.attrs = {"NetworkSettings": {"Networks": dict(self.attached)}}
+
+        container.reload = reload
+        reload()
         self.networks = SimpleNamespace(get=networks.__getitem__)
         self.containers = SimpleNamespace(
             list=lambda: [container], get=lambda container_id: container)
@@ -84,6 +103,42 @@ class DockerQuarantineExecutorTests(unittest.TestCase):
             ("disconnect", {}),
             ("connect", {"ipv4_address": "172.30.0.12"}),
         ])
+        self.assertEqual(client.attached, {"vlan-corp": {"IPAddress": "172.30.0.12"}})
+
+    def test_quarantine_leaves_host_only_in_quarantine(self):
+        client = FakeDocker({"vlan-corp": {"IPAddress": "172.30.0.12"}})
+        result = DockerQuarantineExecutor(client).quarantine_host("172.30.0.12", 30)
+        self.assertIn("container=abc123", result)
+        self.assertEqual(set(client.attached), {"vlan-quarantine"})
+
+    def test_quarantine_not_applied_by_docker_is_an_error(self):
+        client = FakeDocker(
+            {"vlan-corp": {"IPAddress": "172.30.0.12"}}, quarantine_ignored=True)
+        with self.assertRaises(ActionExecutionError):
+            DockerQuarantineExecutor(client).quarantine_host("172.30.0.12", 30)
+        self.assertEqual(client.attached, {"vlan-corp": {"IPAddress": "172.30.0.12"}})
+
+    def test_host_with_other_networks_is_rejected_untouched(self):
+        networks = {
+            "vlan-corp": {"IPAddress": "172.30.0.12"},
+            "vlan-mgmt": {"IPAddress": "172.21.0.4"},
+        }
+        client = FakeDocker(networks)
+        with self.assertRaisesRegex(ActionExecutionError, "vlan-mgmt"):
+            DockerQuarantineExecutor(client).quarantine_host("172.30.0.12", 30)
+        self.assertEqual(client.attached, networks)
+
+    def test_failed_release_keeps_host_in_quarantine(self):
+        client = FakeDocker(
+            {"vlan-quarantine": {"IPAddress": "172.20.0.5"}}, corporate_fails=True)
+        with self.assertRaises(ActionExecutionError):
+            DockerQuarantineExecutor(client).release_host("172.30.0.12", "abc123")
+        self.assertEqual(set(client.attached), {"vlan-quarantine"})
+
+    def test_release_recovers_host_without_networks(self):
+        client = FakeDocker({})
+        DockerQuarantineExecutor(client).release_host("172.30.0.12", "abc123")
+        self.assertEqual(client.attached, {"vlan-corp": {"IPAddress": "172.30.0.12"}})
 
 
 class MCPExecutionTests(unittest.TestCase):
