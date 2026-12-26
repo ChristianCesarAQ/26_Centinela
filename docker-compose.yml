@@ -79,6 +79,12 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
     networks:
       vlan-corp:
         ipv4_address: 172.30.0.2
@@ -98,6 +104,8 @@ services:
       - MCP_TTL_CHECK_INTERVAL_S=${MCP_TTL_CHECK_INTERVAL_S:-30}
     depends_on:
       postgres:
+        condition: service_healthy
+      backend: # aplica las migraciones; antes no existe la tabla actions
         condition: service_healthy
     volumes:
       - ./secrets:/run/secrets:ro
@@ -165,7 +173,10 @@ services:
       - vlan-mgmt
 
 networks:
+  # name fija el nombre real en Docker: sin él Compose antepone el del proyecto y
+  # DockerQuarantineExecutor (backend/app/mcp/execution.py) no encuentra las redes.
   vlan-corp:
+    name: vlan-corp
     driver: bridge
     driver_opts:
       com.docker.network.bridge.name: br-vlancorp
@@ -174,7 +185,14 @@ networks:
         - subnet: 172.30.0.0/24
           gateway: 172.30.0.1
   vlan-quarantine:
-    driver: bridge
+    name: vlan-quarantine
+    # macvlan privado: el kernel impide que los hosts aislados se vean entre sí o
+    # alcancen a mcp-worker. En un bridge, enable_icc=false depende de iptables y
+    # no tiene efecto en todos los motores (en OrbStack, por ejemplo).
+    driver: macvlan
+    driver_opts:
+      macvlan_mode: private
+    internal: true # un host en cuarentena tampoco debe salir a Internet
   vlan-mgmt:
     driver: bridge
 
