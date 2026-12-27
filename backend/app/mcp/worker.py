@@ -1,5 +1,8 @@
-"""Reconciliador de TTL para liberar contenciones 
-    expiradas"""
+"""Proceso independiente que libera las contenciones con el TTL vencido.
+
+Se ejecuta fuera de la API para que la reversión no dependa de su disponibilidad:
+un aislamiento temporal debe terminar aunque el backend esté detenido.
+"""
 
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ log = logging.getLogger("app.mcp.worker")
 
 
 def run_once() -> int:
+    """Ejecuta un ciclo de reversión y devuelve cuántas contenciones liberó."""
     docker_client = None
     if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() != "true":
         import docker
@@ -39,6 +43,8 @@ def main() -> None:
             if released:
                 log.info("Contenciones revertidas por TTL: %s", released)
         except Exception:
+            # Un ciclo fallido no debe detener el proceso: las contenciones pendientes
+            # siguen vencidas y se procesan en el siguiente.
             log.exception("Falló el ciclo de reversión TTL")
         time.sleep(interval)
 

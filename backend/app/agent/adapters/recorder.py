@@ -1,4 +1,4 @@
-"""Adaptadores para registrar resultados de análisis"""
+"""Destinos en los que se registra el resultado de un análisis."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from ..models import AnalysisRecord
 
 
 class LoggingAnalysisRecorder:
-    """Escribe cada resultado como una línea JSON en el log del backend."""
+    """Emite cada resultado como una línea JSON en el registro del backend."""
 
     def __init__(self, logger: logging.Logger | None = None) -> None:
         self._log = logger or logging.getLogger("app.agent.bitacora")
@@ -22,7 +22,7 @@ class LoggingAnalysisRecorder:
 
 
 class InMemoryAnalysisRecorder:
-    """Guarda los resultados en una lista; útil para pruebas y demostraciones."""
+    """Conserva los resultados en memoria para pruebas y demostraciones."""
 
     def __init__(self) -> None:
         self.records: list[AnalysisRecord] = []
@@ -32,7 +32,12 @@ class InMemoryAnalysisRecorder:
 
 
 class PostgreSQLAnalysisRecorder:
-    """Persiste análisis, decisión y estado dentro de la sesión de la alerta."""
+    """Persiste el análisis, la decisión y el nuevo estado de la alerta.
+
+    Las tres escrituras comparten la transacción del llamador, de modo que nunca existe
+    una decisión sin su análisis ni una alerta cuyo estado no la refleje. Un análisis
+    sin decisión se guarda igualmente, sin modificar el estado de la alerta.
+    """
 
     def __init__(self, session: Session) -> None:
         self._session = session

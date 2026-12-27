@@ -1,6 +1,5 @@
 import { PageHeader } from "./PageHeader";
 
-// Marcador para secciones que se construyen en los siguientes PR.
 export function ComingSoon({ title }) {
   return (
     <PageHeader

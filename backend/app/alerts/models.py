@@ -1,4 +1,9 @@
-"""Modelos de entrada para alertas producidas por el sensor"""
+"""Contrato de entrada de las alertas del sensor.
+
+La validación es estricta y ocurre en el límite del sistema: a partir de aquí, el
+resto de los componentes puede asumir IP válidas, fechas con zona horaria y ventanas
+coherentes.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +20,7 @@ Score = Annotated[float, Field(ge=0, le=1)]
 
 
 class FlowFeatures(BaseModel):
-    """Características de una ventana de tráfico ya agregada por el sensor"""
+    """Métricas de tráfico que el sensor calcula para una ventana de observación."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -28,7 +33,7 @@ class FlowFeatures(BaseModel):
 
 
 class AnomalyAlert(BaseModel):
-    """Flujo anómalo desde un origen hacia el endpoint afectado."""
+    """Tráfico anómalo desde ``source_ip`` hacia el equipo afectado, ``target_ip``."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 

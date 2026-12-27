@@ -1,4 +1,4 @@
-"""guardar temporalmente intentos OAuth de Google"""
+"""Almacena de forma temporal los intentos de acceso con Google."""
 
 from typing import Sequence, Union
 

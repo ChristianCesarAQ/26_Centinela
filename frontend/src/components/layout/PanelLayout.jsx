@@ -6,8 +6,8 @@ import { useTheme } from "../../hooks/useTheme";
 import { AppLayout } from "./AppLayout";
 import { Sidebar } from "./Sidebar";
 
-// Marco del panel: barra lateral + la sección activa (<Outlet />).
-// El estado de alertas vive aquí para que la barra (contador) y la pantalla lo compartan.
+// Estructura común del panel. El estado de las alertas reside en este nivel para que la
+// barra lateral y la sección activa compartan una sola consulta periódica.
 export function PanelLayout() {
   const navigate = useNavigate();
   const { pathname } = useLocation();

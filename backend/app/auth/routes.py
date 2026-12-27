@@ -1,4 +1,4 @@
-"""Autenticación de usuarios humanos con correo y contraseña."""
+"""Rutas de autenticación: contraseña, Google, sesión y registro."""
 
 from __future__ import annotations
 
@@ -47,8 +47,8 @@ log = logging.getLogger(__name__)
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 GOOGLE_STATE_COOKIE = "centinela_google_oauth_state"
 GOOGLE_ATTEMPT_TTL_SECONDS = 600
-# Mismo mensaje para correo inexistente, contraseña errónea, cuenta inactiva o
-# bloqueada: así no se puede averiguar qué correos existen.
+# Respuesta única para correo inexistente, contraseña incorrecta y cuenta inactiva o
+# bloqueada: distinguirlos permitiría enumerar las cuentas registradas.
 GENERIC_LOGIN_ERROR = "Credenciales inválidas o cuenta bloqueada temporalmente"
 
 
@@ -59,7 +59,7 @@ class LoginRequest(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    # Sin campo "role": el registro público nunca puede elegir privilegios.
+    # No admite un rol: con extra="forbid", intentar asignarse privilegios es un error.
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=255)
     username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
@@ -91,7 +91,8 @@ def _user_info(user: User) -> UserInfo:
 
 def _set_cookie(response: Response, token: str) -> None:
     settings = load_settings()
-    # SameSite=Lax permite el retorno de navegación desde Google y limita envíos entre sitios.
+    # SameSite=Lax permite volver desde Google mediante navegación y, a la vez, impide
+    # que otros sitios envíen la cookie en peticiones que modifican datos.
     response.set_cookie(
         COOKIE_NAME, token,
         max_age=settings.session_ttl_hours * 3600,
@@ -102,7 +103,7 @@ def _set_cookie(response: Response, token: str) -> None:
 
 @router.get("/config", response_model=AuthConfig)
 def auth_config():
-    """Permite al frontend mostrar qué métodos de acceso están disponibles."""
+    """Informa de los métodos de acceso habilitados en este despliegue."""
     settings = load_settings()
     return AuthConfig(
         password_login=True,
@@ -117,6 +118,11 @@ def _google_redirect(
     failed: bool,
     error_code: str = "google_failed",
 ) -> RedirectResponse:
+    """Devuelve al panel cerrando el intento OAuth.
+
+    Solo se transmiten códigos de error de una lista cerrada, para no exponer detalles
+    internos en la URL.
+    """
     destination = f"{settings.allowed_origins[0]}/panel"
     if failed:
         public_errors = {
@@ -148,6 +154,11 @@ def _consume_google_attempt(
     state: str | None,
     cookie_state: str | None,
 ) -> tuple[str, str] | None:
+    """Valida e invalida el intento de acceso; devuelve su nonce y verificador PKCE.
+
+    La cookie demuestra que el retorno llega al mismo navegador que inició el flujo. El
+    intento se elimina al consultarlo, por lo que un enlace de retorno no es reutilizable.
+    """
     if (
         not state
         or not cookie_state
@@ -178,6 +189,12 @@ def _google_user(
     identity: GoogleIdentity,
     allow_registration: bool,
 ) -> User:
+    """Obtiene o crea el usuario local que corresponde a una identidad de Google.
+
+    Un correo ya registrado no se vincula automáticamente: hacerlo permitiría que quien
+    controle esa dirección en Google tomara posesión de la cuenta local. Las cuentas
+    nuevas reciben siempre el rol ``analyst``.
+    """
     now = datetime.now(timezone.utc)
     external = db.scalar(
         select(ExternalIdentity).where(
@@ -338,7 +355,8 @@ def login(body: LoginRequest, request: Request, response: Response):
             user = db.scalar(
                 select(User).where(User.email == email).with_for_update())
             locked = bool(user and user.locked_until and user.locked_until > now)
-            # Se verifica siempre (contra un hash ficticio si no hay usuario).
+            # La verificación se realiza en todos los casos para que el tiempo de
+            # respuesta no delate si la cuenta existe o está bloqueada.
             password_ok = verify_password(
                 user.password_hash if user else None, body.password)
             if user is None or locked or not user.is_active or not password_ok:
@@ -366,7 +384,8 @@ def login(body: LoginRequest, request: Request, response: Response):
                     user_id=user.user_id, event_type="auth_login",
                     entity_type="user", entity_id=str(user.user_id)))
                 info = SessionInfo(user=_user_info(user), csrf_token=row.csrf_token)
-    # Se lanza fuera de la transacción para que el contador de fallos se confirme.
+    # El error se lanza una vez confirmada la transacción; dentro de ella se revertirían
+    # el contador de intentos y el evento de auditoría.
     if failed:
         raise HTTPException(status_code=401, detail=GENERIC_LOGIN_ERROR)
     _set_cookie(response, token)
@@ -375,7 +394,7 @@ def login(body: LoginRequest, request: Request, response: Response):
 
 @router.get("/me", response_model=SessionInfo)
 def me(user: AuthUser = Depends(require_user)):
-    """Recupera la sesión al recargar la página (incluye el token CSRF)."""
+    """Restablece la sesión tras recargar la página, incluido el token CSRF."""
     return SessionInfo(
         user=UserInfo(user_id=user.user_id, email=user.email,
                       username=user.username, role=user.role),
@@ -399,9 +418,9 @@ def logout(response: Response, user: AuthUser = Depends(require_csrf)):
 
 @router.post("/register", response_model=UserInfo, status_code=201)
 def register(body: RegisterRequest, request: Request):
-    """Desactivado por defecto. El rol siempre es 'analyst'.
+    """Registra una cuenta con rol ``analyst``; está deshabilitado por defecto.
 
-    Un administrador se aprovisiona con app.auth.bootstrap (ver .env.example).
+    El primer administrador se crea con ``app.auth.bootstrap``.
     """
     check_origin(request)
     if not load_settings().allow_registration:

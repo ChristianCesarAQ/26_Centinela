@@ -1,4 +1,5 @@
-// Convierten las respuestas de la API al formato que ya usan las pantallas.
+// Traducen las respuestas de la API al modelo de la interfaz, de modo que un cambio en el
+// contrato del backend se resuelva aquí y no en cada componente.
 export function hostFromApi(item) {
   const quarantined = item.status === "quarantine";
   return {
@@ -22,7 +23,7 @@ export function alertFromApi(item, { hostsById = new Map(), actionsByAlert = new
   return {
     id: item.alert_id,
     host_ref: item.host_id,
-    // host_id is the affected endpoint; the source is shown separately.
+    // En la API, host_id identifica al equipo afectado, no al origen del tráfico.
     host_id: host?.name ?? `host #${item.host_id}`,
     source_ip: item.source_ip ?? null,
     source_host: item.source_hostname ?? item.source_ip ?? null,
@@ -37,7 +38,7 @@ export function alertFromApi(item, { hostsById = new Map(), actionsByAlert = new
     detected_at: item.observed_at,
     decision,
     reasoning: decision?.reason ?? null,
-    // La lista no trae estos campos: llegan con el detalle.
+    // El listado omite estos campos; los aporta el detalle de la alerta.
     features: null,
     retrieved_context: null,
     action_id: action?.action_id ?? null,
@@ -57,7 +58,7 @@ export function alertDetailFromApi(detail, { hostsById, contextDoc } = {}) {
     analysis_errors: analysis?.errors ?? [],
     confidence: analysis?.confidence ?? detail.decision?.confidence ?? null,
     context_doc_ids: analysis?.context_doc_ids ?? [],
-    // El RAG entrega documentos completos, no fragmentos numerados.
+    // El RAG devuelve documentos completos, por lo que no existe un índice de fragmento.
     retrieved_context: contextDoc
       ? { text: contextDoc.text, source: { document_id: contextDoc.id, fragment_index: null } }
       : null,

@@ -1,7 +1,8 @@
-"""Evaluación determinista de propuestas de contención
+"""Evaluación determinista de las propuestas de contención.
 
-Este módulo todavia no llama a Docker, MCP, LangGraph ni al LLM. Devuelve una
-decisión que un componente de actuación podrá ejecutar luego
+El motor es la autoridad que decide; el modelo de lenguaje solo propone. No accede a
+la red, a la base de datos ni a Docker: ante la misma propuesta, configuración, hora
+e historial produce la misma decisión, lo que la hace reproducible y auditable.
 """
 
 from __future__ import annotations
@@ -22,7 +23,11 @@ from .models import (
 
 
 class PolicyEngine:
-    """Aplica las reglas de contención sin efectos secundarios."""
+    """Traduce una propuesta en una decisión según reglas fijas.
+
+    ``autonomous_action_times`` aporta el historial con el que se aplica el límite
+    horario; quien construye el motor es responsable de obtenerlo de una fuente fiable.
+    """
 
     def __init__(
         self,
@@ -37,6 +42,15 @@ class PolicyEngine:
         self._lock = Lock()
 
     def evaluate(self, proposal: ActionProposal) -> PolicyDecision:
+        """Evalúa la propuesta; el orden de las reglas define su precedencia.
+
+        1. Una propuesta inválida, o sobre un host inexistente, se rechaza.
+        2. Un host protegido se rechaza, sean cuales sean el score y la confianza.
+        3. Score y confianza altos permiten el aislamiento autónomo, salvo que se haya
+           agotado el límite horario; en ese caso se exige aprobación humana.
+        4. Score y confianza medios requieren aprobación.
+        5. Cualquier otra combinación solo se registra.
+        """
         with self._lock:
             now = self._aware(self._clock())
             recent_actions = self._recent_autonomous_actions(now)
@@ -114,7 +128,7 @@ class PolicyEngine:
             )
 
     def record_autonomous_action(self, occurred_at: datetime | None = None) -> None:
-        """Registra una acción después de que la capa de actuación la ejecuta."""
+        """Contabiliza una acción autónoma ya ejecutada para el límite horario."""
         with self._lock:
             timestamp = self._aware(occurred_at or self._clock())
             self._autonomous_action_times.append(timestamp)
@@ -165,6 +179,11 @@ class PolicyEngine:
                 "El umbral medio de score no puede superar al alto")
 
     def _validate(self, proposal: ActionProposal) -> str | None:
+        """Devuelve el motivo del rechazo, o None si la propuesta es válida.
+
+        Comprueba los tipos en tiempo de ejecución porque parte de la propuesta procede
+        de un modelo de lenguaje y las anotaciones no ofrecen garantías por sí solas.
+        """
         if not isinstance(proposal, ActionProposal):
             return "La propuesta no tiene el tipo esperado"
         if not isinstance(proposal.action, str):

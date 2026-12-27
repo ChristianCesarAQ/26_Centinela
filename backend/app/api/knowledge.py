@@ -1,3 +1,9 @@
+"""API de administración de la base de conocimiento.
+
+La consulta está abierta a cualquier usuario autenticado. Los cambios se reservan a
+administradores porque los documentos forman parte del contexto que recibe el agente.
+"""
+
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -26,6 +32,7 @@ def _kb(request: Request) -> KnowledgeBase:
 
 
 def _unavailable(error: Exception) -> HTTPException:
+    """Registra la causa y devuelve al cliente un error sin detalles internos."""
     log.error("No se pudo actualizar la base de conocimiento: %s", error)
     return HTTPException(
         status_code=503, detail="No se pudo actualizar la base de conocimiento"

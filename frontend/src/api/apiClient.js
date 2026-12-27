@@ -42,7 +42,8 @@ function errorMessage(payload, status) {
 }
 let unauthorizedHandler = null;
 
-// AuthProvider lo registra para volver al login cuando una petición responde 401.
+// Permite que AuthProvider reaccione a una sesión vencida sin que el cliente HTTP dependa
+// de React.
 export function setUnauthorizedHandler(handler) {
   unauthorizedHandler = handler;
 }
@@ -69,8 +70,8 @@ async function request(
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-    // Las rutas /auth/ responden 401 por motivos normales (p. ej. sin sesión al
-  // arrancar o credenciales erróneas), así que no cuentan como sesión vencida.
+  // En /auth/ un 401 es una respuesta esperada (sin sesión o credenciales incorrectas) y
+  // no significa que una sesión haya vencido.
   if (response.status === 401 && !path.startsWith("/auth/")) {
     unauthorizedHandler?.();
   }

@@ -1,5 +1,5 @@
-// Botón genérico.
-// variant: "default" | "primary"   size: "md" | "sm"
+// variant: "default" | "primary"
+// size: "md" | "sm"
 const variants = {
   default: "border border-line bg-surface hover:bg-surface-2",
   primary: "border border-accent bg-accent text-surface hover:brightness-110",

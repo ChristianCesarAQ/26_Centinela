@@ -1,4 +1,4 @@
-"""autenticación: sesiones, identidades externas y bloqueo de cuentas"""
+"""Incorpora sesiones, identidades externas y bloqueo de cuentas."""
 
 from typing import Sequence, Union
 
@@ -15,8 +15,8 @@ NOW = sa.text("now()")
 
 
 def upgrade() -> None:
-    # Los datos existentes se conservan: solo se relaja password_hash y se
-    # agregan columnas con valor por defecto.
+    # Compatible con los datos existentes: password_hash pasa a admitir nulos y las
+    # columnas nuevas son opcionales o tienen valor por defecto.
     op.alter_column("users", "password_hash",
                     existing_type=sa.String(255), nullable=True)
     op.add_column("users", sa.Column(
@@ -64,14 +64,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Se pierden las sesiones e identidades externas (tablas nuevas).
+    # Operación destructiva: elimina las sesiones y las identidades externas.
     op.drop_table("auth_sessions")
     op.drop_table("external_identities")
     op.drop_column("users", "last_login_at")
     op.drop_column("users", "locked_until")
     op.drop_column("users", "failed_login_count")
-    # Los usuarios solo-Google no tienen contraseña: se les pone un valor que
-    # ningún verificador Argon2 acepta, para poder restaurar el NOT NULL.
+    # Restaurar NOT NULL exige un valor para las cuentas sin contraseña. "!" no es un
+    # hash Argon2 válido, por lo que ninguna contraseña puede verificarse contra él.
     op.execute("UPDATE users SET password_hash = '!' WHERE password_hash IS NULL")
     op.alter_column("users", "password_hash",
                     existing_type=sa.String(255), nullable=False)

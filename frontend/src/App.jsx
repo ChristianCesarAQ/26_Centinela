@@ -30,7 +30,7 @@ function AlertsRoute() {
 function App() {
   return (
     <Routes>
-      {/* Rutas publicas*/}
+      {/* Rutas públicas */}
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
 

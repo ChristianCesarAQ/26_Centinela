@@ -1,9 +1,4 @@
-"""Implementaciones concretas de los puertos usados por el orquestador.
-
-Reúne adaptadores para inventario, modelo LLM, recuperación RAG, evaluación de
-políticas y persistencia de análisis, permitiendo conectar el dominio con sus
-dependencias externas sin acoplar la lógica del agente a sus SDK.
-"""
+"""Implementaciones de los puertos del orquestador sobre PostgreSQL, el LLM y el RAG."""
 
 from .inventory import PerCallHostInventory, PostgreSQLHostInventory, StaticHostInventory
 from .llm import OpenAIChatModel

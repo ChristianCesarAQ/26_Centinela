@@ -1,4 +1,4 @@
-"""Pruebas del motor de políticas"""
+"""Pruebas del motor de políticas."""
 
 import unittest
 from datetime import datetime, timedelta, timezone

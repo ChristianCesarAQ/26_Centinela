@@ -19,9 +19,9 @@ function pickDetail(detail) {
   );
 }
 
-// La lista real no trae las características, el razonamiento ni el contexto:
-// se piden al seleccionar la alerta. Con los datos de ejemplo ya vienen completos.
-// Solo se toman los campos del detalle; el estado y la acción siguen saliendo de la lista.
+// Completa la alerta seleccionada con los campos que el listado omite para ser ligero. El
+// estado y la contención se siguen leyendo del listado, que se actualiza periódicamente;
+// tomarlos del detalle podría mostrar un estado anterior.
 export function useAlertDetail(alert) {
   const alertId = alert?.id ?? null;
   const status = alert?.status ?? null;

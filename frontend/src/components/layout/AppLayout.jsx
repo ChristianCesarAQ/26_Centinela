@@ -1,4 +1,3 @@
-// Estructura general: barra lateral a la izquierda y contenido a la derecha.
 export function AppLayout({ sidebar, children }) {
   return (
     <div className="grid min-h-screen md:grid-cols-[232px_minmax(0,1fr)]">

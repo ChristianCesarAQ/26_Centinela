@@ -1,8 +1,7 @@
-// Etiqueta de estado con punto de color.
 // tone: "ok" | "danger" | "warn" | "muted"
 //
-// Las clases se escriben completas en el objeto (y no armadas con texto)
-// porque Tailwind solo genera las clases que encuentra escritas tal cual.
+// Tailwind solo genera las clases que aparecen completas en el código, por lo que no deben
+// componerse a partir de "tone".
 const tones = {
   ok: "bg-ok-soft text-ok",
   danger: "bg-danger-soft text-danger",

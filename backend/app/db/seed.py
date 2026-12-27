@@ -1,8 +1,9 @@
-"""Carga el inventario confiable de hosts y sensores desde un archivo
+"""Sincroniza el inventario de hosts y sensores con el archivo de configuración.
 
-entrypoint.sh lo ejecuta después de las migraciones. El archivo es la fuente de
-verdad: un host o sensor que deja de figurar en él pierde su registro. Si el
-archivo es inválido el backend no arranca.
+El archivo es la fuente de verdad sobre qué puede aislarse y qué está protegido: lo que
+deja de figurar en él pierde el registro, aunque conserva su historial. entrypoint.sh
+ejecuta este módulo tras las migraciones y un inventario inválido impide el arranque,
+porque operar con una lista de protección incompleta sería más peligroso.
 """
 
 from __future__ import annotations
@@ -66,9 +67,9 @@ def load_inventory(path: Path) -> Inventory:
 
 
 def apply_inventory(session: Session, inventory: Inventory, now: datetime) -> None:
-    """Deja hosts y sensores como indica el archivo. No hace commit."""
-    # Primero se limpia todo para que intercambiar nombres entre IPs no choque
-    # con el UNIQUE de hostname.
+    """Ajusta hosts y sensores al inventario dentro de la transacción del llamador."""
+    # Se retiran antes todos los registros: si dos hosts intercambian su nombre,
+    # actualizarlos uno a uno infringiría la unicidad de hostname.
     session.execute(
         update(Host)
         .where(Host.is_registered.is_(True))

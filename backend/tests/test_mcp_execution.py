@@ -1,4 +1,4 @@
-"""Pruebas del ejecutor MCP sin tocar Docker ni la red"""
+"""Pruebas de la ejecución de comandos y de la cuarentena, sin Docker."""
 
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -21,7 +21,7 @@ from tests.test_mcp_contracts import command
 
 
 class FakeNetwork:
-    """Se comporta como Docker: desconectar una red ajena al contenedor falla."""
+    """Red simulada que, como Docker, rechaza desconectar un contenedor ajeno."""
 
     def __init__(self, name, attached, fail_connect=False, ignore_connect=False):
         self.name = name
@@ -57,7 +57,7 @@ class FakeDocker:
         networks = {"vlan-corp": self.corporate, "vlan-quarantine": self.quarantine}
         container = SimpleNamespace(id="abc123", attrs={})
 
-        def reload():  # como en el SDK, attrs solo cambia al recargar
+        def reload():  # reproduce el SDK: attrs solo se actualiza al recargar
             container.attrs = {"NetworkSettings": {"Networks": dict(self.attached)}}
 
         container.reload = reload
@@ -68,7 +68,7 @@ class FakeDocker:
 
 
 class DockerQuarantineExecutorTests(unittest.TestCase):
-    """El host debe volver a vlan-corp con la IP fija que registra el inventario."""
+    """El host recupera en vlan-corp la dirección que le asigna el inventario."""
 
     def test_release_reconnects_with_inventory_ip(self):
         client = FakeDocker({"vlan-quarantine": {"IPAddress": "172.20.0.5"}})

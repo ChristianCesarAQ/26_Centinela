@@ -1,7 +1,7 @@
-"""Pruebas del orquestador LangGraph con RAG, modelo e inventario simulados
+"""Pruebas del orquestador con RAG, modelo e inventario simulados.
 
-No descargan modelos, no llaman a ningún LLM y no requieren Docker Engine. El
-Policy Engine es el real, con un reloj fijo.
+El motor de políticas es el real, con un reloj fijo, para comprobar la decisión final y no
+solo el recorrido del grafo. No requieren red, credenciales ni Docker.
 """
 
 import ast
@@ -66,7 +66,7 @@ _DEFAULT = object()
 
 
 def setUpModule():
-    logging.getLogger("app").setLevel(logging.CRITICAL)  # sin ruido de los errores simulados
+    logging.getLogger("app").setLevel(logging.CRITICAL)  # los errores simulados son intencionados
 
 
 def alert_payload(**overrides):
@@ -137,7 +137,7 @@ class FakeModel:
 
 
 class SpyPolicy:
-    """Policy Engine real que recuerda cada propuesta evaluada."""
+    """Motor de políticas real que conserva las propuestas recibidas."""
 
     def __init__(self, engine=None, error=None):
         self.engine = engine or PolicyEngine(clock=lambda: NOW)
@@ -237,7 +237,7 @@ class FlowTests(AgentTestCase):
         proposal = self.policy.proposals[0]
         self.assertEqual(proposal.action, "quarantine_host")
         self.assertEqual(proposal.host_id, "client-b")
-        self.assertEqual(proposal.anomaly_score, 0.709)  # de la alerta, no del modelo
+        self.assertEqual(proposal.anomaly_score, 0.709)  # procede de la alerta, no del modelo
         self.assertEqual(proposal.confidence, 0.9)
         self.assertIs(proposal.reversible, True)
         self.assertIs(proposal.host_exists, True)
@@ -354,7 +354,7 @@ class RagFailureTests(AgentTestCase):
         self.assertIn("El RAG no está disponible", self.model.prompts[0][1])
         self.assertEqual(record.model_confidence, 0.9)
         self.assertEqual(record.confidence, 0.84)
-        # Sin contexto, una alerta de score alto pide aprobación en vez de aislar.
+        # Sin contexto, un score alto requiere aprobación en lugar de aislar.
         self.assertEqual(record.decision_type, DecisionType.APPROVAL_REQUIRED)
         self.assertIn("RAG no disponible (ConnectionError); se analizó sin contexto", record.errors)
 

@@ -11,8 +11,9 @@ import {
   revertAlert,
 } from "../services/alertsService";
 
-// `error` es de la carga de la lista; `actionError` es de una acción
-// (por ejemplo un 409 porque la alerta ya cambió) y no oculta la lista.
+// Estado de las alertas y operaciones disponibles sobre ellas. `error` corresponde a la
+// carga del listado; `actionError`, a una operación concreta, y no impide seguir
+// consultando las alertas.
 export function useAlerts() {
   const { csrfToken } = useAuth();
   const [alerts, setAlerts] = useState([]);
@@ -59,8 +60,8 @@ export function useAlerts() {
     };
   }, []);
 
-  // Cada acción devuelve la alerta completa, así que se reemplaza tal cual.
-  // Si falla, se vuelve a pedir la lista para no mostrar un estado viejo.
+  // Un fallo suele indicar que la alerta cambió en el servidor, por ejemplo porque otro
+  // administrador la resolvió. Se recarga el listado para no ofrecer acciones obsoletas.
   const run = useCallback(
     async (action, alertId, extra = {}) => {
       setBusyId(alertId);
@@ -73,7 +74,7 @@ export function useAlerts() {
         try {
           setAlerts(await getAlerts());
         } catch {
-          // el siguiente ciclo de polling lo reintenta
+          // La siguiente consulta periódica volverá a intentarlo.
         }
       } finally {
         setBusyId(null);
@@ -103,7 +104,7 @@ export function useAlerts() {
     [alerts, csrfToken],
   );
 
-  // Mantener y revertir actúan sobre la acción de contención, no sobre la alerta.
+  // Mantener y revertir operan sobre la contención, que tiene su propio identificador.
   const keep = useCallback(
     (id) => run(keepAlert, id, { actionId: alerts.find((a) => a.id === id)?.action_id }),
     [run, alerts],

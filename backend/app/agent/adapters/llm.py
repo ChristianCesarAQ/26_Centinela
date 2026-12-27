@@ -1,4 +1,4 @@
-"""Adaptador del modelo de lenguaje al puerto AssessmentModel"""
+"""Adaptador del modelo de lenguaje al puerto ``AssessmentModel``."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ import os
 
 
 class OpenAIChatModel:
-    """Chat Completions del SDK de OpenAI o de un servidor compatible
+    """Cliente de Chat Completions para OpenAI o un servidor compatible.
 
-    No se envían `tools` ni funciones: el modelo solo puede devolver un objeto
-    JSON, que el grafo valida después. El SDK lee la clave de OPENAI_API_KEY y
-    el servidor de OPENAI_BASE_URL; ninguna de las dos pasa por el grafo.
+    No declara herramientas: el modelo únicamente devuelve un objeto JSON, que el grafo
+    valida. Las credenciales las lee el SDK del entorno y no llegan al estado del grafo
+    ni a los registros.
     """
 
     def __init__(self, client, model: str, temperature: float | None = None) -> None:
@@ -22,7 +22,7 @@ class OpenAIChatModel:
 
     @classmethod
     def from_env(cls) -> OpenAIChatModel:
-        from openai import OpenAI  # import diferido: las pruebas no necesitan el SDK
+        from openai import OpenAI  # diferido: las pruebas con un modelo simulado no lo requieren
 
         env = os.environ.get
         model = env("AGENT_MODEL", "").strip()

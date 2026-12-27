@@ -2,19 +2,21 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, apiClient, setUnauthorizedHandler } from "../api/apiClient";
 import { AuthContext } from "./authContext";
 
-// status: "loading"       comprobando la sesión al abrir la página
-//         "authenticated" hay sesión (user y csrfToken disponibles)
-//         "anonymous"     sin sesión
-//         "error"         no se pudo contactar con el backend
-// El token de sesión vive en una cookie HttpOnly: JavaScript nunca lo ve.
-// El token CSRF sí se guarda aquí, solo en memoria (no en localStorage).
+// Estados posibles de la sesión:
+//   "loading"        se está comprobando con el backend
+//   "authenticated"  sesión activa; user y csrfToken disponibles
+//   "anonymous"      sin sesión
+//   "error"          no fue posible determinarlo por un fallo de conexión
+//
+// El token de sesión reside en una cookie HttpOnly, inaccesible desde JavaScript. El
+// token CSRF se mantiene solo en memoria para no dejarlo en un almacenamiento persistente.
 const ANONYMOUS = { status: "anonymous", user: null, csrfToken: null };
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ ...ANONYMOUS, status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
-  // Recupera la sesión al cargar (o al pulsar "Reintentar").
+  // Restablece la sesión al cargar la aplicación y en cada reintento.
   useEffect(() => {
     let cancelled = false;
     apiClient.auth
@@ -38,13 +40,13 @@ export function AuthProvider({ children }) {
     };
   }, [attempt]);
 
-  // Si cualquier petición recibe 401 (sesión vencida o revocada), se vuelve al login.
+  // Un 401 en cualquier petición implica que la sesión venció o fue revocada.
   useEffect(() => {
     setUnauthorizedHandler(() => setState(ANONYMOUS));
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  // Los errores de login se propagan para que la pantalla muestre el mensaje.
+  // Los errores se propagan: mostrarlos corresponde a la pantalla de acceso.
   const login = useCallback(async (email, password) => {
     const session = await apiClient.auth.login({ email, password });
     setState({
@@ -58,7 +60,7 @@ export function AuthProvider({ children }) {
     try {
       await apiClient.auth.logout(state.csrfToken);
     } catch {
-      // Si la sesión ya había vencido, igual se sale de la interfaz.
+      // La sesión local se cierra aunque el backend no responda o ya la diera por vencida.
     }
     setState(ANONYMOUS);
   }, [state.csrfToken]);

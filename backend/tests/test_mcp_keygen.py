@@ -1,4 +1,4 @@
-"""Pruebas del generador de claves MCP (python -m app.mcp.keygen)."""
+"""Pruebas del generador de claves de firma."""
 
 import contextlib
 import io
@@ -52,7 +52,7 @@ class MCPKeygenTests(unittest.TestCase):
         with patch.dict(os.environ, paths):
             signer = CommandSigner.from_env()
         signed = signer.sign(command())
-        # El servidor MCP verifica solo con la clave pública.
+        # La clave pública por sí sola debe bastar para verificar.
         verifier = CommandSigner(public_key_pem=self.read_pair()[1])
         self.assertEqual(verifier.verify(signed), signed.command)
 

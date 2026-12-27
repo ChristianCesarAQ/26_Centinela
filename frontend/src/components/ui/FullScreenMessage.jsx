@@ -1,4 +1,4 @@
-// Mensaje a pantalla completa (comprobando sesión, error de conexión, sin permiso).
+// Sustituye a la aplicación cuando no puede mostrarse: carga, error o falta de permisos.
 export function FullScreenMessage({ title, children }) {
   return (
     <div className="grid min-h-screen place-items-center bg-bg p-6 text-center">

@@ -1,4 +1,8 @@
-"""Ejecución controlada de acciones MCP y protección contra replay."""
+"""Verificación de comandos firmados y adaptadores que aplican la contención.
+
+Este módulo comprueba la firma y la vigencia del comando. El uso único lo garantiza
+``execute_persisted_action``, que vincula el nonce con una acción pendiente.
+"""
 
 from __future__ import annotations
 
@@ -15,15 +19,21 @@ log = logging.getLogger("app.mcp.execution")
 
 
 class ActionExecutionError(RuntimeError):
-    """La acción no pudo ejecutarse o no estaba autorizada."""
+    """El comando fue rechazado o el adaptador no pudo completar la operación."""
 
 
 class QuarantineExecutor(Protocol):
+    """Mecanismo capaz de aislar un host y de devolverlo a la red corporativa."""
+
     def quarantine_host(self, target_ip: str, ttl_min: int) -> str:
-        """Aísla un host y devuelve un resumen del resultado."""
+        """Aísla el host y devuelve un resumen que se conserva con la acción."""
 
     def release_host(self, target_ip: str, container_id: str | None = None) -> str:
-        """Devuelve un host de la red de cuarentena a la red corporativa."""
+        """Reincorpora el host a la red corporativa.
+
+        ``container_id`` identifica al host mientras dura la cuarentena, cuando su IP
+        ya no es la del inventario.
+        """
 
 
 @dataclass(frozen=True)
@@ -34,7 +44,7 @@ class ExecutionResult:
 
 
 class SignedCommandExecutor:
-    """Valida un comando firmado y lo entrega al adaptador permitido."""
+    """Única vía hacia el adaptador: exige firma válida, vigencia y acción permitida."""
 
     def __init__(
         self,
@@ -73,7 +83,7 @@ class SignedCommandExecutor:
 
 
 class DryRunQuarantineExecutor:
-    """Adaptador seguro para pruebas: nunca modifica redes ni contenedores."""
+    """Simula la contención sin modificar redes ni contenedores."""
 
     def quarantine_host(self, target_ip: str, ttl_min: int) -> str:
         return f"dry_run: quarantine_host({target_ip}, ttl_min={ttl_min})"
@@ -83,7 +93,12 @@ class DryRunQuarantineExecutor:
 
 
 class DockerQuarantineExecutor:
-    """Aísla un contenedor de vlan-corp y lo conecta a vlan-quarantine."""
+    """Traslada contenedores entre la red corporativa y la de cuarentena.
+
+    Cada cambio se contrasta con el estado que informa Docker. Si el resultado no es el
+    esperado, se restaura la red anterior y se notifica el fallo: un host nunca se da
+    por aislado sin haberlo comprobado.
+    """
 
     def __init__(
         self,
@@ -131,7 +146,8 @@ class DockerQuarantineExecutor:
         extra = _attached_networks(container) - {
             self._corporate_network, self._quarantine_network}
         if extra:
-            # Por esas redes el host seguiría comunicado: no sería una cuarentena.
+            # El host seguiría siendo accesible por esas redes. Se rechaza sin modificarlo
+            # antes que declarar una cuarentena incompleta.
             raise ActionExecutionError(
                 "El host está conectado a otras redes y no quedaría aislado: "
                 + ", ".join(sorted(extra))
@@ -199,7 +215,8 @@ class DockerQuarantineExecutor:
                         "No se pudo completar la liberación del contenedor"
                     ) from error
             return f"container={container.id}; released=true"
-        # Sin ninguna red es una operación anterior que quedó a medias: se recupera.
+        # Un contenedor sin redes procede de un traslado interrumpido y se recupera. Si
+        # está en otra red, su estado es ajeno a la contención y no se modifica.
         if networks and self._quarantine_network not in networks:
             raise ActionExecutionError("El contenedor objetivo no está en cuarentena")
         try:
@@ -220,7 +237,7 @@ class DockerQuarantineExecutor:
 
     @staticmethod
     def _verify_only_in(container, network: str) -> None:
-        """Comprueba el estado real en Docker en lugar de suponer que se aplicó."""
+        """Exige que Docker sitúe al contenedor en la red indicada y en ninguna otra."""
         attached = _attached_networks(container)
         if attached != {network}:
             raise RuntimeError(
@@ -228,11 +245,11 @@ class DockerQuarantineExecutor:
 
     @staticmethod
     def _restore(container, leave, back_to, address=None) -> None:
-        """Deshace un cambio parcial sin ocultar el error que lo provocó.
+        """Revierte un traslado incompleto sin ocultar el error que lo provocó.
 
-        Parte del estado real y trata cada paso por separado: desconectar una red
-        a la que el host no llegó a unirse falla, y eso no debe impedir que
-        recupere la anterior.
+        Parte de las redes que informa Docker y aísla el fallo de cada paso: no poder
+        abandonar una red no debe impedir que el host recupere la anterior. Los errores
+        se registran, pero no se lanzan, porque el llamador ya propaga la causa original.
         """
         leave_name, leave_network = leave
         back_name, back_network = back_to
@@ -256,22 +273,28 @@ class DockerQuarantineExecutor:
 
 
 def _attached_networks(container) -> set[str]:
-    """Redes a las que Docker tiene conectado el contenedor en este momento."""
+    """Consulta en Docker las redes actuales; ``attrs`` conserva una copia antigua."""
     container.reload()
     return set(container.attrs.get("NetworkSettings", {}).get("Networks") or {})
 
 
 def _fixed_address(target_ip: str) -> dict[str, str]:
-    """El host debe volver a vlan-corp con la IP que registra el inventario.
+    """Parámetros para que el host recupere en vlan-corp la IP del inventario.
 
-    Sin esto Docker le asigna otra dirección y el inventario deja de reconocerlo.
+    Sin una dirección explícita Docker asignaría otra y el sistema dejaría de reconocer
+    al host como registrado.
     """
     key = "ipv6_address" if ":" in target_ip else "ipv4_address"
     return {key: target_ip}
 
 
 def quarantine_executor_from_env(docker_client):
-    """Selecciona dry-run por defecto y evita acciones reales accidentales."""
+    """Elige el adaptador según ``MCP_DRY_RUN``.
+
+    La contención real exige el valor ``false`` explícito. Si la variable falta se
+    simula, y cualquier otro valor es un error de configuración: una errata nunca debe
+    decidir si se modifica la red.
+    """
     configured = os.environ.get("MCP_DRY_RUN", "true").strip().casefold()
     if configured == "true":
         return DryRunQuarantineExecutor()

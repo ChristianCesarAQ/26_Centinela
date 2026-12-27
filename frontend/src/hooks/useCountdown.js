@@ -5,9 +5,9 @@ function subscribe(onTick) {
   return () => clearInterval(timer);
 }
 
-// Segundos que faltan hasta `expiresAt` (fecha ISO), o null si no hay fecha.
-// Se calcula contra la fecha del backend, no con un contador propio, para
-// que no se desfase si la pestaña se duerme o se recarga.
+// Segundos restantes hasta `expiresAt` (ISO 8601), o null si no hay fecha. Se recalcula a
+// partir de la hora de expiración en lugar de decrementar un contador, que se retrasaría
+// cuando el navegador suspende la pestaña.
 export function useCountdown(expiresAt) {
   const getSnapshot = useCallback(() => {
     if (!expiresAt) return null;

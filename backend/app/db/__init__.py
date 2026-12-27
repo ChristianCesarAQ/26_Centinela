@@ -1,4 +1,4 @@
-"""Persistencia relacional del backend"""
+"""Modelos y acceso a datos sobre PostgreSQL."""
 
 from .base import Base
 from .models import (

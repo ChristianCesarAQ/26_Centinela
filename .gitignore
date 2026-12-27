@@ -8,17 +8,17 @@ venv/
 node_modules/
 dist/
 
-# Secrets / env
+# Credenciales y configuración local
 .env
 *.pem
 *.key
 secrets/
 
-# local  (dataset, training data, vectorial DB)
+# Artefactos generados: modelo entrenado e índice vectorial
 sensor/models/*.pkl
 backend/chroma_data/
 
-# Editor / SO
+# Editor y sistema operativo
 .vscode/
 .idea/
 .DS_Store

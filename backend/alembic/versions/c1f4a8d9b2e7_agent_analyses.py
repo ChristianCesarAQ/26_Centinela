@@ -1,4 +1,4 @@
-"""persistir resultados completos del agente"""
+"""Persiste el resultado íntegro de cada análisis del agente."""
 
 from typing import Sequence, Union
 

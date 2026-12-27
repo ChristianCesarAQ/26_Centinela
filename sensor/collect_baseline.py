@@ -1,4 +1,8 @@
-"""Recolecta ventanas de tráfico normal para entrenar el detector"""
+"""Captura ventanas de tráfico normal para construir la línea base del detector.
+
+Debe ejecutarse sin ataques en curso: el modelo aprenderá como normal todo lo que se
+registre, y su calidad depende de que la muestra represente el uso real de la red.
+"""
 
 import json
 import os
@@ -15,7 +19,11 @@ INTERFACE = os.environ.get("SENSOR_INTERFACE", "br-vlancorp")
 
 
 class BaselineCollector:
-    """Guarda como máximo una muestra por IP y duración de ventana."""
+    """Guarda, como máximo, una muestra por IP en cada periodo de ventana.
+
+    El agregador emite cada segundo ventanas que se solapan; almacenarlas todas
+    repetiría los mismos paquetes y daría un peso excesivo a cada episodio.
+    """
 
     def __init__(self, output_path=OUTPUT_PATH, window_seconds=10):
         self.output_path = Path(output_path)

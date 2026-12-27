@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """
-comparar_embeddings.py
-======================
-Evaluación de modelos de embeddings para el RAG de Centinela-IA (tarea 4).
+Evaluación comparativa de modelos de embeddings para el RAG de Centinela-IA.
 
 Indexa el corpus de backend/knowledge/ en Chroma con cada modelo candidato y
-mide qué tan bien recupera el documento correcto para cada consulta de
+mide su capacidad para recuperar el documento correcto en cada consulta de
 consultas_eval.json. Compara dos ejes:
 
   * Modelo (--modelos): una línea base léxica y tres modelos de
@@ -36,7 +34,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-# Antes de importar chromadb y transformers: sin telemetría y sin avisos de hilos.
+# ChromaDB y transformers leen estas variables al importarse.
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
@@ -47,16 +45,11 @@ from chromadb.config import Settings  # noqa: E402
 DIR_SCRIPT = Path(__file__).resolve().parent
 DIR_BACKEND = DIR_SCRIPT.parent
 
-# Nota: los mensajes de consola van sin tildes a propósito, porque la consola
-# de Windows suele mostrar mal el UTF-8 que sale del contenedor. El informe
-# Markdown sí lleva tildes.
+# La salida por consola omite las tildes por compatibilidad con terminales sin UTF-8; el
+# informe Markdown las conserva.
 
-# --------------------------------------------------------------------------
-# Modelos candidatos
-# --------------------------------------------------------------------------
-# Los prefijos los fija este script de forma explícita. multilingual-e5 fue
-# entrenado con "query: " para consultas y "passage: " para documentos; sin
-# ellos rinde peor.
+# Los prefijos se declaran de forma explícita porque forman parte del modelo:
+# multilingual-e5 se entrenó con "query: " y "passage: ", y omitirlos reduce su calidad.
 CANDIDATOS = {
     "lexico": {
         "tipo": "lexico",
@@ -83,7 +76,7 @@ CANDIDATOS = {
 }
 ESTRATEGIAS = ("documento", "secciones")
 
-# Palabras vacías para la línea base léxica (ya sin tildes).
+# Palabras vacías, sin tildes. Debe coincidir con la lista de app/rag/lexical.py.
 PALABRAS_VACIAS = set(
     "a al algo algun alguna algunos ante antes asi aun como con contra cual "
     "cuando de del desde donde durante e el ella ellas ellos en entre era eran "
@@ -95,9 +88,6 @@ PALABRAS_VACIAS = set(
 )
 
 
-# --------------------------------------------------------------------------
-# Corpus, fragmentos y consultas
-# --------------------------------------------------------------------------
 @dataclass
 class Documento:
     id: str  # nombre del archivo sin .txt (p. ej. "Incidente_001")
@@ -118,7 +108,7 @@ def cargar_corpus(carpeta: Path) -> list[Documento]:
     documentos = []
     for archivo in sorted(carpeta.glob("*.txt")):
         try:
-            # utf-8-sig acepta archivos con o sin BOM (Bloc de notas lo agrega).
+            # utf-8-sig admite archivos con y sin BOM, que añaden algunos editores.
             texto = archivo.read_text(encoding="utf-8-sig")
         except UnicodeDecodeError:
             sys.exit(
@@ -128,7 +118,7 @@ def cargar_corpus(carpeta: Path) -> list[Documento]:
         texto = texto.replace("\r\n", "\n").strip()
         if not texto:
             continue
-        if "Ã" in texto:  # una tilde guardada dos veces se ve como "Ã³"
+        if "Ã" in texto:  # indicio de UTF-8 codificado dos veces ("Ã³" en lugar de "ó")
             print(f"AVISO: {archivo.name} parece tener tildes corruptas. Revisa su codificacion.")
         documentos.append(Documento(archivo.stem, texto))
     if not documentos:
@@ -139,9 +129,8 @@ def cargar_corpus(carpeta: Path) -> list[Documento]:
 def fragmentar(doc: Documento, estrategia: str) -> list[Fragmento]:
     if estrategia == "documento":
         return [Fragmento(f"{doc.id}#0", doc.id, "(documento completo)", doc.texto)]
-    # "secciones": cada bloque separado por una línea en blanco es una sección.
-    # A cada sección se le antepone el título del documento para que no pierda
-    # su contexto (p. ej. "INCIDENTE Incidente_002" + "RESULTADO ...").
+    # "secciones": cada bloque separado por una línea en blanco es un fragmento. Se le
+    # antepone el título del documento, sin el cual perdería su contexto.
     bloques = [b.strip() for b in re.split(r"\n\s*\n", doc.texto) if b.strip()]
     titulo = bloques[0].splitlines()[0].strip()
     fragmentos = []
@@ -182,14 +171,13 @@ def cargar_consultas(ruta: Path, ids_validos: set[str]) -> list[dict]:
     return consultas
 
 
-# --------------------------------------------------------------------------
-# Modelos de embeddings (misma interfaz: documentos() y consultas())
-# --------------------------------------------------------------------------
+# Los dos embedders comparten interfaz (documentos() y consultas()) para que la evaluación
+# los trate por igual.
 class EmbedderLexico:
-    """Línea base TF-IDF en numpy: solo cuenta palabras en común.
+    """Línea base TF-IDF, basada únicamente en términos en común.
 
-    No usa red neuronal ni descarga nada. Si un modelo de embeddings no la
-    supera, sobre todo en las paráfrasis, no está aportando comprensión.
+    Fija el mínimo exigible: un modelo que no la supere, sobre todo en las paráfrasis, no
+    aporta comprensión semántica que justifique su coste.
     """
 
     def __init__(self) -> None:
@@ -201,11 +189,11 @@ class EmbedderLexico:
     @staticmethod
     def tokenizar(texto: str) -> list[str]:
         t = unicodedata.normalize("NFKD", texto.lower())
-        t = "".join(ch for ch in t if not unicodedata.combining(ch))  # quita tildes
+        t = "".join(ch for ch in t if not unicodedata.combining(ch))  # elimina los diacríticos
         return [w for w in re.findall(r"[a-z0-9_]+", t) if len(w) > 1 and w not in PALABRAS_VACIAS]
 
     def documentos(self, textos: list[str]) -> np.ndarray:
-        # Se ajusta el vocabulario con los documentos a indexar.
+        # El vocabulario y los pesos idf se obtienen solo de los documentos indexados.
         tokens = [self.tokenizar(t) for t in textos]
         palabras = sorted({w for ts in tokens for w in ts})
         self.vocabulario = {w: i for i, w in enumerate(palabras)}
@@ -223,7 +211,7 @@ class EmbedderLexico:
         conteos = np.zeros((len(lista_tokens), len(self.vocabulario)), dtype=np.float32)
         for i, ts in enumerate(lista_tokens):
             for w in ts:
-                j = self.vocabulario.get(w)  # las palabras nuevas se ignoran
+                j = self.vocabulario.get(w)  # los términos ajenos al corpus no puntúan
                 if j is not None:
                     conteos[i, j] += 1.0
         tf = np.zeros_like(conteos)
@@ -238,7 +226,7 @@ class EmbedderLexico:
 
 
 class EmbedderST:
-    """Modelo de sentence-transformers con prefijos opcionales."""
+    """Modelo de sentence-transformers con los prefijos que requiera cada candidato."""
 
     def __init__(self, modelo: str, prefijo_consulta: str = "", prefijo_documento: str = "") -> None:
         try:
@@ -262,8 +250,8 @@ class EmbedderST:
         self.prefijo_documento = prefijo_documento
 
     def _codificar(self, textos: list[str]) -> np.ndarray:
-        # prompt="" impide que el modelo aplique un prefijo configurado por
-        # defecto: así los prefijos de CANDIDATOS son los únicos que se usan.
+        # prompt="" anula el prefijo por defecto del modelo, de modo que solo se aplican
+        # los declarados en CANDIDATOS.
         return self.modelo.encode(
             list(textos), prompt="", batch_size=16, normalize_embeddings=True,
             convert_to_numpy=True, show_progress_bar=False,
@@ -289,9 +277,6 @@ def crear_embedder(cfg: dict):
     return EmbedderST(cfg["modelo"], cfg.get("prefijo_consulta", ""), cfg.get("prefijo_documento", ""))
 
 
-# --------------------------------------------------------------------------
-# Evaluación
-# --------------------------------------------------------------------------
 def evaluar(cliente, embedder, fragmentos: list[Fragmento], consultas: list[dict], nombre: str):
     """Indexa los fragmentos en una colección temporal y ejecuta cada consulta.
 
@@ -299,7 +284,7 @@ def evaluar(cliente, embedder, fragmentos: list[Fragmento], consultas: list[dict
     """
     coleccion = cliente.create_collection(
         nombre,
-        embedding_function=None,  # sin modelo implícito: los vectores se calculan aquí
+        embedding_function=None,  # los vectores se calculan aquí, no en ChromaDB
         configuration={"hnsw": {"space": "cosine"}},  # distancia = 1 - similitud coseno
     )
     try:
@@ -311,10 +296,10 @@ def evaluar(cliente, embedder, fragmentos: list[Fragmento], consultas: list[dict
             embeddings=vectores.tolist(),
             metadatas=[{"doc": f.doc_id, "seccion": f.seccion} for f in fragmentos],
         )
-        embedder.consultas(["calentamiento"])  # la primera llamada suele ser más lenta
+        embedder.consultas(["calentamiento"])  # excluye de la medida el coste de la primera llamada
         filas, tiempos_ms = [], []
         for c in consultas:
-            # Una consulta a la vez, como la hará el agente ante cada anomalía.
+            # Se mide consulta a consulta, el patrón de uso del agente.
             t0 = time.perf_counter()
             vq = embedder.consultas([c["consulta"]])
             r = coleccion.query(
@@ -419,9 +404,6 @@ def diagnosticar_truncamiento(embedder, fragmentos: list[Fragmento]) -> dict:
     }
 
 
-# --------------------------------------------------------------------------
-# Salida
-# --------------------------------------------------------------------------
 def version(paquete: str) -> str:
     try:
         return importlib.metadata.version(paquete)
@@ -614,9 +596,6 @@ def generar_markdown(ctx: dict) -> str:
     return "\n".join(L)
 
 
-# --------------------------------------------------------------------------
-# Programa principal
-# --------------------------------------------------------------------------
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Compara modelos de embeddings para el RAG de Centinela-IA.")
     p.add_argument("--modelos", nargs="+", choices=list(CANDIDATOS), default=list(CANDIDATOS),
@@ -648,7 +627,7 @@ def main() -> None:
         print(f"\n[{clave}] cargando {cfg['modelo']} ...")
         try:
             embedder = crear_embedder(cfg)
-        except Exception as e:  # sin internet, nombre mal escrito, falta de memoria...
+        except Exception as e:  # un candidato que no carga no invalida el resto de la comparación
             errores_modelo[clave] = f"{type(e).__name__}: {str(e).splitlines()[0][:200]}"
             print(f"  NO SE PUDO CARGAR -> {errores_modelo[clave]}")
             continue
@@ -666,7 +645,7 @@ def main() -> None:
             })
             print(f"  {estrategia:<10} Hit@1 {resumen['hit1']:.2f}  MRR {resumen['mrr']:.2f}  "
                   f"truncados {texto_truncados(truncamiento)}")
-        del embedder  # libera memoria antes del siguiente modelo
+        del embedder  # libera la memoria antes de cargar el siguiente modelo
 
     if not combinaciones:
         sys.exit("\nNingun modelo pudo evaluarse. Revisa la conexion a internet (primera descarga).")

@@ -1,8 +1,7 @@
-// [DEMO] Datos de ejemplo con la forma de `Alert` (ver docs/api-contract.md).
-// Las fechas son relativas al momento de cargar la página, así la cuenta
-// regresiva y el "hace X min" tienen sentido en cada demostración.
-// document_id es el nombre del archivo en backend/knowledge/ sin extensión
-// (es el id que usa Chroma); fragment_index es 0 porque aún no se fragmenta.
+// Alertas ficticias para el modo de demostración, con el modelo que usa la interfaz (ver
+// api/adapters.js). Las fechas son relativas a la carga de la página para que las cuentas
+// regresivas resulten coherentes. document_id corresponde a un documento de
+// backend/knowledge/.
 
 const now = Date.now();
 const minutesAgo = (m) => new Date(now - m * 60 * 1000).toISOString();

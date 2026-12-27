@@ -1,8 +1,8 @@
-"""Índice léxico TF-IDF en numpy.
+"""Índice léxico TF-IDF implementado con NumPy.
 
-Es la mitad léxica de la búsqueda híbrida: encuentra coincidencias exactas de
-términos técnicos (dst_ports_distinct, SYN, nmap) que el modelo semántico puede
-pasar por alto. Reproduce exactamente la línea base "lexico" de rag_eval/.
+Aporta a la búsqueda híbrida las coincidencias exactas de términos técnicos, como
+``dst_ports_distinct``, SYN o nmap, que un modelo semántico puede pasar por alto.
+Reproduce la línea base léxica de rag_eval/ para que sus resultados sean aplicables.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import unicodedata
 
 import numpy as np
 
-# Palabras vacías (ya sin tildes). Misma lista que en rag_eval/comparar_embeddings.py.
+# Palabras vacías, sin tildes. Debe coincidir con la lista de rag_eval/comparar_embeddings.py.
 STOPWORDS = set(
     "a al algo algun alguna algunos ante antes asi aun como con contra cual "
     "cuando de del desde donde durante e el ella ellas ellos en entre era eran "
@@ -26,12 +26,12 @@ STOPWORDS = set(
 
 def tokenize(text: str) -> list[str]:
     t = unicodedata.normalize("NFKD", text.lower())
-    t = "".join(ch for ch in t if not unicodedata.combining(ch))  # quita tildes
+    t = "".join(ch for ch in t if not unicodedata.combining(ch))  # elimina los diacríticos
     return [w for w in re.findall(r"[a-z0-9_]+", t) if len(w) > 1 and w not in STOPWORDS]
 
 
 class TfidfIndex:
-    """TF-IDF con tf = 1 + log(frecuencia) e idf suavizado; vectores normalizados."""
+    """Matriz TF-IDF con frecuencia logarítmica, idf suavizado y vectores normalizados."""
 
     def __init__(self, texts: list[str]) -> None:
         tokens = [tokenize(t) for t in texts]
@@ -48,7 +48,7 @@ class TfidfIndex:
         counts = np.zeros((len(token_lists), len(self.vocabulary)))
         for i, ts in enumerate(token_lists):
             for w in ts:
-                j = self.vocabulary.get(w)  # las palabras fuera del corpus se ignoran
+                j = self.vocabulary.get(w)  # los términos ajenos al corpus no puntúan
                 if j is not None:
                     counts[i, j] += 1.0
         tf = np.zeros_like(counts)
@@ -59,6 +59,6 @@ class TfidfIndex:
         return m / np.where(norms == 0, 1.0, norms)
 
     def scores(self, query: str) -> np.ndarray:
-        """Similitud coseno de la consulta con cada texto indexado (0 = sin palabras en común)."""
+        """Similitud coseno con cada texto indexado; cero si no comparten términos."""
         q = self._vectorize([tokenize(query)])[0]
         return self.matrix @ q

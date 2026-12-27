@@ -1,4 +1,4 @@
-"""Adaptador del RAG existente al puerto ContextRetriever"""
+"""Adaptadores de la base de conocimiento al puerto ``ContextRetriever``."""
 
 from __future__ import annotations
 
@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING
 
 from ..models import ContextDocument, RetrievedContext
 
-if TYPE_CHECKING:  # importar app.rag carga chromadb; el grafo no lo necesita
+if TYPE_CHECKING:  # importar app.rag carga ChromaDB, innecesario en ejecución
     from app.rag import KnowledgeBase
 
 
 class KnowledgeBaseRetriever:
-    """Recibe la KnowledgeBase que main.py crea una sola vez al arrancar."""
+    """Consulta la instancia de ``KnowledgeBase`` compartida por toda la aplicación."""
 
     def __init__(self, knowledge_base: KnowledgeBase, top_k: int | None = None) -> None:
         self._knowledge_base = knowledge_base
@@ -19,7 +19,8 @@ class KnowledgeBaseRetriever:
 
     def retrieve(self, query: str) -> RetrievedContext:
         result = self._knowledge_base.search(query, self._top_k)
-        # Solo los documentos sobre el umbral: los descartados no llegan al modelo.
+        # Los documentos bajo el umbral se excluyen: un precedente poco relacionado
+        # induciría al modelo a comparar con un caso que no corresponde.
         return RetrievedContext(
             query=result.query,
             relevant=result.relevant,
@@ -38,7 +39,11 @@ class KnowledgeBaseRetriever:
 
 
 class UnavailableRetriever:
-    """Permite que el grafo registre análisis degradados sin RAG."""
+    """Sustituye al RAG cuando no pudo iniciarse.
+
+    Al fallar en cada consulta activa el modo degradado del grafo, que limita la
+    confianza y lo deja reflejado en el resultado.
+    """
 
     def retrieve(self, query: str) -> RetrievedContext:
         raise ConnectionError("RAG no disponible")

@@ -1,4 +1,7 @@
-"""separate affected endpoint from traffic source"""
+"""Separa el origen del tráfico del equipo afectado en cada alerta.
+
+``source_ip`` admite nulos porque las alertas anteriores no registraban el origen.
+"""
 
 from typing import Sequence, Union
 

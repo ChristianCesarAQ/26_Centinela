@@ -3,8 +3,8 @@ import { Button } from "../components/ui/Button";
 import { FullScreenMessage } from "../components/ui/FullScreenMessage";
 import { useAuth } from "./useAuth";
 
-// Envuelve las rutas privadas. Con role="admin" solo deja pasar a administradores.
-// Es solo una comodidad de la interfaz: la autorización real la impone el backend.
+// Restringe el acceso a usuarios autenticados y, si se indica, a un rol concreto. Es una
+// ayuda a la navegación, no un control de seguridad: la autorización la impone el backend.
 export function ProtectedRoute({ role }) {
   const { status, user, retry } = useAuth();
   const location = useLocation();

@@ -6,13 +6,12 @@ import { fetchAllHosts, setMockHostStatus } from "./hostsService";
 
 const LIST_PAGE_SIZE = 100;
 
-// [DEMO] Copia en memoria; al recargar la página vuelve al estado inicial.
+// Estado del modo de demostración. Reside en memoria y se restablece al recargar.
 let mockState = structuredClone(mockAlerts);
 
 const fakeLatency = () => new Promise((resolve) => setTimeout(resolve, 200));
 
-// [DEMO] Imita al backend: al vencer containment_expires_at la contención
-// se revierte sola y el host vuelve a vlan-corp.
+// Reproduce en el modo de demostración la reversión por TTL que ejecuta el backend.
 function expireContainments() {
   const now = Date.now();
   for (const alert of mockState) {
@@ -124,7 +123,7 @@ export async function rejectAlert(id, { csrfToken } = {}) {
   return getAlertDetail(id);
 }
 
-// Cancela la reversión automática: la alerta sigue "contained" pero sin fecha.
+// Anula la reversión automática: el host permanece aislado hasta su liberación manual.
 export async function keepAlert(id, { actionId, csrfToken } = {}) {
   if (USE_MOCK_ALERTS) {
     await fakeLatency();

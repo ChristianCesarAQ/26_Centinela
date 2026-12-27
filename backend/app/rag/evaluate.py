@@ -1,16 +1,14 @@
-"""Evaluación de regresión del RAG de producción.
+"""Prueba de regresión de la calidad de recuperación.
 
-Ejecuta la búsqueda real (modelo + Chroma + TF-IDF + fusión) sobre las consultas
-de rag_eval/consultas_eval.json y falla si la calidad baja de los mínimos. Sirve
-para comprobar que un cambio en el corpus o en el código no empeoró la
-recuperación. El índice se arma en memoria: no toca chroma_data/.
+Ejecuta la búsqueda real sobre las consultas etiquetadas de rag_eval/ y termina con
+error si la calidad cae por debajo de los mínimos, lo que permite validar un cambio en
+el corpus, el modelo o el código. Usa un índice en memoria y no altera el persistido.
 
 Uso, desde la carpeta backend/:
     python -m app.rag.evaluate
     python -m app.rag.evaluate --min-hit1 0.6
 
-Con el corpus y las consultas del 14/10/2026 el resultado esperado es
-Hit@1 0.67, Hit@3 1.00 y MRR 0.83 (el mismo que la evaluación de rag_eval/).
+Los resultados de referencia se documentan en app/rag/README.md.
 """
 
 from __future__ import annotations
@@ -24,7 +22,7 @@ from pathlib import Path
 from .config import BACKEND_DIR, RagConfig
 from .knowledge_base import KnowledgeBase
 
-# Mensajes de consola sin tildes: la consola de Windows muestra mal el UTF-8.
+# La salida por consola omite las tildes por compatibilidad con terminales sin UTF-8.
 
 
 def main() -> int:

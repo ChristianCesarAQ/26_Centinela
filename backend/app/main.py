@@ -1,3 +1,5 @@
+"""Punto de entrada de la API: ciclo de vida, salud, ingesta de alertas y RAG."""
+
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -62,8 +64,9 @@ def build_knowledge_base() -> KnowledgeBase:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Se carga una sola vez al arrancar (modelo + índice). Si falla, el resto del
-    # backend sigue funcionando y /rag/* responde 503 explicando la causa.
+    # El modelo y el índice se cargan una única vez. Un fallo del RAG no impide el
+    # arranque: las rutas de consulta responden 503 y el agente analiza sin contexto,
+    # con la confianza limitada. La causa queda en el registro, no en la respuesta.
     app.state.kb = None
     app.state.rag_error = None
     try:
@@ -88,13 +91,13 @@ app.include_router(auth_router)
 
 @app.get("/health")
 def health():
-    """Health check de vida: confirma q proceso HTTP está funcionando"""
+    """Sonda de vida: el proceso HTTP atiende peticiones, sin evaluar dependencias."""
     return {"status": "ok"}
 
 
 @app.get("/health/ready")
 def readiness():
-    """Readiness check: confirma que la base de datos acepta conexiones"""
+    """Sonda de disponibilidad: PostgreSQL acepta conexiones."""
     try:
         with get_engine().connect() as connection:
             connection.execute(text("SELECT 1"))
@@ -152,7 +155,7 @@ def _execute_containment(
     signer: CommandSigner,
     executor: SignedCommandExecutor,
 ) -> str:
-    """Crea y ejecuta la acción de la decisión autónoma recién registrada."""
+    """Firma y ejecuta la contención de la última decisión registrada para la alerta."""
     decision_id = session.scalar(
         select(PolicyDecision.decision_id)
         .where(PolicyDecision.alert_id == alert.alert_id)
@@ -165,15 +168,17 @@ def _execute_containment(
     try:
         execute_persisted_action(session, signed_command, executor)
     except ActionExecutionError:
-        # execute_persisted_action ya dejó la acción como failed; se confirma igual.
+        # La acción ya consta como failed. No se propaga el error para que el llamador
+        # confirme la transacción y el intento fallido quede auditado.
         log.exception("Falló la contención de la alerta %s", alert.alert_id)
         return "failed"
     return "executed"
 
 
 async def _alert_from_body(request: Request) -> AnomalyAlert:
-    # AnomalyAlert es estricto: FastAPI lo validaría ya decodificado y rechazaría
-    # las fechas ISO. Validado desde JSON, el modo estricto sí las acepta.
+    # AnomalyAlert usa el modo estricto de Pydantic, que solo admite fechas ISO 8601
+    # y UUID en texto cuando valida JSON. FastAPI validaría el cuerpo ya convertido a
+    # objetos de Python y rechazaría alertas correctas.
     try:
         return AnomalyAlert.model_validate_json(await request.body())
     except ValidationError as error:
@@ -184,7 +189,7 @@ async def _alert_from_body(request: Request) -> AnomalyAlert:
 
 
 def _register_alert(session: Session, alert: AnomalyAlert) -> AnomalyAlert:
-    """Guarda una alerta nueva o recupera la que quedó con un análisis fallido."""
+    """Persiste la alerta o retoma la existente si su análisis anterior falló."""
     if save_alert(session, alert):
         return alert
     retry_id = find_retryable_alert_id(session, alert)
@@ -193,7 +198,8 @@ def _register_alert(session: Session, alert: AnomalyAlert) -> AnomalyAlert:
             status_code=409,
             detail="La alerta ya existe o duplica una ventana procesada",
         )
-    # Un reenvío puede traer otro UUID para la misma ventana.
+    # La identidad de una alerta es su ventana, no su UUID: un reenvío puede traer otro
+    # identificador y debe continuar sobre el registro original.
     return alert.model_copy(update={"alert_id": retry_id})
 
 
@@ -202,7 +208,14 @@ dependencies=[Depends(require_sensor)],
 responses={204: {"description": "Alerta suprimida por pertenecer a un host protegido."}})
 
 def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
-    """Guarda la alerta, la analiza, registra el resultado y contiene si procede."""
+    """Procesa una alerta del sensor: clasificación, análisis, decisión y contención.
+
+    Se descartan sin registrarse las alertas dirigidas a un host protegido o no
+    registrado y las originadas por un host protegido. Las que no alcanzan el umbral de
+    análisis se registran sin consultar al modelo. El resto pasa por el agente y el motor
+    de políticas, y solo una decisión autónoma desencadena la contención dentro de la
+    misma petición.
+    """
     try:
         with Session(get_engine()) as inventory_session:
             sensor_id = inventory_session.scalar(
@@ -301,8 +314,8 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
             except ValueError as error:
                 log.error("Configuración inválida para procesar alerta: %s", error)
                 raise HTTPException(status_code=503, detail="Agente no disponible") from error
-            # Se valida antes de guardar nada: sin firma ni ejecutor no se podría
-            # contener una decisión autónoma ya registrada.
+            # La firma y el ejecutor se comprueban antes de persistir: así ninguna
+            # decisión autónoma queda registrada sin medios para ejecutarla.
             try:
                 signer = CommandSigner.from_env()
                 executor = _build_mcp_executor(signer)
@@ -310,8 +323,8 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
                 log.error("Configuración MCP inválida para procesar alerta: %s", error)
                 raise HTTPException(
                     status_code=503, detail="Contención MCP no disponible") from error
-            # Se confirma antes de llamar al modelo para no retener una conexión
-            # durante esa llamada.
+            # La alerta se confirma antes de invocar al modelo para no mantener abierta
+            # una transacción durante una llamada externa de varios segundos.
             with session.begin():
                 alert = _register_alert(session, alert)
             record = agent.analyze(alert)
@@ -345,7 +358,7 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
     except HTTPException:
         raise
     except InvalidAlertTransition as error:
-        # Otro análisis simultáneo de la misma alerta terminó primero.
+        # Un análisis concurrente de la misma alerta registró antes su decisión.
         raise HTTPException(status_code=409, detail="La alerta ya fue procesada") from error
     except ActionAuthorizationError as error:
         log.error("Acción de contención no autorizada: %s", error)

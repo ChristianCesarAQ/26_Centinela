@@ -2,4 +2,4 @@ from sqlalchemy.orm import DeclarativeBase
 
 
 class Base(DeclarativeBase):
-    pass
+    """Base declarativa cuyos metadatos usa Alembic para gestionar el esquema."""

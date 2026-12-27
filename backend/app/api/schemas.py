@@ -1,6 +1,7 @@
-"""Modelos de entrada y salida para la API operativa,
-los contratos públicos de paginación, consulta de incidentes y revisión
-humana, manteniendo separada la serialización HTTP de los modelos de dominio.
+"""Contratos HTTP de la API operativa.
+
+Se mantienen separados de los modelos de persistencia para que el esquema de la base
+de datos pueda evolucionar sin alterar las respuestas públicas.
 """
 
 from __future__ import annotations

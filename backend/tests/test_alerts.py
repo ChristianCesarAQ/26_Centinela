@@ -1,4 +1,4 @@
-"""Pruebas del contrato de alertas, sin servicios externos"""
+"""Pruebas del contrato de alertas, sin servicios externos."""
 
 import unittest
 from datetime import datetime, timezone

@@ -1,4 +1,4 @@
-"""distinguir hosts registrados de hosts vistos en alertas"""
+"""Distingue los hosts del inventario de las IP observadas en alertas."""
 
 from typing import Sequence, Union
 

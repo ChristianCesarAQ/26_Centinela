@@ -1,13 +1,16 @@
-"""Fusión de rankings por Reciprocal Rank Fusion (Cormack et al., 2009).
+"""Fusión de rankings mediante Reciprocal Rank Fusion (Cormack et al., 2009).
 
-Reglas, las mismas que produjeron los resultados de rag_eval/:
-  * Cada documento suma 1 / (k + posición) en cada ranking donde aparece.
-  * Solo votan los documentos con similitud > 0: un documento sin ninguna
-    palabra en común con la consulta no recibe voto léxico (así no depende
-    del orden arbitrario de los empates en cero).
-  * Si RRF empata, decide CombSUM: promedio de las similitudes normalizadas
-    mín-máx sobre todos los documentos de cada ranking (ceros incluidos).
-  * Último desempate: el id del documento, para que el orden sea determinista.
+RRF combina posiciones en lugar de puntuaciones, lo que permite unir similitudes
+léxicas y semánticas, cuyas escalas no son comparables. Criterios aplicados:
+
+  * Un documento suma 1 / (k + posición) en cada ranking en el que participa.
+  * Solo participa si su similitud es mayor que cero. De lo contrario, los documentos
+    sin términos en común puntuarían según un orden arbitrario.
+  * Los empates se resuelven con CombSUM, el promedio de las similitudes con
+    normalización mín-máx, y en última instancia por identificador, de modo que el
+    resultado es siempre determinista.
+
+Son los mismos criterios empleados en rag_eval/; modificarlos invalida sus resultados.
 """
 
 from __future__ import annotations
@@ -21,17 +24,13 @@ def _minmax(scores: dict[str, float]) -> dict[str, float]:
 
 
 def rrf_fuse(rankings: list[dict[str, float]], k: int = 60) -> list[tuple[str, float]]:
-    """Fusiona varios rankings {documento: similitud}.
-
-    Devuelve [(documento, puntaje_rrf)] ordenado de mejor a peor. Un documento
-    ausente de un ranking no suma nada en él.
-    """
+    """Combina rankings ``{documento: similitud}`` en una lista ordenada por relevancia."""
     docs = sorted({d for r in rankings for d in r})
     positions = []
     for r in rankings:
         voters = sorted((d for d in r if r[d] > 0), key=lambda d: (-r[d], d))
         positions.append({d: i for i, d in enumerate(voters, 1)})
-    # Redondeo para que dos sumas iguales no difieran por error de punto flotante.
+    # El redondeo evita que el error de coma flotante rompa un empate real.
     rrf = {d: round(sum(1.0 / (k + p[d]) for p in positions if d in p), 12) for d in docs}
     normalized = [_minmax(r) for r in rankings]
     combsum = {d: sum(n.get(d, 0.0) for n in normalized) / len(rankings) for d in docs}

@@ -19,8 +19,8 @@ const statusOptions = [
   "reverted",
 ];
 
-// Recibe lo que devuelve useAlerts(); App.jsx lo llama una sola vez para que
-// el contador del Sidebar y esta pantalla compartan los mismos datos.
+// Recibe el estado de useAlerts() desde PanelLayout, que lo comparte con el contador de la
+// barra lateral para que ambos muestren siempre los mismos datos.
 export function AlertsPage({
   alerts,
   loading,

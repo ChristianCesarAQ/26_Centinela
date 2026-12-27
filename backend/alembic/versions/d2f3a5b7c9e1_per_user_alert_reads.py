@@ -1,4 +1,4 @@
-"""persistir lectura de alertas por usuario"""
+"""Registra qué alertas ha leído cada usuario."""
 
 from typing import Sequence, Union
 

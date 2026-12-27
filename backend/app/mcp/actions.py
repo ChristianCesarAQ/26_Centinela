@@ -1,4 +1,10 @@
-"""Persistencia transaccional de acciones autorizadas."""
+"""Ciclo de vida de las acciones de contención: creación, ejecución y liberación.
+
+Las operaciones que cambian el estado de una acción bloquean su fila
+(``SELECT ... FOR UPDATE``), de modo que la API y el proceso de TTL no puedan actuar
+a la vez sobre la misma contención. Ninguna confirma la transacción: el límite
+transaccional pertenece al llamador.
+"""
 
 from __future__ import annotations
 
@@ -25,11 +31,11 @@ from .signing import CommandSigner
 
 
 class ActionAuthorizationError(ValueError):
-    """La decisión no permite crear o repetir una acción."""
+    """El estado de la decisión, la alerta o la acción no permite la operación."""
 
 
 class ActionReleaseError(RuntimeError):
-    """Una acción expirada no pudo revertirse"""
+    """Una contención expirada no pudo revertirse."""
 
 
 def create_signed_action(
@@ -39,6 +45,13 @@ def create_signed_action(
     clock=lambda: datetime.now(timezone.utc),
     allow_reviewed: bool = False,
 ) -> tuple[Action, object]:
+    """Registra una acción pendiente y devuelve el comando firmado que la autoriza.
+
+    Vuelve a comprobar la autorización contra PostgreSQL en lugar de confiar en el
+    llamador: la decisión debe ser autónoma o, con ``allow_reviewed``, contar con una
+    revisión humana aprobada. Cada decisión admite una sola acción y un host protegido
+    nunca puede ser su objetivo.
+    """
     decision = session.scalar(
         select(PolicyDecision)
         .join(Host, Host.host_id == PolicyDecision.target_host_id)
@@ -108,10 +121,13 @@ def execute_persisted_action(
     signed_command: SignedActionCommand,
     executor: SignedCommandExecutor,
 ) -> ExecutionResult:
-    """Ejecuta una acción pendiente y sincroniza su resultado con PostgreSQL.
+    """Ejecuta una acción pendiente y refleja el resultado en PostgreSQL.
 
-    El llamador debe confirmar la sesión incluso cuando captura
-    ``ActionExecutionError`` para conservar el estado ``failed``.
+    Exigir el estado ``pending`` hace que cada comando sea de un solo uso: repetir un
+    comando con firma válida no vuelve a ejecutar la contención.
+
+    Si se propaga ``ActionExecutionError``, el llamador debe confirmar igualmente la
+    transacción; de lo contrario se perdería el estado ``failed`` y su auditoría.
     """
     command = signed_command.command
     action = session.scalar(
@@ -170,7 +186,12 @@ def release_action(
     user_id: int,
     clock=lambda: datetime.now(timezone.utc),
 ) -> tuple[Action | None, ActionExecutionError | None]:
-    """Libera una acción contenida; conserva el fallo para que pueda reintentarse."""
+    """Libera una contención activa a petición de un administrador.
+
+    Un fallo del adaptador se devuelve en lugar de lanzarse, para que el llamador
+    pueda confirmar el evento de auditoría. La acción permanece ``executed`` y admite
+    un nuevo intento. Liberar una acción ya liberada no tiene efecto.
+    """
     action = session.scalar(
         select(Action).where(Action.action_id == action_id).with_for_update()
     )
@@ -229,7 +250,11 @@ def keep_action(
     user_id: int,
     clock=lambda: datetime.now(timezone.utc),
 ) -> Action | None:
-    """Desactiva el TTL automático de una acción ejecutada."""
+    """Mantiene la contención hasta su liberación manual, anulando el TTL.
+
+    Se rechaza si el TTL ya venció: en ese punto la liberación corresponde al proceso
+    de reversión y aceptarla crearía una carrera entre ambos.
+    """
     action = session.scalar(
         select(Action).where(Action.action_id == action_id).with_for_update()
     )
@@ -271,10 +296,10 @@ def release_expired_actions(
     releaser,
     clock=lambda: datetime.now(timezone.utc),
 ) -> int:
-    """Revierte acciones ejecutadas cuyo TTL terminó.
+    """Libera las contenciones con el TTL vencido y devuelve cuántas se revirtieron.
 
-    La acción permanece ``executed`` si el adaptador no logra revertirla, para
-    que el siguiente ciclo pueda reintentarlo sin ocultar el fallo.
+    Si el adaptador falla, la acción conserva el estado ``executed`` y el siguiente
+    ciclo la reintenta. Cada intento fallido queda en la auditoría.
     """
     now = clock().astimezone(timezone.utc)
     actions = session.scalars(
@@ -326,6 +351,11 @@ def release_expired_actions(
 
 
 def _container_id(result: str | None) -> str | None:
+    """Recupera el contenedor aislado a partir del resultado de la ejecución.
+
+    En cuarentena el host tiene otra dirección, por lo que la IP del inventario no
+    sirve para localizarlo. Una ejecución simulada no registra contenedor.
+    """
     if not result:
         return None
     match = re.search(r"(?:^|; )container=([^;]+)", result)

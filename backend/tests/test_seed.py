@@ -1,4 +1,4 @@
-"""Pruebas del archivo de inventario, sin base de datos"""
+"""Pruebas de validación del inventario, sin base de datos."""
 
 import json
 import unittest

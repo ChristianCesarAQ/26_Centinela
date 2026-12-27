@@ -1,4 +1,8 @@
-"""Configuración de autenticación: siempre desde el entorno, nunca en el código."""
+"""Configuración de autenticación, leída del entorno y validada de forma estricta.
+
+Las combinaciones inseguras se rechazan en lugar de corregirse en silencio, para que
+un error de despliegue sea visible desde el principio.
+"""
 
 from __future__ import annotations
 
@@ -13,7 +17,7 @@ MIN_SENSOR_KEY_LENGTH = 32
 
 
 def _flag(name: str, default: bool) -> bool:
-    """Solo acepta 'true' o 'false' (como MCP_DRY_RUN: ante la duda, falla)."""
+    """Interpreta un booleano; un valor ambiguo es un error, no un ``false`` implícito."""
     raw = os.environ.get(name, "").strip().casefold()
     if raw == "":
         return default
@@ -45,6 +49,11 @@ class AuthSettings:
 
 
 def load_settings() -> AuthSettings:
+    """Lee y valida la configuración; lanza ``ValueError`` si no es segura.
+
+    HTTP solo se admite en la máquina local. Fuera de ella se exigen orígenes HTTPS y
+    cookies ``Secure``, ya que la sesión viajaría en claro.
+    """
     try:
         ttl = int(os.environ.get("AUTH_SESSION_TTL_HOURS", "").strip() or "8")
     except ValueError as error:

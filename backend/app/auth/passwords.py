@@ -1,4 +1,4 @@
-"""Contraseñas con Argon2id. Nunca se guardan ni se registran en claro."""
+"""Almacenamiento y verificación de contraseñas con Argon2id."""
 
 from __future__ import annotations
 
@@ -6,13 +6,14 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 MIN_LENGTH = 12
-MAX_LENGTH = 128  # acota el trabajo de Argon2 ante entradas enormes
+MAX_LENGTH = 128  # evita que una entrada desmesurada agote recursos al calcular el hash
 
-# PasswordHasher() usa Argon2id con los parámetros por defecto de la librería.
+# Se adoptan los parámetros recomendados por la biblioteca. Si cambian en una versión
+# posterior, needs_rehash permite actualizar cada hash en el siguiente acceso.
 _hasher = PasswordHasher()
 
-# Si el correo no existe se verifica contra este hash ficticio, para que la
-# respuesta tarde lo mismo y no revele qué correos están registrados.
+# Hash con el que se compara cuando la cuenta no existe. Iguala el tiempo de respuesta
+# e impide deducir qué correos están registrados.
 _DUMMY_HASH = _hasher.hash("centinela-contraseña-ficticia")
 
 
@@ -27,6 +28,7 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(stored_hash: str | None, password: str) -> bool:
+    """Verifica la contraseña con un coste equivalente exista o no la cuenta."""
     try:
         _hasher.verify(stored_hash or _DUMMY_HASH, password)
     except (VerificationError, InvalidHashError):

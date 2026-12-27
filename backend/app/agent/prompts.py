@@ -1,4 +1,8 @@
-"""Textos que se envían al RAG y al modelo"""
+"""Construcción de la consulta al RAG y de los prompts del modelo.
+
+Las instrucciones del prompt orientan la respuesta, pero no son un control de
+seguridad: los límites se hacen cumplir en ``LLMAssessment`` y en el motor de políticas.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +13,11 @@ from .models import RetrievedContext
 
 
 def build_rag_query(alert: AnomalyAlert, config: AgentConfig) -> str:
-    """Describe la alerta con el vocabulario de los incidentes del corpus."""
+    """Describe la alerta con el vocabulario del corpus.
+
+    La búsqueda híbrida depende en parte de coincidencias léxicas, por lo que la
+    redacción sigue la de los incidentes documentados.
+    """
     f = alert.features
     seconds = (alert.window_end - alert.window_start).total_seconds()
     return (

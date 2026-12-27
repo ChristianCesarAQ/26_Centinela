@@ -1,12 +1,9 @@
-// [DEMO] Datos de ejemplo.
-// Campos:
-//   id           identificador único del host
-//   name         nombre del contenedor
-//   ip           dirección IP ("host" si es el equipo anfitrión)
-//   segments     redes en las que está conectado
+// Hosts ficticios para el modo de demostración; las direcciones no corresponden al
+// laboratorio.
+//   ip           "host" identifica al equipo anfitrión, que comparte su red
 //   status       "normal" | "quarantined"
-//   last_score   último puntaje de anomalía (0 a 1)
-//   whitelisted  true si está en la lista blanca (nunca se aísla)
+//   last_score   último score de anomalía, entre 0 y 1
+//   whitelisted  el host está protegido y nunca se aísla
 
 export const mockHosts = [
   {
@@ -46,8 +43,6 @@ export const mockHosts = [
     whitelisted: true,
   },
   {
-    
-    // Esta IP es inventada solo para la demostración.
     id: "frontend",
     name: "frontend",
     ip: "172.18.0.3",

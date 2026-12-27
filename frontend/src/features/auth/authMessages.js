@@ -1,5 +1,5 @@
-// Tras el flujo de Google, el backend redirige a /login?error=<código>.
-// Solo se muestran mensajes de esta lista: nunca texto tomado de la URL.
+// Mensajes para los códigos que el backend añade a /login?error=<código>. El contenido de
+// la URL nunca se muestra: un enlace manipulado podría presentar un texto engañoso.
 const GOOGLE_ERRORS = {
   google_not_configured: "El acceso con Google aún no está configurado.",
   google_denied: "Cancelaste el acceso con Google.",
