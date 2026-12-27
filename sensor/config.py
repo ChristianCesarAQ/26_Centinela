@@ -5,6 +5,12 @@ from pathlib import Path
 
 # Los valores por defecto corresponden al laboratorio de docker-compose.yml.
 INTERFACE = os.environ.get("SENSOR_INTERFACE") or "br-vlancorp"
+# Expresión BPF. Excluye las peticiones que el sensor y el panel hacen a la API desde el
+# propio equipo anfitrión; el resto del tráfico hacia el backend sí se vigila.
+CAPTURE_FILTER = (
+    os.environ.get("SENSOR_CAPTURE_FILTER")
+    or "ip and not (host 172.30.0.1 and host 172.30.0.2 and tcp port 8000)"
+)
 BACKEND_URL = os.environ.get("BACKEND_URL") or "http://localhost:8000"
 SENSOR_ID = os.environ.get("SENSOR_ID") or "sensor-lab"
 API_KEY = os.environ.get("SENSOR_API_KEY") or None
