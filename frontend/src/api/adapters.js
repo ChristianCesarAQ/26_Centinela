@@ -56,6 +56,8 @@ export function alertDetailFromApi(detail, { hostsById, contextDoc } = {}) {
     reasoning: analysis?.rationale ?? base.reasoning,
     analysis_status: analysis?.status ?? null,
     analysis_errors: analysis?.errors ?? [],
+    failure_reason:
+      detail.history?.find((item) => item.new_status === "analysis_failed")?.reason ?? null,
     confidence: analysis?.confidence ?? detail.decision?.confidence ?? null,
     context_doc_ids: analysis?.context_doc_ids ?? [],
     // El RAG devuelve documentos completos, por lo que no existe un índice de fragmento.

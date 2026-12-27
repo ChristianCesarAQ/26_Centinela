@@ -12,16 +12,22 @@ import { ScoreScale } from "./ScoreScale";
 
 const evidenceClass = "mb-3 rounded-md bg-surface-2 px-3 py-2.5 text-sm";
 
-export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert }) {
+export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert, onRetry }) {
   const status = statusInfo(alert.status);
   const context = alert.retrieved_context;
   const decision = alert.decision;
   const policyChecks = alert.policy_checks ?? [];
   const reasoning =
     alert.reasoning ??
-    (alert.analysis_status === "failed"
-      ? "El análisis con IA no pudo completarse."
-      : "No hay razonamiento disponible para esta alerta.");
+    (alert.status === "received"
+      ? "La alerta está en la cola de análisis."
+      : alert.status === "analysis_failed"
+        ? "El análisis con IA no pudo completarse."
+        : "No hay razonamiento disponible para esta alerta.");
+  // Un intento fallido no es definitivo mientras la alerta siga en la cola.
+  const analysisErrors = alert.analysis_errors?.length
+    ? alert.analysis_errors
+    : [alert.failure_reason].filter(Boolean);
 
   return (
     <Card className="p-5">
@@ -92,11 +98,11 @@ export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert
 
           <h3 className="mb-2 text-sm font-semibold">Razonamiento</h3>
           <div className={evidenceClass}>{reasoning}</div>
-          {alert.analysis_status === "failed" && alert.analysis_errors?.length > 0 && (
+          {alert.status === "analysis_failed" && analysisErrors.length > 0 && (
             <div role="status" className={`${evidenceClass} text-danger`}>
               <p className="font-semibold">Detalle del fallo</p>
               <ul className="list-disc pl-5">
-                {alert.analysis_errors.map((error, index) => (
+                {analysisErrors.map((error, index) => (
                   <li key={`${index}-${error}`}>{error}</li>
                 ))}
               </ul>
@@ -149,6 +155,7 @@ export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert
         onReject={onReject}
         onKeep={onKeep}
         onRevert={onRevert}
+        onRetry={onRetry}
       />
     </Card>
   );

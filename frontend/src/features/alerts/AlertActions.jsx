@@ -6,7 +6,7 @@ import { ContainmentCountdown } from "./ContainmentCountdown";
 const busyClass = "disabled:cursor-wait disabled:opacity-50";
 const rowClass = "mt-5 flex flex-wrap items-center gap-2.5 border-t border-line pt-4";
 
-export function AlertActions({ alert, busy, onApprove, onReject, onKeep, onRevert }) {
+export function AlertActions({ alert, busy, onApprove, onReject, onKeep, onRevert, onRetry }) {
   if (alert.status === "pending_approval") {
     return (
       <div className={rowClass}>
@@ -59,6 +59,24 @@ export function AlertActions({ alert, busy, onApprove, onReject, onKeep, onRever
             Contención confirmada, sin reversión automática
           </span>
         )}
+      </div>
+    );
+  }
+
+  if (alert.status === "analysis_failed") {
+    return (
+      <div className={rowClass}>
+        <Button
+          variant="primary"
+          disabled={busy}
+          className={busyClass}
+          onClick={() => onRetry(alert.id)}
+        >
+          Reintentar análisis
+        </Button>
+        <span className="text-[13.5px] text-muted md:ml-auto">
+          Se agotaron los intentos automáticos
+        </span>
       </div>
     );
   }

@@ -19,6 +19,8 @@ const EVENT_LABELS = {
   action_ttl_disabled: "Vencimiento de contención desactivado",
   admin_bootstrapped: "Administrador inicial creado",
   alert_received: "Alerta recibida",
+  analysis_failed: "Análisis fallido",
+  analysis_retried: "Análisis reintentado",
   auth_google_login: "Inicio de sesión con Google",
   auth_google_registered: "Registro con Google",
   auth_login: "Inicio de sesión",
