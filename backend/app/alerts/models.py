@@ -33,7 +33,11 @@ class FlowFeatures(BaseModel):
 
 
 class AnomalyAlert(BaseModel):
-    """Tráfico anómalo desde ``source_ip`` hacia el equipo afectado, ``target_ip``."""
+    """Actividad anómala iniciada por ``source_ip``.
+
+    ``target_ip`` es su destino principal. Las métricas y el score describen toda la
+    actividad del origen durante la ventana, aunque alcance a otros equipos.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True)
 

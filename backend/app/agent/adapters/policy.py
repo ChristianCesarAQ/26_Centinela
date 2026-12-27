@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.repository import recent_autonomous_decision_times
+from app.db.models import Host
+from app.db.repository import is_contained, recent_autonomous_decision_times
 from app.policy import ActionProposal, PolicyConfig, PolicyDecision, PolicyEngine
 
 from ..ports import utc_now
@@ -40,4 +42,9 @@ class PostgreSQLPolicyEvaluator:
         self._session.execute(select(func.pg_advisory_xact_lock(_AUTONOMOUS_LIMIT_LOCK)))
         since = self._clock() - timedelta(hours=self.config.action_window_hours)
         recent = recent_autonomous_decision_times(self._session, since)
+        host_id = self._session.scalar(
+            select(Host.host_id).where(Host.hostname == proposal.host_id)
+        )
+        if host_id is not None and is_contained(self._session, host_id):
+            proposal = replace(proposal, already_contained=True)
         return PolicyEngine(self.config, recent, self._clock).evaluate(proposal)

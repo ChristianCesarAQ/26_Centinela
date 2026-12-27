@@ -111,7 +111,7 @@ autorización por sí mismo. La autorización se valida además contra
 2. La alerta asociada está en estado `approved`.
 3. La decisión es `autonomous`.
 4. No existe otra acción para la decisión.
-5. El host existe y no está protegido.
+5. El host está registrado, no está protegido y no está ya aislado.
 6. Se genera un nonce aleatorio.
 7. Se crea y firma el `ActionCommand`.
 8. Se guarda `Action` en estado `pending`.

@@ -21,7 +21,7 @@ class AgentState(TypedDict, total=False):
 
     # Resultados parciales: cada nodo incorpora los suyos.
     alert: AnomalyAlert
-    host: HostInfo  # equipo afectado
+    host: HostInfo  # origen de la actividad
     context: RetrievedContext
     rag_available: bool
     assessment: LLMAssessment | None  # None si no hay un modelo configurado

@@ -8,6 +8,8 @@ from ipaddress import ip_address
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.alerts import classify_host
+from app.config import NetworkSettings
 from app.db.models import Host
 
 from ..models import HostInfo
@@ -16,8 +18,7 @@ from ..models import HostInfo
 class StaticHostInventory:
     """Inventario en memoria, útil para pruebas y demostraciones.
 
-    Una IP desconocida se informa como inexistente y el motor de políticas rechaza la
-    propuesta. Los hosts protegidos deben figurar con el nombre que emplea la política;
+    Los hosts protegidos deben figurar con el nombre que emplea la política;
     de lo contrario, su lista de protección no los reconocería.
     """
 
@@ -26,6 +27,7 @@ class StaticHostInventory:
         hosts: Mapping[str, str],
         protected_hosts: Iterable[str] = (),
     ) -> None:
+        self._internal_networks = NetworkSettings().internal_networks
         self._hosts: dict[str, str] = {}
         self._protected = {str(ip_address(ip)) for ip in protected_hosts}
         for ip, name in hosts.items():
@@ -39,8 +41,12 @@ class StaticHostInventory:
         return HostInfo(
             ip=normalized_ip,
             name=name,
-            exists=name is not None,
-            is_protected=normalized_ip in self._protected,
+            kind=classify_host(
+                normalized_ip,
+                registered=name is not None,
+                protected=normalized_ip in self._protected,
+                internal_networks=self._internal_networks,
+            ),
         )
 
 
@@ -49,20 +55,24 @@ class PostgreSQLHostInventory:
 
     def __init__(self, session: Session) -> None:
         self._session = session
+        self._internal_networks = NetworkSettings().internal_networks
 
     def resolve(self, ip: str) -> HostInfo:
         normalized_ip = str(ip_address(ip))
         host = self._session.scalar(select(Host).where(Host.ip_address == normalized_ip))
         # save_alert inserta cualquier IP que observa, por lo que figurar en la tabla no
         # acredita al host. Solo el inventario puede marcarlo como registrado.
-        if host is None or not host.is_registered:
-            return HostInfo(ip=normalized_ip, exists=False)
+        registered = host is not None and host.is_registered
         return HostInfo(
             ip=normalized_ip,
-            host_id=host.host_id,
-            name=host.hostname,
-            exists=True,
-            is_protected=host.is_protected,
+            host_id=host.host_id if registered else None,
+            name=host.hostname if registered else None,
+            kind=classify_host(
+                normalized_ip,
+                registered=registered,
+                protected=registered and host.is_protected,
+                internal_networks=self._internal_networks,
+            ),
         )
 
 

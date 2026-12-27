@@ -3,6 +3,7 @@
 import unittest
 from datetime import UTC, datetime, timedelta
 
+from app.alerts import HostKind
 from app.policy import (
     ActionProposal,
     DecisionType,
@@ -21,7 +22,6 @@ def proposal(**overrides):
         "confidence": 0.9,
         "ttl_min": None,
         "reversible": True,
-        "host_exists": True,
         "observed_at": NOW,
     }
     values.update(overrides)
@@ -57,21 +57,42 @@ class PolicyEngineTests(unittest.TestCase):
                 result = self.engine().evaluate(proposal(anomaly_score=score, confidence=None))
                 self.assertEqual(result.decision.type, expected)
 
-    def test_protected_host_is_rejected_without_model_assessment(self):
-        result = self.engine().evaluate(proposal(host_protected=True, confidence=None))
-        self.assertEqual(result.decision.type, DecisionType.REJECTED)
+    def test_origin_that_cannot_be_isolated_is_escalated(self):
+        for kind, reason in (
+            (HostKind.PROTECTED, "protegido"),
+            (HostKind.UNREGISTERED, "inventario"),
+            (HostKind.EXTERNAL, "firewall"),
+        ):
+            for confidence in (0.9, None):
+                with self.subTest(kind=kind, confidence=confidence):
+                    result = self.engine().evaluate(proposal(host_kind=kind, confidence=confidence))
+                    self.assertEqual(result.decision.type, DecisionType.ESCALATED)
+                    self.assertIn(reason, result.decision.reason)
 
-    def test_protected_host_is_always_rejected(self):
-        result = self.engine().evaluate(proposal(host_id="backend", confidence=1.0))
-        self.assertEqual(result.decision.type, DecisionType.REJECTED)
-        self.assertIn("protegida", result.decision.reason)
+    def test_model_cannot_dismiss_an_anomaly_in_a_protected_host(self):
+        for kind, expected in (
+            (HostKind.PROTECTED, DecisionType.ESCALATED),
+            (HostKind.UNREGISTERED, DecisionType.LOG_ONLY),
+            (HostKind.EXTERNAL, DecisionType.LOG_ONLY),
+        ):
+            with self.subTest(kind=kind):
+                result = self.engine().evaluate(proposal(host_kind=kind, confidence=0.1))
+                self.assertEqual(result.decision.type, expected)
 
-    def test_inventory_protected_host_is_always_rejected(self):
-        result = self.engine().evaluate(
-            proposal(host_id="client-a", confidence=1.0, host_protected=True)
-        )
-        self.assertEqual(result.decision.type, DecisionType.REJECTED)
-        self.assertIn("inventario", result.decision.reason)
+    def test_low_score_is_not_escalated(self):
+        result = self.engine().evaluate(proposal(host_kind=HostKind.PROTECTED, anomaly_score=0.39))
+        self.assertEqual(result.decision.type, DecisionType.LOG_ONLY)
+
+    def test_policy_list_protects_hosts_regardless_of_the_inventory(self):
+        for name in ("backend", "BACKEND", " backend "):
+            with self.subTest(name=name):
+                result = self.engine().evaluate(proposal(host_id=name, confidence=1.0))
+                self.assertEqual(result.decision.type, DecisionType.ESCALATED)
+
+    def test_contained_origin_is_only_logged(self):
+        result = self.engine().evaluate(proposal(already_contained=True))
+        self.assertEqual(result.decision.type, DecisionType.LOG_ONLY)
+        self.assertIn("ya está aislado", result.decision.reason)
 
     def test_medium_confidence_requires_approval(self):
         result = self.engine().evaluate(proposal(confidence=0.70))
@@ -107,7 +128,7 @@ class PolicyEngineTests(unittest.TestCase):
         invalid = (
             proposal(action="delete_host"),
             proposal(host_id=""),
-            proposal(host_exists=False),
+            proposal(already_contained=1),
             proposal(anomaly_score=1.1),
             proposal(confidence=-0.1),
             proposal(ttl_min=31),
@@ -125,14 +146,6 @@ class PolicyEngineTests(unittest.TestCase):
         self.assertEqual(result.decision.type, DecisionType.AUTONOMOUS)
         self.assertEqual(result.decision.ttl_min, 30)
 
-    def test_protected_host_matching_is_case_insensitive(self):
-        result = self.engine().evaluate(proposal(host_id="BACKEND"))
-        self.assertEqual(result.decision.type, DecisionType.REJECTED)
-
-    def test_protected_host_matching_ignores_surrounding_whitespace(self):
-        result = self.engine().evaluate(proposal(host_id=" backend "))
-        self.assertEqual(result.decision.type, DecisionType.REJECTED)
-
     def test_non_finite_scores_are_rejected(self):
         for value in (float("nan"), float("inf"), float("-inf")):
             with self.subTest(value=value):
@@ -145,7 +158,7 @@ class PolicyEngineTests(unittest.TestCase):
             proposal(confidence=True),
             proposal(ttl_min=True),
             proposal(reversible=1),
-            proposal(host_exists="yes"),
+            proposal(host_kind="registered"),
         )
         for candidate in invalid:
             with self.subTest(candidate=candidate):

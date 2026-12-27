@@ -23,7 +23,7 @@ registrar_resultado ◄───────────────────
 
 | Nodo | Qué hace |
 |---|---|
-| `recibir_alerta` | Valida el contrato `AnomalyAlert` (instancia, JSON o dict) y resuelve el host en el inventario |
+| `recibir_alerta` | Valida el contrato `AnomalyAlert` (instancia, JSON o dict) y resuelve el origen en el inventario |
 | `consultar_rag` | Describe la alerta en lenguaje natural y busca incidentes y políticas |
 | `analizar` | Envía alerta + contexto al modelo y valida la respuesta con `LLMAssessment` |
 | `generar_propuesta` | Construye la `ActionProposal` con datos confiables |
@@ -36,9 +36,9 @@ registrar_resultado ◄───────────────────
 - La respuesta se valida con `LLMAssessment` (`strict`, `extra="forbid"`):
   campos desconocidos, acciones distintas de `quarantine_host`, confianza fuera
   de `[0, 1]`, tipos incorrectos o texto que no sea JSON se rechazan.
-- El modelo **no elige el host, el score ni la reversibilidad**. El endpoint
-  objetivo es `target_ip` de la alerta, resuelto en el inventario; el score sale
-  de la alerta y `reversible` es siempre `True`. El modelo solo aporta
+- El modelo **no elige el host, el score ni la reversibilidad**. El
+  objetivo es siempre el origen de la alerta (`source_ip`), clasificado según el
+  inventario; el score sale de la alerta y `reversible` es siempre `True`. El modelo solo aporta
   confianza, TTL, justificación y precedentes.
 - Los `precedent_ids` deben estar entre los documentos que devolvió el RAG; si
   el modelo cita uno inventado, la respuesta se rechaza.
@@ -79,19 +79,30 @@ adaptadores de PostgreSQL; los demás sirven para pruebas y demostraciones.
 | `HostInventory` | `PostgreSQLHostInventory` | `StaticHostInventory` (mapa IP → nombre) |
 | `AnalysisRecorder` | `PostgreSQLAnalysisRecorder` | `LoggingAnalysisRecorder` / `InMemoryAnalysisRecorder` |
 
-### Inventario: endpoint afectado, IP y nombre
+### A quién se aísla
 
-`AnomalyAlert` distingue `source_ip` (origen del tráfico) y `target_ip`
-(endpoint afectado). La cuarentena solo puede dirigirse a `target_ip`, resuelta
-en el inventario; el origen puede ser externo y no necesita estar inventariado.
-El inventario traduce la IP objetivo al nombre canónico que compara el Policy
-Engine (`gateway`, `dns`, `backend`, `sensor`). Si el endpoint objetivo no está
-registrado, la política lo rechaza; los endpoints protegidos también deben
-figurar en el inventario con su IP.
+`AnomalyAlert` distingue `source_ip`, que inició la actividad, y `target_ip`, su
+destino principal. La contención se aplica solo al **origen**. Aislar al destino
+permitiría a un atacante desconectar un servidor con solo escanearlo.
 
-Esta acción aísla el endpoint afectado de `vlan-corp`; no bloquea el origen
-remoto. Bloquear una fuente externa requeriría una integración de firewall o de
-perímetro distinta al ejecutor Docker de cuarentena.
+| Origen | Decisión con evidencia suficiente |
+|---|---|
+| Interno, registrado | Aislamiento autónomo o con aprobación |
+| Protegido | Se escala con prioridad crítica: nunca se aísla y puede estar comprometido |
+| Interno, no registrado | Se escala con prioridad alta: hay que identificarlo |
+| Externo | Se escala con la recomendación de bloquearlo en el firewall |
+
+Todas las alertas se registran, también las dirigidas a equipos protegidos, que
+reciben prioridad alta. Un equipo atacado que resulta comprometido se aísla
+cuando empieza a actuar como origen.
+
+`INTERNAL_NETWORKS` define qué direcciones se consideran internas. Centinela no
+bloquea orígenes externos: haría falta integrar un firewall.
+
+**Suplantación de IP.** El origen de un paquete puede falsificarse para provocar
+el aislamiento de un tercero. Lo limitan la lista de equipos protegidos, el
+máximo de aislamientos autónomos por hora y la liberación automática, pero no lo
+impiden. En una red real corresponde al switch (DHCP Snooping, IP Source Guard).
 
 `backend/inventory.json` es la fuente de verdad: al arrancar, `app.db.seed` lo
 carga en `hosts` y `sensors`, y lo que deja de figurar pierde su registro.
@@ -132,7 +143,7 @@ agent = AlertAgent(AgentDependencies(
     recorder=LoggingAnalysisRecorder(),
 ))
 record = agent.analyze(alert)  # AnomalyAlert, JSON o dict
-record.decision_type           # autonomous / approval_required / log_only / rejected / None
+record.decision_type           # autonomous / approval_required / log_only / escalated / rejected / None
 ```
 
 Si el `PolicyEngine` usa umbrales distintos a los por defecto, crea la

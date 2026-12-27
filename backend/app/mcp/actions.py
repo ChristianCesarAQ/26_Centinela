@@ -23,7 +23,7 @@ from app.db.models import (
     Host,
     PolicyDecision,
 )
-from app.db.repository import transition_alert
+from app.db.repository import is_contained, transition_alert
 
 from .contracts import ActionCommand, ActionCommandType, SignedActionCommand
 from .execution import ActionExecutionError, ExecutionResult, SignedCommandExecutor
@@ -45,8 +45,8 @@ def create_signed_action(
 
     Vuelve a comprobar la autorización contra PostgreSQL en lugar de confiar en el
     llamador: la decisión debe ser autónoma o, con ``allow_reviewed``, contar con una
-    revisión humana aprobada. Cada decisión admite una sola acción y un host protegido
-    nunca puede ser su objetivo.
+    revisión humana aprobada. Una decisión solo admite otra acción si la anterior falló, y
+    un host protegido o ajeno al inventario nunca puede ser su objetivo.
     """
     decision = session.scalar(
         select(PolicyDecision)
@@ -73,13 +73,17 @@ def create_signed_action(
     if alert is None or alert.status != "approved":
         raise ActionAuthorizationError("La alerta no está aprobada para ejecución")
     existing = session.scalar(
-        select(Action).where(Action.decision_id == decision_id).with_for_update()
+        select(Action)
+        .where(Action.decision_id == decision_id, Action.status != "failed")
+        .with_for_update()
     )
     if existing is not None:
         raise ActionAuthorizationError("La decisión ya tiene una acción")
     host = session.get(Host, decision.target_host_id)
-    if host is None or host.is_protected:
-        raise ActionAuthorizationError("El host objetivo está protegido o no existe")
+    if host is None or host.is_protected or not host.is_registered:
+        raise ActionAuthorizationError("El host objetivo está protegido o no está registrado")
+    if is_contained(session, host.host_id):
+        raise ActionAuthorizationError("El host objetivo ya está aislado")
     issued_at = clock().astimezone(UTC)
     ttl_min = decision.ttl_min or 30
     command = ActionCommand(

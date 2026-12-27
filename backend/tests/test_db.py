@@ -17,6 +17,7 @@ from app.agent.adapters import (
     PostgreSQLPolicyEvaluator,
 )
 from app.agent.models import AnalysisRecord, AnalysisStatus
+from app.alerts import HostKind
 from app.db.models import (
     Action,
     AgentAnalysis,
@@ -283,60 +284,21 @@ class PersistenceTests(DatabaseTestCase):
         self.assertEqual(self.session.get(Alert, alert.alert_id).status, "received")
 
     def test_signed_action_is_persisted_executed_and_contains_alert(self):
-        alert = self._alert()
-        save_alert(self.session, alert)
-        host_id = self.session.get(Alert, alert.alert_id).host_id
-        decision = PolicyDecision(
-            alert_id=alert.alert_id,
-            target_host_id=host_id,
-            proposed_action="quarantine_host",
-            confidence=0.95,
-            reversible=True,
-            ttl_min=30,
-            decision_type="autonomous",
-            reason="prueba",
-            autonomous_actions_in_window=0,
-        )
-        self.session.add(decision)
-        self.session.flush()
-        transition_alert(self.session, alert.alert_id, "approved", "prueba")
-        key = ec.generate_private_key(ec.SECP256R1())
-        private_pem = key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-        signer = CommandSigner(private_key_pem=private_pem)
-        action, signed = create_signed_action(
-            self.session,
-            decision.decision_id,
-            signer,
-            clock=lambda: alert.observed_at,
-        )
-        result = execute_persisted_action(
-            self.session,
-            signed,
-            SignedCommandExecutor(
-                signer,
-                DryRunQuarantineExecutor(),
-                clock=lambda: alert.observed_at + timedelta(minutes=1),
-            ),
-        )
-        self.assertIn("dry_run", result.result)
+        alert, action = self._executed_action()
+        self.assertIn("dry_run", action.result)
         self.assertEqual(action.status, "executed")
-        self.assertEqual(
-            action.expires_at,
-            alert.observed_at + timedelta(minutes=31),
-        )
+        self.assertEqual(action.expires_at, alert.observed_at + timedelta(minutes=31))
         self.assertEqual(self.session.get(Alert, alert.alert_id).status, "contained")
 
     def _executed_action(self, ttl_min=30):
         alert = self._alert()
+        self._register_host(alert.source_ip, "origen")
         save_alert(self.session, alert)
-        host_id = self.session.get(Alert, alert.alert_id).host_id
         decision = PolicyDecision(
             alert_id=alert.alert_id,
-            target_host_id=host_id,
+            target_host_id=self.session.scalar(
+                select(Host.host_id).where(Host.ip_address == alert.source_ip)
+            ),
             proposed_action="quarantine_host",
             confidence=0.95,
             reversible=True,
@@ -521,29 +483,24 @@ class PersistenceTests(DatabaseTestCase):
     def _process(self, agent, ip):
         target_ip = "172.31.9.100"
         if self.session.scalar(select(Host.host_id).where(Host.ip_address == target_ip)) is None:
-            self._register_host(target_ip, "endpoint-afectado")
+            self._register_host(target_ip, "destino")
         alert = self._alert(source_ip=ip, target_ip=target_ip)
         self.assertTrue(save_alert(self.session, alert))
         record = agent.analyze(alert)
         return record, self.session.get(Alert, alert.alert_id).status
 
-    # La contención apunta al destino de la alerta; debe apuntar al origen del ataque.
-    @unittest.expectedFailure
-    def test_host_only_seen_in_alert_is_rejected(self):
+    def test_host_only_seen_in_alert_is_escalated(self):
         record, status = self._process(self._agent(), "172.31.9.1")
-        self.assertEqual(record.decision_type, DecisionType.REJECTED)
-        self.assertIn("no existe", record.decision_reason)
+        self.assertEqual(record.decision_type, DecisionType.ESCALATED)
         self.assertIsNone(record.target_host_id)
-        self.assertEqual(status, "rejected")
+        self.assertEqual(status, "escalated")
 
-    # La contención apunta al destino de la alerta; debe apuntar al origen del ataque.
-    @unittest.expectedFailure
-    def test_protected_host_from_inventory_is_rejected(self):
+    def test_protected_host_from_inventory_is_escalated(self):
         self._register_host("172.31.9.2", "infra-test", protected=True)
         record, status = self._process(self._agent(), "172.31.9.2")
-        self.assertEqual(record.decision_type, DecisionType.REJECTED)
+        self.assertEqual(record.decision_type, DecisionType.ESCALATED)
         self.assertIn("protegido", record.decision_reason)
-        self.assertEqual(status, "rejected")
+        self.assertEqual(status, "escalated")
 
     def test_registered_host_can_be_autonomous(self):
         self._register_host("172.31.9.3", "cliente-test")
@@ -587,8 +544,7 @@ class PersistenceTests(DatabaseTestCase):
         self.session.expire_all()
 
         info = PostgreSQLHostInventory(self.session).resolve("172.31.7.1")
-        self.assertTrue(info.exists)
-        self.assertTrue(info.is_protected)
+        self.assertIs(info.kind, HostKind.PROTECTED)
         self.assertEqual(info.name, "seed-a")
         sensor = self.session.scalar(select(Sensor).where(Sensor.name == "sensor-seed"))
         self.assertTrue(sensor.is_active)
@@ -618,7 +574,7 @@ class PersistenceTests(DatabaseTestCase):
         inventory = PostgreSQLHostInventory(self.session)
         self.assertEqual(inventory.resolve("172.31.6.1").name, "swap-b")
         self.assertEqual(inventory.resolve("172.31.6.2").name, "swap-a")
-        self.assertFalse(inventory.resolve("172.31.6.3").exists)
+        self.assertIs(inventory.resolve("172.31.6.3").kind, HostKind.UNREGISTERED)
 
     def test_invalid_alert_status_transition_is_rejected(self):
         alert = self._alert()

@@ -13,20 +13,24 @@ propuesta estructurada
 validación de acción, host, score, TTL y reversibilidad
         |
         v
-lista de hosts protegidos
+tipo de origen: ¿puede aislarse?
         |
         v
 confianza + score + límite horario
         |
         v
-autonomous / approval_required / log_only / rejected
+autonomous / approval_required / log_only / escalated / rejected
 ```
 
 ## Reglas actuales
 
 - Solo se permite `quarantine_host`.
-- `gateway`, `dns`, `backend` y `sensor` están protegidos y siempre se rechazan.
-- El host debe existir.
+- `gateway`, `dns`, `backend` y `sensor` están protegidos y nunca se aíslan, igual
+  que los que marca el inventario.
+- Un origen protegido, ajeno al inventario o externo se escala a una persona si el
+  score es medio o alto. En los dos últimos casos, una confianza baja del modelo
+  basta para solo registrarlo; en un equipo protegido, no.
+- Si el origen ya está aislado, la alerta solo se registra.
 - El score de anomalía y la confianza deben estar entre `0` y `1`.
 - Los valores no numéricos, booleanos y no finitos se rechazan sin lanzar una
   excepción durante la evaluación.
@@ -49,10 +53,8 @@ una decisión explícita del equipo y puedan probarse sin modificar el motor.
 El procesador de alertas calcula el límite desde PostgreSQL con
 `PostgreSQLPolicyEvaluator`, así que lo siguiente solo aplica al usar
 `PolicyEngine` directamente.
-El contador de acciones se mantiene en memoria y está protegido para uso
-concurrente dentro de un proceso. Antes de desplegar múltiples workers o
-reiniciar el servicio, debe sustituirse por un almacenamiento compartido y
-durable; de lo contrario, cada proceso tendría un contador independiente.
+En ese caso el contador vive en la memoria del proceso y solo avanza al llamar a
+`record_autonomous_action()`; evaluar una propuesta no lo consume.
 
 ## Contrato de entrada
 
@@ -64,7 +66,7 @@ ActionProposal(
     confidence=0.90,
     ttl_min=30,
     reversible=True,
-    host_exists=True,
+    host_kind=HostKind.REGISTERED,
     observed_at=datetime.now(UTC),
 )
 ```
@@ -76,21 +78,15 @@ ActionProposal(
 - `autonomous`: una capa de actuación podría ejecutar la cuarentena.
 - `approval_required`: debe esperar aprobación administrativa.
 - `log_only`: se registra el evento sin aislar.
+- `escalated`: el origen no puede aislarse y debe intervenir una persona.
 - `rejected`: la propuesta viola una regla.
 
-El motor todavía no ejecuta ninguna acción. La futura integración con MCP debe
-aceptar únicamente una decisión `autonomous` o una decisión aprobada por el
-administrador, y volver a validar el estado del host antes de actuar.
-Después de una ejecución exitosa, la capa de actuación debe llamar a
-`record_autonomous_action()` para actualizar el límite horario. Evaluar una
-propuesta no consume el límite por sí solo.
+El motor no ejecuta acciones. `app/mcp/actions.py` solo firma un comando si la
+decisión persistida es `autonomous` o la aprobó un administrador, y vuelve a
+comprobar que el host está registrado, no está protegido y no está ya aislado.
 
-El límite se protege con un bloqueo dentro del proceso. La reserva atómica
-entre varios procesos y la persistencia después de reinicios quedan pendientes
-para la integración futura con almacenamiento compartido.
-
-`host_exists` debe provenir de un inventario confiable o de una consulta a la
-capa de actuación; no debe aceptarse como una afirmación sin verificar del LLM.
+`host_kind` procede del inventario (`app/alerts/hosts.py`); el modelo no puede
+influir en él.
 
 ## Pruebas
 

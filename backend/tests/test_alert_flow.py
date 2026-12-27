@@ -3,9 +3,11 @@
 import json
 import os
 import unittest
+from contextlib import contextmanager
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest import mock
+from uuid import UUID
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -165,6 +167,24 @@ class ReceptionTests(AlertFlowTestCase):
         self.assertEqual(self._alerts_of_test_sensor(), 1)
         self.assertEqual(self._count(AnalysisJob), 1)
 
+    def test_every_origin_and_target_is_stored_with_its_priority(self):
+        self._register_host("172.31.5.9", "infraestructura", protected=True)
+        cases = (
+            (SOURCE, TARGET, "registered", "normal"),
+            (SOURCE, "172.31.5.9", "registered", "high"),
+            (SOURCE, "198.51.100.7", "registered", "normal"),
+            ("172.31.5.9", TARGET, "protected", "critical"),
+            ("172.31.5.77", TARGET, "unregistered", "high"),
+            ("203.0.113.25", TARGET, "external", "normal"),
+        )
+        for source_ip, target_ip, kind, priority in cases:
+            with self.subTest(source_ip=source_ip, target_ip=target_ip):
+                response = self._post(source_ip=source_ip, target_ip=target_ip)
+                self.assertEqual(response.status_code, 202)
+                stored = self.session.get(Alert, UUID(response.json()["alert_id"]))
+                self.assertEqual((stored.origin_kind, stored.priority), (kind, priority))
+        self.assertEqual(self._count(AnalysisJob), len(cases))
+
     def test_unknown_sensor_is_rejected(self):
         self.assertEqual(self._post(sensor_id="sensor-ajeno").status_code, 422)
         self.assertEqual(self._count(AnalysisJob), 0)
@@ -189,12 +209,24 @@ class ProcessingTests(AlertFlowTestCase):
         self.assertEqual(self._status(), "contained")
         self.assertEqual([action.status for action in self._actions()], ["executed"])
 
-    # La contención apunta al destino de la alerta; debe apuntar al origen del ataque.
-    @unittest.expectedFailure
     def test_containment_targets_the_source(self):
         self._post()
         self._processor(ScriptedModel(VALID_ANSWER)).process_next()
         self.assertIn(f"quarantine_host({SOURCE}", self._actions()[0].result)
+
+    def test_later_alerts_of_a_contained_origin_are_only_logged(self):
+        self._register_host("172.31.5.2", "otro-cliente")
+        self._post()
+        self._post(target_ip="172.31.5.2")
+        processor = self._processor(ScriptedModel(VALID_ANSWER, VALID_ANSWER))
+        processor.process_next()
+        processor.process_next()
+        self.session.expire_all()
+        statuses = self.session.scalars(
+            select(Alert.status).where(Alert.sensor_id == self.sensor_pk)
+        ).all()
+        self.assertCountEqual(statuses, ["contained", "logged"])
+        self.assertEqual(len(self._actions()), 1)
 
     def test_failed_containment_keeps_the_decision_and_is_not_analyzed_again(self):
         self._post()
@@ -306,7 +338,7 @@ class RetryTests(AlertFlowTestCase):
         self.assertEqual(self._status(), "analysis_failed")
 
 
-class ManualRetryTests(AlertFlowTestCase):
+class OperatorTestCase(AlertFlowTestCase):
     def setUp(self):
         super().setUp()
         user = User(
@@ -332,6 +364,20 @@ class ManualRetryTests(AlertFlowTestCase):
         for dependency in (require_user, require_csrf):
             main.app.dependency_overrides[dependency] = lambda: user
 
+    def _post_action(self, alert_id, action):
+        return self.client.post(f"/alerts/{alert_id}/{action}", json={})
+
+    @contextmanager
+    def _containment(self, adapter):
+        signer, _ = containment(adapter)()
+        with (
+            mock.patch.object(routes.CommandSigner, "from_env", return_value=signer),
+            mock.patch.object(routes, "quarantine_executor_from_env", return_value=adapter),
+        ):
+            yield
+
+
+class ManualRetryTests(OperatorTestCase):
     def _failed_alert(self):
         alert_id = self._post().json()["alert_id"]
         self.session.execute(update(AnalysisJob).values(attempts=queue.MAX_ATTEMPTS))
@@ -363,6 +409,151 @@ class ManualRetryTests(AlertFlowTestCase):
         self._authenticate("analyst")
         self.assertEqual(self.client.post(f"/alerts/{alert_id}/retry").status_code, 403)
         self.assertEqual(self._status(), "analysis_failed")
+
+
+class ContainmentRetryTests(OperatorTestCase):
+    def _approved_alert(self):
+        """Alerta aprobada cuya contención falló."""
+        alert_id = self._post().json()["alert_id"]
+        self._processor(ScriptedModel(VALID_ANSWER), adapter=FailingQuarantine()).process_next()
+        self.assertEqual(self._status(), "approved")
+        return alert_id
+
+    def test_failed_containment_can_be_repeated(self):
+        alert_id = self._approved_alert()
+        with self._containment(FailingQuarantine()):
+            self.assertEqual(self._post_action(alert_id, "contain").status_code, 503)
+        self.assertEqual(self._status(), "approved")
+        with self._containment(DryRunQuarantineExecutor()):
+            self.assertEqual(self._post_action(alert_id, "contain").status_code, 200)
+            self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
+        self.assertEqual(self._status(), "contained")
+        self.assertCountEqual(
+            [action.status for action in self._actions()], ["failed", "failed", "executed"]
+        )
+
+    def test_approval_interrupted_before_containment_can_be_completed(self):
+        alert_id = self._post().json()["alert_id"]
+        self._processor(model=None).process_next()
+        with mock.patch.object(routes.CommandSigner, "from_env", side_effect=FileNotFoundError):
+            self.assertEqual(self._post_action(alert_id, "approve").status_code, 503)
+        self.assertEqual(self._status(), "approved")
+        with self._containment(DryRunQuarantineExecutor()):
+            self.assertEqual(self._post_action(alert_id, "contain").status_code, 200)
+        self.assertEqual(self._status(), "contained")
+
+    def test_failed_containment_can_be_discarded(self):
+        alert_id = self._approved_alert()
+        self.assertEqual(self._post_action(alert_id, "reject").status_code, 200)
+        self.assertEqual(self._status(), "rejected")
+        self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
+
+    def test_pending_alert_cannot_skip_the_review(self):
+        alert_id = self._post().json()["alert_id"]
+        self._processor(model=None).process_next()
+        self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
+        self.assertEqual(self._actions(), [])
+
+    def test_contained_origin_is_not_approved_twice(self):
+        self._register_host("172.31.5.2", "otro-cliente")
+        first = self._post().json()["alert_id"]
+        second = self._post(target_ip="172.31.5.2").json()["alert_id"]
+        processor = self._processor(model=None)
+        processor.process_next()
+        processor.process_next()
+        with self._containment(DryRunQuarantineExecutor()):
+            self.assertEqual(self._post_action(first, "approve").status_code, 200)
+            self.assertEqual(self._post_action(second, "approve").status_code, 409)
+        self.assertEqual(self.session.get(Alert, UUID(second)).status, "pending_approval")
+
+    def test_origin_with_two_failed_containments_is_isolated_once(self):
+        self._register_host("172.31.5.2", "otro-cliente")
+        first = self._post().json()["alert_id"]
+        second = self._post(target_ip="172.31.5.2").json()["alert_id"]
+        model = ScriptedModel(VALID_ANSWER, VALID_ANSWER)
+        processor = self._processor(model, adapter=FailingQuarantine())
+        processor.process_next()
+        processor.process_next()
+        self.assertEqual(self.session.get(Alert, UUID(second)).status, "approved")
+        with self._containment(DryRunQuarantineExecutor()):
+            self.assertEqual(self._post_action(first, "contain").status_code, 200)
+            self.assertEqual(self._post_action(second, "contain").status_code, 409)
+        self.assertEqual([a.status for a in self._actions()].count("executed"), 1)
+
+    def test_analyst_cannot_repeat_a_containment(self):
+        alert_id = self._approved_alert()
+        self._authenticate("analyst")
+        with self._containment(DryRunQuarantineExecutor()):
+            self.assertEqual(self._post_action(alert_id, "contain").status_code, 403)
+        self.assertEqual(self._status(), "approved")
+
+    def test_host_removed_from_the_inventory_is_not_contained(self):
+        alert_id = self._approved_alert()
+        self.session.execute(
+            update(Host).where(Host.ip_address == SOURCE).values(is_registered=False)
+        )
+        self.session.commit()
+        with self._containment(DryRunQuarantineExecutor()):
+            self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
+        self.assertEqual(self._status(), "approved")
+
+
+class EscalationTests(OperatorTestCase):
+    def _escalated_alert(self):
+        self._register_host("172.31.5.9", "infraestructura", protected=True)
+        alert_id = self._post(source_ip="172.31.5.9").json()["alert_id"]
+        self._processor(ScriptedModel(VALID_ANSWER)).process_next()
+        return alert_id
+
+    def test_protected_origin_is_escalated_and_never_contained(self):
+        alert_id = self._escalated_alert()
+        self.assertEqual(self._status(), "escalated")
+        self.assertIsNone(self._decision().target_host_id)
+        with self._containment(DryRunQuarantineExecutor()):
+            self.assertEqual(self._post_action(alert_id, "approve").status_code, 409)
+            self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
+        self.assertEqual(self._actions(), [])
+
+    def test_escalated_alert_is_closed_by_an_administrator(self):
+        alert_id = self._escalated_alert()
+        self._authenticate("analyst")
+        self.assertEqual(self._post_action(alert_id, "resolve").status_code, 403)
+        self._authenticate("admin")
+        self.assertEqual(self._post_action(alert_id, "resolve").status_code, 200)
+        self.assertEqual(self._status(), "resolved")
+        self.assertEqual(self._post_action(alert_id, "resolve").status_code, 409)
+
+    def test_critical_alerts_lead_the_list_until_they_are_attended(self):
+        critical = self._escalated_alert()
+        later = {
+            "window_start": FUTURE,
+            "observed_at": FUTURE + timedelta(seconds=5),
+            "window_end": FUTURE + timedelta(seconds=10),
+        }
+        recent = self._post(**later).json()["alert_id"]
+
+        def listed():
+            items = self.client.get("/alerts").json()["items"]
+            return [item["alert_id"] for item in items][:2]
+
+        self.assertEqual(listed(), [critical, recent])
+        self._post_action(critical, "resolve")
+        self.assertEqual(listed(), [recent, critical])
+
+    def test_addresses_outside_the_inventory_are_not_listed_as_hosts(self):
+        self._post(source_ip="203.0.113.25", target_ip="198.51.100.7")
+        alert = self.client.get("/alerts").json()["items"][0]
+        self.assertEqual(alert["target_ip"], "198.51.100.7")
+        self.assertEqual(alert["origin_kind"], "external")
+        hosts = self.client.get("/hosts").json()["items"]
+        self.assertNotIn("198.51.100.7", [host["ip_address"] for host in hosts])
+
+    def test_host_counts_its_open_alerts_as_origin_or_target(self):
+        self._post()
+        self._processor(model=None).process_next()
+        hosts = self.client.get("/hosts", params={"page_size": 100}).json()["items"]
+        active = {host["ip_address"]: host["active_alerts"] for host in hosts}
+        self.assertEqual((active[SOURCE], active[TARGET]), (1, 1))
 
 
 class ConcurrentClaimTests(DatabaseTestCase):

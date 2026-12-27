@@ -58,6 +58,9 @@ services:
       OPENAI_API_KEY:
       OPENAI_BASE_URL:
       MCP_DRY_RUN:
+      MCP_CORPORATE_NETWORK:
+      MCP_QUARANTINE_NETWORK:
+      INTERNAL_NETWORKS:
       MCP_PRIVATE_KEY_PATH: /run/secrets/mcp-private-key.pem
       MCP_PUBLIC_KEY_PATH: /run/secrets/mcp-public-key.pem
       AUTH_COOKIE_SECURE:
@@ -97,6 +100,8 @@ services:
     environment:
       <<: *database
       MCP_DRY_RUN:
+      MCP_CORPORATE_NETWORK:
+      MCP_QUARANTINE_NETWORK:
       MCP_TTL_CHECK_INTERVAL_S:
     depends_on:
       postgres:
@@ -145,6 +150,7 @@ services:
       BACKEND_URL:
       SENSOR_ID:
       SENSOR_INTERFACE:
+      SENSOR_CAPTURE_FILTER:
       SENSOR_API_KEY:
     security_opt: [ "no-new-privileges:true" ]
     cap_drop: [ ALL ]

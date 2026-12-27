@@ -22,6 +22,8 @@ class AlertStatus(StrEnum):
     REVERTED = "reverted"
     LOGGED = "logged"
     ANALYSIS_FAILED = "analysis_failed"
+    ESCALATED = "escalated"
+    RESOLVED = "resolved"
 
 
 class ActionStatus(StrEnum):
@@ -81,6 +83,10 @@ class AlertItem(BaseModel):
     host_id: int
     source_ip: str | None = None
     source_hostname: str | None = None
+    target_ip: str
+    target_hostname: str | None = None
+    origin_kind: str | None = None
+    priority: str
     anomaly_score: float
     status: str
     observed_at: datetime
@@ -137,6 +143,6 @@ class ReviewResponse(BaseModel):
     action_status: str | None
 
 
-class RetryResponse(BaseModel):
+class AlertStatusResponse(BaseModel):
     alert_id: UUID
     alert_status: str

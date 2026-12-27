@@ -20,7 +20,7 @@ from ipaddress import ip_address
 from pydantic import ValidationError
 
 from app.alerts import AnomalyAlert
-from app.policy import ActionProposal, PolicyDecision
+from app.policy import ActionProposal, DecisionType, PolicyDecision
 
 from .config import AgentConfig
 from .models import (
@@ -48,7 +48,7 @@ class AlertNodes:
         self.system_prompt = build_system_prompt(config)
 
     def receive_alert(self, state: AgentState) -> dict:
-        """Valida la alerta e identifica en el inventario el equipo afectado."""
+        """Valida la alerta e identifica su origen en el inventario."""
         raw = state.get("raw_alert")
         try:
             alert = parse_alert(raw)
@@ -60,7 +60,7 @@ class AlertNodes:
             return _invalid_input(type(error).__name__)
 
         try:
-            host = self.deps.inventory.resolve(alert.target_ip)
+            host = self.deps.inventory.resolve(alert.source_ip)
         except Exception as error:
             log.warning(
                 "Inventario no disponible para %s: %s", alert.alert_id, type(error).__name__
@@ -69,7 +69,7 @@ class AlertNodes:
                 f"No se pudo consultar el inventario de hosts ({type(error).__name__})",
                 alert=alert,
             )
-        if not isinstance(host, HostInfo) or not _same_ip(host.ip, alert.target_ip):
+        if not isinstance(host, HostInfo) or not _same_ip(host.ip, alert.source_ip):
             return _failed(
                 "El inventario devolvió un host que no corresponde a la alerta", alert=alert
             )
@@ -101,7 +101,9 @@ class AlertNodes:
                 "errors": ["Modelo de lenguaje no configurado; se aplicaron solo las reglas"],
             }
         alert, context = state["alert"], state["context"]
-        user_prompt = build_user_prompt(alert, context, state["rag_available"], self.config)
+        user_prompt = build_user_prompt(
+            alert, state["host"], context, state["rag_available"], self.config
+        )
         try:
             raw = self.deps.model.complete(self.system_prompt, user_prompt)
         except Exception as error:
@@ -148,14 +150,13 @@ class AlertNodes:
         # objetivo y su protección proceden del inventario; el score, de la alerta.
         proposal = ActionProposal(
             action="quarantine_host",
-            host_id=host.name or alert.target_ip,
+            host_id=host.name or alert.source_ip,
             anomaly_score=alert.anomaly_score,
             confidence=confidence,
             ttl_min=assessment.ttl_min if assessment else None,
             reversible=True,
             observed_at=alert.observed_at,
-            host_exists=host.exists,
-            host_protected=host.is_protected,
+            host_kind=host.kind,
         )
         return {"proposal": proposal}
 
@@ -223,7 +224,7 @@ def build_record(state: AgentState, finished_at: datetime) -> AnalysisRecord:
         status=status,
         started_at=state["started_at"],
         finished_at=finished_at,
-        host_ip=alert.target_ip if alert else None,
+        host_ip=alert.source_ip if alert else None,
         host_name=host.name if host else None,
         anomaly_score=alert.anomaly_score if alert else None,
         rag_available=state.get("rag_available", False),
@@ -237,7 +238,12 @@ def build_record(state: AgentState, finished_at: datetime) -> AnalysisRecord:
         decision_type=decision.decision.type if decision else None,
         decision_reason=decision.decision.reason if decision else None,
         decision_ttl_min=decision.decision.ttl_min if decision else None,
-        target_host_id=host.host_id if host else None,
+        # Una alerta escalada no designa a ningún equipo como objetivo de contención.
+        target_host_id=(
+            host.host_id
+            if host and decision and decision.decision.type is not DecisionType.ESCALATED
+            else None
+        ),
         evaluated_at=decision.evaluated_at if decision else None,
         autonomous_actions_in_window=(decision.autonomous_actions_in_window if decision else None),
         errors=tuple(errors),

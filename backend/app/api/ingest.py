@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -40,11 +40,9 @@ async def _alert_from_body(request: Request) -> AnomalyAlert:
 @router.post(
     "/alerts",
     status_code=202,
-    response_model=AlertReceipt,
     dependencies=[Depends(require_sensor)],
-    responses={204: {"description": "Alerta descartada: afecta o procede de un host protegido."}},
 )
-def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
+def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)) -> AlertReceipt:
     """Registra la alerta y responde sin esperar al análisis, que se realiza después.
 
     Una respuesta 202 garantiza que la alerta está guardada. Las que no alcanzan el umbral
@@ -60,6 +58,4 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
     except SQLAlchemyError as error:
         log.exception("No se pudo registrar la alerta")
         raise HTTPException(status_code=503, detail="Persistencia no disponible") from error
-    if reception is None:
-        return Response(status_code=204)
     return AlertReceipt(alert_id=str(reception.alert_id), alert_status=reception.status)

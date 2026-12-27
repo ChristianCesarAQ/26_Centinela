@@ -6,10 +6,17 @@ seguridad: los límites se hacen cumplir en ``LLMAssessment`` y en el motor de p
 
 from __future__ import annotations
 
-from app.alerts import AnomalyAlert
+from app.alerts import AnomalyAlert, HostKind
 
 from .config import AgentConfig
-from .models import RetrievedContext
+from .models import HostInfo, RetrievedContext
+
+ORIGIN_DESCRIPTIONS = {
+    HostKind.REGISTERED: "equipo interno del inventario",
+    HostKind.PROTECTED: "equipo protegido, esencial para la red",
+    HostKind.UNREGISTERED: "equipo interno que no figura en el inventario",
+    HostKind.EXTERNAL: "equipo externo a la red",
+}
 
 
 def build_rag_query(alert: AnomalyAlert, config: AgentConfig) -> str:
@@ -21,29 +28,29 @@ def build_rag_query(alert: AnomalyAlert, config: AgentConfig) -> str:
     f = alert.features
     seconds = (alert.window_end - alert.window_start).total_seconds()
     return (
-        f"El origen {alert.source_ip} contactó {f.dst_ports_distinct} puertos distintos "
-        f"del endpoint afectado {alert.target_ip} en una ventana de "
-        f"{_number(seconds)} segundos. Envió {f.syn_count} paquetes SYN con una "
-        f"relación SYN/SYN-ACK de "
-        f"{_number(f.syn_ack_ratio)} y {f.pkt_count} paquetes en total, con un tamaño "
-        f"medio de {_number(f.mean_pkt_size)} bytes. Score de anomalía: "
+        f"El host {alert.source_ip} contactó {f.dst_ports_distinct} puertos distintos y "
+        f"{f.dst_ips_distinct} IPs distintas en una ventana de {_number(seconds)} segundos. "
+        f"Su destino principal fue {alert.target_ip}. Envió {f.syn_count} paquetes SYN con "
+        f"una relación SYN/SYN-ACK de {_number(f.syn_ack_ratio)} y {f.pkt_count} paquetes en "
+        f"total, con un tamaño medio de {_number(f.mean_pkt_size)} bytes. Score de anomalía: "
         f"{alert.anomaly_score:.2f} ({_score_level(alert.anomaly_score, config)})."
     )
 
 
 def build_system_prompt(config: AgentConfig) -> str:
-    return f"""Eres el analista de seguridad de Centinela-IA. Evalúas una alerta de tráfico \
-anómalo dirigido a un endpoint y propones si se debería aislar el endpoint afectado \
-(`target_ip`). El origen (`source_ip`) describe quién generó el tráfico y nunca es \
-el objetivo de esta acción.
+    return f"""Eres el analista de seguridad de Centinela-IA. Evalúas la actividad anómala de \
+un equipo (`source_ip`) hacia otros de la red (`target_ip` es el principal) y valoras si está \
+atacando. La contención, si procede, se aplica al origen y nunca a los equipos que recibieron \
+el tráfico.
 
 Reglas:
 - No ejecutas acciones ni herramientas. Tu respuesta es solo una propuesta: un motor de \
 políticas determinista la revisa y decide.
-- La única acción posible es "quarantine_host". Si crees que no hay que aislar el host, \
-indícalo con una confianza baja.
-- "confidence" es tu confianza, entre 0 y 1, en que el endpoint afectado debe ponerse \
-en cuarentena según la evidencia observada.
+- "action" es siempre "quarantine_host". Si crees que la actividad es legítima, indícalo con \
+una confianza baja.
+- "confidence" es tu confianza, entre 0 y 1, en que el origen está realizando un ataque o \
+está comprometido, según la evidencia observada. No la reduzcas porque el origen no pueda \
+aislarse: de eso se ocupa el motor de políticas.
 - Compara la alerta con los documentos de contexto. En "precedent_ids" cita solo doc_id \
 que aparezcan en el contexto. Si no hay contexto, deja la lista vacía y no inventes \
 precedentes.
@@ -60,6 +67,7 @@ Responde únicamente con un objeto JSON con exactamente estos campos:
 
 def build_user_prompt(
     alert: AnomalyAlert,
+    origin: HostInfo,
     context: RetrievedContext,
     rag_available: bool,
     config: AgentConfig,
@@ -75,7 +83,8 @@ def build_user_prompt(
             f"{_truncate(doc.text, config.max_document_chars)}"
             for doc in context.documents
         )
-    return f"ALERTA\n{alert_json}\n\nCONTEXTO\n{context_text}"
+    origin_text = f"{origin.name or 'sin nombre'}: {ORIGIN_DESCRIPTIONS[origin.kind]}"
+    return f"ALERTA\n{alert_json}\n\nORIGEN\n{origin_text}\n\nCONTEXTO\n{context_text}"
 
 
 def _score_level(score: float, config: AgentConfig) -> str:
