@@ -129,7 +129,7 @@ services:
       - ./secrets:/keys
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     container_name: centinela-postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-centinela}
