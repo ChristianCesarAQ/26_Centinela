@@ -5,15 +5,16 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from app import main
 from app.auth import dependencies, routes
 from app.auth.config import COOKIE_NAME, MAX_FAILED_LOGINS
 from app.auth.passwords import hash_password
 from app.db.database import get_engine
 from app.db.models import AuditEvent, User
-from fastapi.testclient import TestClient
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 EMAIL = "acceso@example.test"
 PASSWORD = "una-clave-larga-123"

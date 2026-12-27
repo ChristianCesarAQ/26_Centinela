@@ -10,10 +10,11 @@ from __future__ import annotations
 import os
 import re
 
-from app.db.database import get_engine
-from app.db.models import AuditEvent, User
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+
+from app.db.database import get_engine
+from app.db.models import AuditEvent, User
 
 from .passwords import hash_password, validate_password_strength
 

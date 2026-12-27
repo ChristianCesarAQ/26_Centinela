@@ -8,6 +8,13 @@ from types import SimpleNamespace
 from unittest import mock
 from uuid import uuid4
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
 from app import main
 from app.agent import AgentDependencies, AlertAgent, RetrievedContext
 from app.agent.adapters import (
@@ -48,12 +55,6 @@ from app.mcp import (
     release_expired_actions,
 )
 from app.policy import DecisionType
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 from tests.test_alerts import valid_alert
 
 FUTURE = datetime(2099, 1, 1, tzinfo=UTC)

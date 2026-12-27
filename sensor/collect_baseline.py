@@ -9,9 +9,10 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from scapy.all import sniff
+
 from config import INTERFACE
 from features import WINDOW_SECONDS, FlowAggregator
-from scapy.all import sniff
 
 OUTPUT_PATH = Path(__file__).parent / "data" / "baseline.jsonl"
 

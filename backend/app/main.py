@@ -5,6 +5,13 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from sqlalchemy import desc, select, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
 from app.agent import AgentDependencies, AlertAgent
 from app.agent.adapters import (
     KnowledgeBaseRetriever,
@@ -41,12 +48,6 @@ from app.mcp import (
 )
 from app.policy import DecisionType, PolicyConfig
 from app.rag import KnowledgeBase, RagConfig, SearchResult
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, ValidationError, field_validator
-from sqlalchemy import desc, select, text
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
 logging.getLogger("app").setLevel(logging.INFO)

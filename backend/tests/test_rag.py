@@ -13,6 +13,10 @@ from unittest import mock
 
 import chromadb
 import numpy as np
+from chromadb.api.client import SharedSystemClient
+from chromadb.config import Settings
+from fastapi.testclient import TestClient
+
 from app import main
 from app.auth.dependencies import require_user
 from app.rag.config import RagConfig
@@ -20,9 +24,6 @@ from app.rag.corpus import load_documents, split_sections
 from app.rag.fusion import rrf_fuse
 from app.rag.knowledge_base import KnowledgeBase
 from app.rag.lexical import TfidfIndex
-from chromadb.api.client import SharedSystemClient
-from chromadb.config import Settings
-from fastapi.testclient import TestClient
 
 INCIDENT = """INCIDENTE Incidente_010
 Fecha: 2026-10-01 10:00

@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from app.db.database import get_engine
-from app.db.models import User
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
+
+from app.db.database import get_engine
+from app.db.models import User
 
 from .config import COOKIE_NAME, load_settings
 from .sessions import find_active_session

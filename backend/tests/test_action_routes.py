@@ -3,9 +3,10 @@
 import unittest
 from uuid import uuid4
 
-from app.auth.dependencies import AuthUser, require_admin_csrf, require_csrf
 from fastapi import HTTPException
 from starlette.requests import Request
+
+from app.auth.dependencies import AuthUser, require_admin_csrf, require_csrf
 
 
 def _auth_user(role: str) -> AuthUser:

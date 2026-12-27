@@ -10,10 +10,11 @@ from datetime import datetime
 from ipaddress import ip_address
 from uuid import UUID
 
-from app.alerts import AnomalyAlert
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
+
+from app.alerts import AnomalyAlert
 
 from .models import (
     AgentAnalysis,

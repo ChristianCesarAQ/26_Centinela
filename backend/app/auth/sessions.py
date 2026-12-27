@@ -11,9 +11,10 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from app.db.models import AuthSession, User
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from app.db.models import AuthSession, User
 
 
 def hash_token(token: str) -> str:

@@ -11,8 +11,9 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
-from app.policy import DecisionType
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.policy import DecisionType
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
 DocId = Annotated[str, Field(min_length=1, max_length=128)]

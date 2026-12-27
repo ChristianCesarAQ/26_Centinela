@@ -2,11 +2,12 @@
 
 from logging.config import fileConfig
 
+from sqlalchemy import engine_from_config, pool
+
 import app.db.models  # noqa: F401  (registra las tablas en Base.metadata)
 from alembic import context
 from app.db.base import Base
 from app.db.database import database_url
-from sqlalchemy import engine_from_config, pool
 
 config = context.config
 if config.config_file_name is not None:

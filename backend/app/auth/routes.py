@@ -5,13 +5,14 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta
 
-from app.db.database import get_engine
-from app.db.models import AuditEvent, AuthSession, User
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from app.db.database import get_engine
+from app.db.models import AuditEvent, AuthSession, User
 
 from .config import COOKIE_NAME, LOCKOUT_MINUTES, MAX_FAILED_LOGINS, load_settings
 from .dependencies import AuthUser, check_origin, require_csrf, require_user

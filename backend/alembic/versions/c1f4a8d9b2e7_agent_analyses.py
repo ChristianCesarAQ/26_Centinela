@@ -3,8 +3,9 @@
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision: str = "c1f4a8d9b2e7"
 down_revision: str | Sequence[str] | None = "e8ba9f2a6f95"
