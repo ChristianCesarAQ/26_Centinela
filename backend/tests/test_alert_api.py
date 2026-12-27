@@ -1,6 +1,7 @@
 """Pruebas de la entrada HTTP de alertas, sin base de datos ni modelo"""
 
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -72,6 +73,30 @@ class AlertEndpointTests(unittest.TestCase):
         response = self.client.post(
             "/alerts", content=json.dumps(payload(untrusted_command=secret)))
         self.assertNotIn(secret, response.text)
+
+
+class SensorAuthenticationTests(unittest.TestCase):
+    KEY = "clave-de-sensor-exclusiva-para-pruebas"
+
+    def _post(self, configured, headers):
+        with (
+            mock.patch.dict(os.environ, {"SENSOR_API_KEY": configured}),
+            mock.patch.object(main, "get_engine") as get_engine,
+        ):
+            response = TestClient(main.app).post(
+                "/alerts", content=json.dumps(payload()), headers=headers)
+        get_engine.assert_not_called()
+        return response.status_code
+
+    def test_missing_or_wrong_key_is_rejected(self):
+        for headers in ({}, {"X-Sensor-Key": "otra-clave"}):
+            with self.subTest(headers=headers):
+                self.assertEqual(self._post(self.KEY, headers), 401)
+
+    def test_unconfigured_key_never_grants_access(self):
+        for headers in ({}, {"X-Sensor-Key": ""}, {"X-Sensor-Key": self.KEY}):
+            with self.subTest(headers=headers):
+                self.assertEqual(self._post("", headers), 503)
 
 
 if __name__ == "__main__":
