@@ -1,0 +1,38 @@
+version: 2
+
+# La espera de siete días reduce el riesgo de adoptar una versión comprometida: suelen
+# detectarse y retirarse poco después de publicarse.
+updates:
+  - package-ecosystem: pip
+    directories: [/backend, /sensor]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      python:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      frontend:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: [/backend, /sensor, /frontend, /attacker]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ["*"]

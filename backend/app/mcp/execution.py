@@ -12,7 +12,7 @@ import logging
 import os
 from typing import Protocol
 
-from .contracts import ActionCommand, ActionCommandType
+from .contracts import ActionCommandType
 from .signing import CommandSigner, InvalidCommandSignature
 
 log = logging.getLogger("app.mcp.execution")

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
@@ -35,8 +35,6 @@ from app.db.models import (
     DecisionReview,
     Host,
     PolicyDecision,
-    Sensor,
-
 )
 from app.db.repository import InvalidAlertTransition, transition_alert
 from app.mcp import (
@@ -482,7 +480,7 @@ def approve_alert(
                 session, decision.decision_id, signer, allow_reviewed=True)
             execution_error = None
             try:
-                result = execute_persisted_action(session, command, executor)
+                execute_persisted_action(session, command, executor)
             except ActionExecutionError as error:
                 execution_error = error
             action = session.scalar(select(Action).where(

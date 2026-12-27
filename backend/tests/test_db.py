@@ -548,7 +548,9 @@ class PersistenceTests(unittest.TestCase):
 
     def _agent(self):
         # Una fecha lejana excluye del límite horario las decisiones ya existentes.
-        clock = lambda: FUTURE
+        def clock():
+            return FUTURE
+
         return AlertAgent(AgentDependencies(
             retriever=NoContextRetriever(),
             model=HighConfidenceModel(),

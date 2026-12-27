@@ -219,7 +219,10 @@ def markdown(args, datos, consultas, individuales, resultados) -> str:
         if not u:
             continue
         sem = next(s for s in r["sistemas"] if s in SEMANTICOS)
-        f = (lambda x: "-" if x is None else f"{x:.3f}")
+
+        def f(x):
+            return "-" if x is None else f"{x:.3f}"
+
         a(f"| {r['nombre']} | {r['metodo'].upper()} | {sem} | {f(u['min_acierto'])} | {f(u['max_neg'])} | "
           f"{f(u['umbral']) if u['umbral'] is not None else 'no separa'} |")
     a("")
