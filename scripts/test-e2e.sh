@@ -38,13 +38,16 @@ fail() {
   exit 1
 }
 
+net=172.31.250
+outsider=203.0.113.66
+
 query() { compose exec -T postgres psql -U centinela -d centinela -Atc "$1"; }
 
 # Última alerta de un origen: estado, prioridad e intentos de análisis pendientes.
 alert_of() {
   query "SELECT a.status || ' ' || a.priority || ' ' || coalesce(j.attempts::text, '-')
          FROM alerts a LEFT JOIN analysis_jobs j USING (alert_id)
-         WHERE host(a.source_ip) = '172.31.250.$1' ORDER BY a.received_at DESC LIMIT 1"
+         WHERE host(a.source_ip) = '$1' ORDER BY a.received_at DESC LIMIT 1"
 }
 
 # wait_alert <origen> <estado esperado> <segundos>
@@ -63,17 +66,17 @@ networks_of() {
     "$(compose ps -q "$1")"
 }
 
-reachable() { compose exec -T client-a ping -c 1 -W 1 "172.31.250.$1" >/dev/null 2>&1; }
+reachable() { compose exec -T client-a ping -c 1 -W 1 "$net.$1" >/dev/null 2>&1; }
 
 port_scan() {
   compose exec -T "$1" sh -c \
-    "for port in \$(seq 1 150); do nc -z -w 1 172.31.250.$2 \$port & done; wait" || true
+    "for port in \$(seq 1 150); do nc -z -w 1 $net.$2 \$port & done; wait" || true
 }
 
 echo "Preparación"
 compose run --rm --build mcp-keygen >/dev/null 2>&1 || fail "no se generaron las claves"
 compose up -d --build --wait --quiet-pull \
-  sensor mcp-worker llm attacker client-a client-b client-c client-d >"$work/up.log" 2>&1 || {
+  sensor mcp-worker llm attacker client-a client-b client-c client-d router outsider >"$work/up.log" 2>&1 || {
   tail -n 30 "$work/up.log" >&2
   fail "los servicios no arrancaron"
 }
@@ -82,7 +85,7 @@ ok "servicios en marcha"
 
 echo "Un equipo interno escanea a otro"
 compose exec -T attacker nmap -n -Pn -p 1-1000 172.31.250.12 >/dev/null
-wait_alert 66 contained 30
+wait_alert $net.66 contained 30
 ports=$(query "SELECT max(f.dst_ports_distinct) FROM alert_features f JOIN alerts a USING (alert_id)
                WHERE host(a.source_ip) = '172.31.250.66'")
 [ "$ports" -ge 900 ] || fail "el sensor solo vio $ports de los 1000 puertos"
@@ -91,7 +94,7 @@ ok "el sensor observa el escaneo completo ($ports puertos)"
 if reachable 66; then fail "el atacante sigue siendo accesible"; fi
 ok "el atacante queda aislado de la red"
 reachable 12 || fail "la víctima perdió la conexión"
-[ -z "$(alert_of 12)" ] || fail "la víctima generó una alerta"
+[ -z "$(alert_of $net.12)" ] || fail "la víctima generó una alerta"
 ok "la víctima conserva la conexión y no genera alertas"
 
 echo "Un equipo protegido escanea a otro"
@@ -101,21 +104,33 @@ for port in range(1, 151):
     with socket.socket() as probe:
         probe.settimeout(0.2)
         probe.connect_ex(("172.31.250.13", port))'
-wait_alert 2 "escalated critical" 30
+wait_alert $net.2 "escalated critical" 30
 networks_of backend | grep -q e2e-vlan-corp || fail "se aisló un equipo protegido"
 ok "se escala con prioridad crítica y no se aísla"
+
+echo "Un equipo externo escanea a otro interno"
+compose exec -T outsider ping -c 1 -W 1 $net.14 >/dev/null || fail "no hay ruta desde el exterior"
+port_scan outsider 14
+wait_alert $outsider "escalated normal" 30
+kind=$(query "SELECT origin_kind FROM alerts WHERE host(source_ip) = '$outsider' LIMIT 1")
+[ "$kind" = external ] || fail "el origen se clasificó como '$kind'"
+actions=$(query "SELECT count(*) FROM actions JOIN policy_decisions USING (decision_id)
+                 JOIN alerts a USING (alert_id) WHERE host(a.source_ip) = '$outsider'")
+[ "$actions" = 0 ] || fail "se intentó aislar un equipo externo"
+reachable 14 || fail "la víctima perdió la conexión"
+ok "se escala como origen externo y no se aísla a nadie"
 
 echo "El modelo deja de responder"
 compose stop -t 1 llm >/dev/null 2>&1
 port_scan client-c 14
-wait_alert 13 "received normal 1" 30
+wait_alert $net.13 "received normal 1" 30
 ok "la alerta se conserva en la cola"
 compose start llm >/dev/null 2>&1
-wait_alert 13 contained 60
+wait_alert $net.13 contained 60
 ok "se analiza y contiene cuando el modelo vuelve"
 
 echo "Vence la contención"
-wait_alert 66 reverted 90
+wait_alert $net.66 reverted 90
 [ "$(networks_of attacker)" = "e2e-vlan-corp " ] || fail "el atacante no volvió a su red"
 reachable 66 || fail "el atacante no recuperó su dirección"
 ok "el equipo vuelve a la red con la misma dirección"

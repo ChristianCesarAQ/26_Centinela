@@ -128,5 +128,5 @@ docker compose logs -f sensor
 
 Levanta un entorno propio, independiente del laboratorio, y comprueba el recorrido completo con
 aislamiento real: detección, análisis, cuarentena del atacante y liberación automática. También
-verifica que un equipo protegido no se aísla y que ninguna alerta se pierde si el modelo de
+verifica que un equipo protegido o externo se escala sin aislarlo y que ninguna alerta se pierde si el modelo de
 lenguaje deja de responder. El modelo es simulado, por lo que no evalúa la calidad del análisis.
