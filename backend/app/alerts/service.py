@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -10,17 +9,15 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agent.adapters import PostgreSQLAnalysisRecorder
+from app.agent.adapters import PostgreSQLAnalysisRecorder, PostgreSQLHostInventory
 from app.agent.models import AnalysisRecord, AnalysisStatus
 from app.db.models import Alert, AlertFeatures, AuditEvent, Host, Sensor
 from app.db.repository import UnknownSensorError, save_alert, transition_alert
 from app.policy import DecisionType, PolicyConfig
 
 from . import queue
+from .hosts import AlertPriority, alert_priority
 from .models import AnomalyAlert, FlowFeatures
-from .triage import AlertDisposition, classify_alert
-
-log = logging.getLogger(__name__)
 
 
 class DuplicateAlertError(ValueError):
@@ -35,32 +32,24 @@ class Reception:
 
 def receive_alert(
     session: Session, alert: AnomalyAlert, policy: PolicyConfig | None = None
-) -> Reception | None:
-    """Registra la alerta y, si procede, la deja en cola; devuelve None si se descarta.
+) -> Reception:
+    """Registra la alerta y, si alcanza el score mínimo, la deja en cola de análisis.
 
     Todas las escrituras pertenecen a la transacción del llamador: una alerta que requiere
     análisis nunca queda registrada fuera de la cola.
     """
     policy = policy or PolicyConfig()
     _require_active_sensor(session, alert.sensor_id)
-    target = _registered_host(session, alert.target_ip)
-    source = _registered_host(session, alert.source_ip)
-    if target is None or target.is_protected:
-        log.info("Alerta descartada: %s no es un host registrado aislable", alert.target_ip)
-        return None
-    disposition = classify_alert(
-        alert.anomaly_score,
-        is_protected=source is not None and source.is_protected,
-        minimum_analysis_score=policy.medium_score_min,
-    )
-    if disposition is AlertDisposition.SUPPRESS:
-        log.info("Alerta descartada: el origen %s está protegido", alert.source_ip)
-        return None
+    inventory = PostgreSQLHostInventory(session)
+    origin = inventory.resolve(alert.source_ip)
+    target = inventory.resolve(alert.target_ip)
+    relevant = alert.anomaly_score >= policy.medium_score_min
+    priority = alert_priority(origin.kind, target.kind) if relevant else AlertPriority.NORMAL
 
-    if not save_alert(session, alert):
+    if not save_alert(session, alert, origin.kind, priority):
         raise DuplicateAlertError("La alerta ya existe o duplica una ventana registrada")
-    if disposition is AlertDisposition.LOG_ONLY:
-        _record_low_score(session, alert, target, policy)
+    if not relevant:
+        _record_low_score(session, alert, origin.name, policy)
         return Reception(alert.alert_id, "logged")
     queue.enqueue(session, alert.alert_id, datetime.now(UTC))
     return Reception(alert.alert_id, "received")
@@ -113,12 +102,8 @@ def _require_active_sensor(session: Session, name: str) -> None:
         raise UnknownSensorError(f"Sensor no registrado o inactivo: {name}")
 
 
-def _registered_host(session: Session, ip: str) -> Host | None:
-    return session.scalar(select(Host).where(Host.ip_address == ip, Host.is_registered.is_(True)))
-
-
 def _record_low_score(
-    session: Session, alert: AnomalyAlert, target: Host, policy: PolicyConfig
+    session: Session, alert: AnomalyAlert, origin_name: str | None, policy: PolicyConfig
 ) -> None:
     now = datetime.now(UTC)
     reason = (
@@ -132,8 +117,8 @@ def _record_low_score(
             status=AnalysisStatus.COMPLETED,
             started_at=now,
             finished_at=now,
-            host_ip=alert.target_ip,
-            host_name=target.hostname,
+            host_ip=alert.source_ip,
+            host_name=origin_name,
             anomaly_score=alert.anomaly_score,
             action="quarantine_host",
             confidence=0.0,

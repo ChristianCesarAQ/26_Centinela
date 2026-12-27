@@ -13,6 +13,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.alerts import HostKind
 from app.policy import DecisionType
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
@@ -54,8 +55,7 @@ class HostInfo(BaseModel):
     ip: str
     host_id: int | None = None
     name: str | None = None  # nombre canónico que contrasta el motor de políticas
-    exists: bool
-    is_protected: bool = False
+    kind: HostKind
 
 
 class LLMAssessment(BaseModel):
@@ -90,7 +90,7 @@ class AnalysisRecord(BaseModel):
     status: AnalysisStatus
     started_at: datetime
     finished_at: datetime
-    host_ip: str | None = None
+    host_ip: str | None = None  # origen de la actividad
     host_name: str | None = None
     anomaly_score: float | None = None
     rag_available: bool = False

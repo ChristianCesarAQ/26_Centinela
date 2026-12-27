@@ -7,13 +7,33 @@ import {
   formatScore,
 } from "../../utils/format";
 import { AlertActions } from "./AlertActions";
-import { DECISION_LABELS, FEATURE_LABELS, statusInfo } from "./alertLabels";
+import {
+  DECISION_LABELS,
+  FEATURE_LABELS,
+  ORIGIN_LABELS,
+  PRIORITY_LABELS,
+  RECOMMENDED_ACTIONS,
+  statusInfo,
+} from "./alertLabels";
 import { ScoreScale } from "./ScoreScale";
 
 const evidenceClass = "mb-3 rounded-md bg-surface-2 px-3 py-2.5 text-sm";
 
-export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert, onRetry }) {
+export function AlertDetail({
+  alert,
+  busy,
+  onApprove,
+  onReject,
+  onKeep,
+  onRevert,
+  onRetry,
+  onContain,
+  onResolve,
+}) {
   const status = statusInfo(alert.status);
+  const priority = PRIORITY_LABELS[alert.priority];
+  const recommendation =
+    alert.status === "escalated" ? RECOMMENDED_ACTIONS[alert.origin_kind] : null;
   const context = alert.retrieved_context;
   const decision = alert.decision;
   const policyChecks = alert.policy_checks ?? [];
@@ -31,21 +51,25 @@ export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert
 
   return (
     <Card className="p-5">
-      <h2 className="text-lg font-semibold">{alert.host_id}</h2>
+      <h2 className="text-lg font-semibold">{alert.source_host ?? "Origen no disponible"}</h2>
       <p className="mb-2 text-sm text-muted">
         {formatAlertId(alert.id)}, {formatRelativeTime(alert.detected_at)}
       </p>
-      <p className="mb-2 text-xs text-muted">
-        Equipo afectado
-      </p>
-      <p className="mb-2 text-sm">
-        <span className="text-muted">Origen observado: </span>
-        {alert.source_host ?? "No disponible"}
-        {alert.source_ip && alert.source_host !== alert.source_ip && (
+      <p className="text-sm">
+        <span className="text-muted">Origen: </span>
+        {ORIGIN_LABELS[alert.origin_kind] ?? "Sin clasificar"}
+        {alert.source_ip && (
           <span className="ml-1 font-mono text-xs text-muted">({alert.source_ip})</span>
         )}
       </p>
-      <Chip tone={status.tone}>{status.label}</Chip>
+      <p className="mb-2 text-sm">
+        <span className="text-muted">Destino principal: </span>
+        {alert.host_id}
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        <Chip tone={status.tone}>{status.label}</Chip>
+        {priority && <Chip tone={priority.tone}>{priority.label}</Chip>}
+      </div>
 
       <ScoreScale score={alert.score} />
 
@@ -53,7 +77,7 @@ export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert
         <section>
           <h3 className="mb-2 text-sm font-semibold">Qué se observó</h3>
           <p className="mb-2 text-xs text-muted">
-            Métricas del tráfico dirigido a este equipo afectado.
+            Actividad iniciada por el origen, hacia todos sus destinos.
           </p>
           <dl>
             {Object.entries(alert.features ?? {}).map(([key, value]) => {
@@ -125,6 +149,12 @@ export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert
             )}
           </p>
           <p className="text-sm text-muted">{decision.reason}</p>
+          {recommendation && (
+            <p className="mt-2 text-sm">
+              <b>Qué hacer: </b>
+              {recommendation}
+            </p>
+          )}
         </section>
       )}
 
@@ -156,6 +186,8 @@ export function AlertDetail({ alert, busy, onApprove, onReject, onKeep, onRevert
         onKeep={onKeep}
         onRevert={onRevert}
         onRetry={onRetry}
+        onContain={onContain}
+        onResolve={onResolve}
       />
     </Card>
   );

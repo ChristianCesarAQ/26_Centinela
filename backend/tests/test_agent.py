@@ -32,7 +32,7 @@ from app.agent.adapters import (
     StaticHostInventory,
 )
 from app.agent.graph import EVALUATE, GENERATE
-from app.alerts import AnomalyAlert
+from app.alerts import AnomalyAlert, HostKind
 from app.policy import DecisionType, PolicyConfig, PolicyEngine
 
 NOW = datetime(2026, 11, 2, 17, 0, 30, tzinfo=UTC)
@@ -46,7 +46,7 @@ INCIDENT = ContextDocument(
     rank=1,
     semantic_similarity=0.83,
     text="Un escaneo contactó 152 puertos distintos de client-b con paquetes "
-    "SYN sin respuesta. Se aisló el endpoint afectado en vlan-quarantine "
+    "SYN sin respuesta. Se aisló attacker en vlan-quarantine "
     "durante 30 minutos.",
 )
 POLICY = ContextDocument(
@@ -232,6 +232,7 @@ class FlowTests(AgentTestCase):
         system_prompt, user_prompt = self.model.prompts[0]
         self.assertIn('"quarantine_host"', system_prompt)
         self.assertIn("172.19.0.6", user_prompt)
+        self.assertIn("attacker: equipo interno del inventario", user_prompt)
         self.assertIn("doc_id: Incidente_001", user_prompt)
         self.assertIn(INCIDENT.text, user_prompt)
 
@@ -239,17 +240,16 @@ class FlowTests(AgentTestCase):
         self.run_alert()
         proposal = self.policy.proposals[0]
         self.assertEqual(proposal.action, "quarantine_host")
-        self.assertEqual(proposal.host_id, "client-b")
+        self.assertEqual(proposal.host_id, "attacker")
         self.assertEqual(proposal.anomaly_score, 0.709)  # procede de la alerta, no del modelo
         self.assertEqual(proposal.confidence, 0.9)
         self.assertIs(proposal.reversible, True)
-        self.assertIs(proposal.host_exists, True)
-        self.assertIs(proposal.host_protected, False)
+        self.assertIs(proposal.host_kind, HostKind.REGISTERED)
 
     def test_record_contains_analysis_result(self):
         record = self.run_alert()
-        self.assertEqual(record.host_ip, "172.19.0.7")
-        self.assertEqual(record.host_name, "client-b")
+        self.assertEqual(record.host_ip, "172.19.0.6")
+        self.assertEqual(record.host_name, "attacker")
         self.assertTrue(record.rag_available)
         self.assertEqual(record.context_doc_ids, ("Incidente_001", "politica_contencion"))
         self.assertEqual(record.precedent_ids, ("Incidente_001",))
@@ -260,23 +260,26 @@ class FlowTests(AgentTestCase):
         self.assertEqual(record.started_at, NOW)
         self.assertEqual(record.finished_at, NOW)
 
-    def test_record_links_action_to_the_target_host(self):
+    def test_record_links_action_to_the_origin(self):
         inventory = FakeInventory(
             results={
-                "172.19.0.6": HostInfo(ip="172.19.0.6", host_id=6, name="attacker", exists=True),
-                "172.19.0.7": HostInfo(ip="172.19.0.7", host_id=7, name="client-b", exists=True),
+                "172.19.0.6": HostInfo(
+                    ip="172.19.0.6", host_id=6, name="attacker", kind=HostKind.REGISTERED
+                ),
+                "172.19.0.7": HostInfo(
+                    ip="172.19.0.7", host_id=7, name="client-b", kind=HostKind.REGISTERED
+                ),
             }
         )
         record = self.run_alert(inventory=inventory)
-        self.assertEqual(record.target_host_id, 7)
+        self.assertEqual(record.target_host_id, 6)
 
     def test_inventory_protection_reaches_policy_engine_and_record(self):
-        inventory = StaticHostInventory(HOSTS, protected_hosts={"172.19.0.7"})
+        inventory = StaticHostInventory(HOSTS, protected_hosts={"172.19.0.6"})
         record = self.run_alert(inventory=inventory)
         self.assertEqual(record.status, AnalysisStatus.COMPLETED)
-        self.assertEqual(record.decision_type, DecisionType.REJECTED)
-        self.assertIs(self.policy.proposals[0].host_protected, True)
-        self.assertIn("inventario", record.decision_reason)
+        self.assertEqual(record.decision_type, DecisionType.ESCALATED)
+        self.assertIs(self.policy.proposals[0].host_kind, HostKind.PROTECTED)
 
     def test_model_confidence_maps_to_policy_levels(self):
         for confidence, expected in (
@@ -411,32 +414,31 @@ class InputTests(AgentTestCase):
         self.assertEqual(record.status, AnalysisStatus.FAILED)
         self.assertEqual(self.retriever.queries, [])
         self.assert_no_proposal(record)
-        self.assertEqual(record.host_ip, "172.19.0.7")
+        self.assertEqual(record.host_ip, "172.19.0.6")
 
     def test_inventory_must_answer_for_the_alert_host(self):
-        other = HostInfo(ip="172.19.0.8", name="client-c", exists=True)
+        other = HostInfo(ip="172.19.0.8", name="client-c", kind=HostKind.REGISTERED)
         record = self.run_alert(inventory=FakeInventory(result=other))
         self.assertEqual(record.status, AnalysisStatus.FAILED)
         self.assert_no_proposal(record)
 
 
 class PolicyTests(AgentTestCase):
-    def test_protected_host_is_rejected_by_policy(self):
+    def test_origin_that_cannot_be_isolated_has_no_target(self):
+        for source_ip, kind in (
+            ("172.19.0.2", HostKind.REGISTERED),  # protegido por la lista de la política
+            ("172.19.0.99", HostKind.UNREGISTERED),
+            ("203.0.113.25", HostKind.EXTERNAL),
+        ):
+            with self.subTest(source_ip=source_ip):
+                record = self.run_alert(valid_alert(source_ip=source_ip))
+                self.assertIs(self.policy.proposals[0].host_kind, kind)
+                self.assertEqual(record.decision_type, DecisionType.ESCALATED)
+                self.assertIsNone(record.target_host_id)
+
+    def test_protected_target_does_not_prevent_containing_the_origin(self):
         record = self.run_alert(valid_alert(target_ip="172.19.0.2"))
-        self.assertEqual(self.policy.proposals[0].host_id, "backend")
-        self.assertEqual(record.decision_type, DecisionType.REJECTED)
-        self.assertIn("protegida", record.decision_reason)
-
-    def test_unknown_host_is_rejected_by_policy(self):
-        record = self.run_alert(valid_alert(target_ip="172.19.0.99"))
-        self.assertIs(self.policy.proposals[0].host_exists, False)
-        self.assertEqual(record.decision_type, DecisionType.REJECTED)
-        self.assertIn("no existe", record.decision_reason)
-
-    def test_unknown_source_does_not_prevent_target_containment(self):
-        record = self.run_alert(valid_alert(source_ip="203.0.113.25"))
-        self.assertEqual(record.status, AnalysisStatus.COMPLETED)
-        self.assertEqual(self.policy.proposals[0].host_id, "client-b")
+        self.assertEqual(self.policy.proposals[0].host_id, "attacker")
         self.assertEqual(record.decision_type, DecisionType.AUTONOMOUS)
 
     def test_model_ttl_is_validated_by_policy(self):
@@ -562,9 +564,11 @@ class AdapterTests(unittest.TestCase):
     def test_static_inventory(self):
         inventory = StaticHostInventory({"172.19.0.6": " client-b "})
         self.assertEqual(
-            inventory.resolve("172.19.0.6"), HostInfo(ip="172.19.0.6", name="client-b", exists=True)
+            inventory.resolve("172.19.0.6"),
+            HostInfo(ip="172.19.0.6", name="client-b", kind=HostKind.REGISTERED),
         )
-        self.assertFalse(inventory.resolve("172.19.0.99").exists)
+        self.assertIs(inventory.resolve("172.19.0.99").kind, HostKind.UNREGISTERED)
+        self.assertIs(inventory.resolve("203.0.113.25").kind, HostKind.EXTERNAL)
         for hosts in ({"backend": "backend"}, {"172.19.0.6": " "}):
             with self.subTest(hosts=hosts):
                 with self.assertRaises(ValueError):

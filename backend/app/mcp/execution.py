@@ -302,6 +302,9 @@ def quarantine_executor_from_env(connect=_connect_docker) -> QuarantineExecutor:
     simula, y cualquier otro valor es un error de configuración: una errata nunca debe
     decidir si se modifica la red. ``connect`` solo se invoca para la contención real.
     """
-    if ContainmentSettings().dry_run:
+    settings = ContainmentSettings()
+    if settings.dry_run:
         return DryRunQuarantineExecutor()
-    return DockerQuarantineExecutor(connect())
+    return DockerQuarantineExecutor(
+        connect(), settings.corporate_network, settings.quarantine_network
+    )

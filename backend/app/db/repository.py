@@ -13,9 +13,10 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.alerts import AnomalyAlert
+from app.alerts import AlertPriority, AnomalyAlert, HostKind
 
 from .models import (
+    Action,
     Alert,
     AlertFeatures,
     AlertStatusHistory,
@@ -42,7 +43,15 @@ class InvalidAlertTransition(ValueError):
 # Máquina de estados de la alerta: estado actual -> estados alcanzables. Un conjunto
 # vacío identifica un estado final.
 ALERT_TRANSITIONS = {
-    "received": {"pending_approval", "approved", "rejected", "logged", "analysis_failed"},
+    "received": {
+        "pending_approval",
+        "approved",
+        "rejected",
+        "logged",
+        "escalated",
+        "analysis_failed",
+    },
+    "escalated": {"resolved"},
     "analysis_failed": {"received"},
     "pending_approval": {"approved", "rejected"},
     "approved": {"contained", "rejected"},
@@ -50,6 +59,7 @@ ALERT_TRANSITIONS = {
     "rejected": set(),
     "reverted": set(),
     "logged": set(),
+    "resolved": set(),
 }
 
 
@@ -78,7 +88,23 @@ def recent_autonomous_decision_times(session: Session, since: datetime) -> list[
     )
 
 
-def save_alert(session: Session, alert: AnomalyAlert) -> bool:
+def is_contained(session: Session, host_id: int) -> bool:
+    """Indica si alguna alerta mantiene aislado al host."""
+    active = session.scalar(
+        select(Action.action_id)
+        .join(PolicyDecision, PolicyDecision.decision_id == Action.decision_id)
+        .where(PolicyDecision.target_host_id == host_id, Action.status == "executed")
+        .limit(1)
+    )
+    return active is not None
+
+
+def save_alert(
+    session: Session,
+    alert: AnomalyAlert,
+    origin_kind: HostKind | None = None,
+    priority: AlertPriority = AlertPriority.NORMAL,
+) -> bool:
     """Persiste la alerta con sus métricas; devuelve False si ya estaba registrada.
 
     La detección de duplicados recae en las restricciones de unicidad y no en una
@@ -102,6 +128,8 @@ def save_alert(session: Session, alert: AnomalyAlert) -> bool:
             observed_at=alert.observed_at,
             window_start=alert.window_start,
             window_end=alert.window_end,
+            origin_kind=origin_kind,
+            priority=priority,
             anomaly_score=alert.anomaly_score,
             status="received",
         )

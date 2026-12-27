@@ -7,6 +7,7 @@ no válido es siempre un error: nunca se sustituye por el valor por defecto.
 
 from __future__ import annotations
 
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote, urlsplit
@@ -96,6 +97,25 @@ class ContainmentSettings(BaseSettings):
     private_key_path: Path | None = None
     public_key_path: Path | None = None
     ttl_check_interval_s: int = Field(default=30, ge=1)
+    corporate_network: Text = "vlan-corp"
+    quarantine_network: Text = "vlan-quarantine"
+
+
+class NetworkSettings(BaseSettings):
+    model_config = _area("")
+
+    # Direcciones que se consideran propias aunque no figuren en el inventario. Por
+    # defecto, las reservadas para redes privadas (RFC 1918 y RFC 4193).
+    internal_networks: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = tuple(
+        ip_network(value) for value in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+    )
+
+    @field_validator("internal_networks", mode="before")
+    @classmethod
+    def _split_networks(cls, value: object) -> object:
+        if isinstance(value, str):
+            return tuple(item.strip() for item in value.split(",") if item.strip())
+        return value
 
 
 class AuthSettings(BaseSettings):
@@ -162,6 +182,7 @@ AREAS: tuple[type[BaseSettings], ...] = (
     DatabaseSettings,
     AgentSettings,
     ContainmentSettings,
+    NetworkSettings,
     AuthSettings,
     BootstrapSettings,
     RagSettings,

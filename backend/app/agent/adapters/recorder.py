@@ -98,6 +98,7 @@ class PostgreSQLAnalysisRecorder:
             "autonomous": "approved",
             "approval_required": "pending_approval",
             "log_only": "logged",
+            "escalated": "escalated",
             "rejected": "rejected",
         }[record.decision_type.value]
         transition_alert(

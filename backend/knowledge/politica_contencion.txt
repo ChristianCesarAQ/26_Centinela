@@ -1,9 +1,10 @@
 POLÍTICA DE CONTENCIÓN DE HOSTS - Centinela-IA
-Versión 1.0
+Versión 1.1
 
 1. OBJETIVO
 Esta política define cuándo y cómo se aísla un host de la red corporativa
-(vlan-corp) moviéndolo a la red de cuarentena (vlan-quarantine).
+(vlan-corp) moviéndolo a la red de cuarentena (vlan-quarantine). Se aísla el
+host que origina la actividad anómala, nunca el que la recibe.
 
 2. HOSTS PROTEGIDOS (NUNCA SE AÍSLAN)
 - La puerta de enlace de la red.
@@ -11,7 +12,8 @@ Esta política define cuándo y cómo se aísla un host de la red corporativa
 - El backend de Centinela-IA (contenedor "backend").
 - El sensor (contenedor "sensor").
 Ninguna decisión del sistema, aunque tenga confianza alta, puede aislar
-estos hosts.
+estos hosts. Si uno de ellos origina una anomalía puede estar comprometido:
+se avisa al administrador con prioridad crítica.
 
 3. COMPORTAMIENTOS QUE JUSTIFICAN CONTENCIÓN
 - Escaneo de puertos: un host contacta muchos puertos distintos de uno o
@@ -45,3 +47,8 @@ estos hosts.
 
 8. REGISTRO
 Toda acción, propuesta o evento queda en la bitácora de incidentes.
+
+9. ORÍGENES QUE NO SE PUEDEN AISLAR
+- Equipo interno que no figura en el inventario: se avisa al administrador
+  para que lo identifique.
+- Equipo externo a la red: se recomienda bloquearlo en el firewall.

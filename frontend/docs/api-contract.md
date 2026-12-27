@@ -25,6 +25,8 @@
 | POST | `/alerts/{id}/read` | Marca una alerta como leída para el usuario actual (idempotente; requiere CSRF) | `204 No Content` |
 | POST | `/alerts/{id}/approve` | Aprueba la contención propuesta | `Alert` |
 | POST | `/alerts/{id}/reject` | Rechaza la propuesta | `Alert` |
+| POST | `/alerts/{id}/contain` | Repite una contención aprobada que falló (administrador; requiere CSRF) | `Alert` |
+| POST | `/alerts/{id}/resolve` | Cierra una alerta escalada (administrador; requiere CSRF) | `{"alert_id", "alert_status"}` |
 | POST | `/alerts/{id}/retry` | Repite un análisis fallido (administrador; requiere CSRF) | `202`, `{"alert_id", "alert_status"}` |
 | POST | `/alerts/{id}/keep` | Confirma una contención y cancela la reversión automática | `Alert` |
 | POST | `/alerts/{id}/revert` | Revierte la contención ahora | `Alert` |
@@ -39,11 +41,12 @@ también lo incluye. Abrir el detalle marca la alerta como leída; el contador c
 se guardan en la base de datos y no cambian el estado operativo de la alerta.
 
 El backend omite el análisis LLM para scores menores a 0,40: registra la alerta como
-`logged` con una razón explícita. Solo se registran alertas cuyo destino es un host
-registrado no protegido; destinos protegidos o no registrados se suprimen con
-`204 No Content`.
-El sensor emite una alerta al inicio de cada episodio anómalo y se rearma tras una
-transición a normal o inactividad de una ventana.
+`logged` con una razón explícita. Todas las alertas se registran, sean cuales sean su
+origen y su destino.
+El sensor emite una alerta por origen a los 3 segundos de cada episodio anómalo, que
+termina tras 10 segundos sin anomalías. Mientras dura, solo la repite si el alcance se
+triplica o cada 15 minutos.
+Las alertas críticas sin atender encabezan `GET /alerts`.
 
 ### Host
 
@@ -70,6 +73,8 @@ transición a normal o inactividad de una ventana.
   "host_id": "client-a",
   "source_ip": "172.18.0.66",
   "source_host": "attacker",
+  "origin_kind": "registered",
+  "priority": "normal",
   "score": 0.81,
   "status": "pending_approval",
   "is_read": false,
@@ -97,15 +102,18 @@ transición a normal o inactividad de una ventana.
 }
 ```
 
-- `host_id` identifica el equipo afectado (el destino del tráfico); `source_ip` y
-  `source_host` identifican por separado el origen observado.
-- `action_host` es el equipo sobre el que se propone o ejecuta una acción. Puede ser
-  `null` si no hay acción autorizada; nunca debe asumirse que es el equipo afectado.
+- `source_ip` y `source_host` identifican el origen de la actividad; `host_id`, su
+  destino principal.
+- `origin_kind`: `"registered"` | `"protected"` | `"unregistered"` | `"external"`, según
+  el inventario al recibir la alerta. `null` en las anteriores a este campo.
+- `priority`: `"normal"` | `"high"` | `"critical"`.
+- `action_host` es el equipo sobre el que se propone o ejecuta una acción: el origen, o
+  `null` si no puede aislarse.
 - En la respuesta HTTP sin adaptar, `host_id` es el ID numérico y la decisión contiene
   `action_host_id` / `action_host_name`. El frontend adapta esos valores a `host_ref`,
   nombres de host y los campos anteriores.
-- `status`: `"received"` (en cola de análisis) | `"analysis_failed"` | `"pending_approval"` | `"contained"` | `"log_only"` | `"rejected"` | `"reverted"`.
-- `features`: los 6 atributos medidos para el tráfico dirigido al equipo afectado
+- `status`: `"received"` (en cola de análisis) | `"analysis_failed"` | `"pending_approval"` | `"contained"` | `"log_only"` | `"approved"` (autorizada, sin completar) | `"rejected"` | `"reverted"` | `"escalated"` | `"resolved"`.
+- `features`: los 6 atributos de la actividad del origen hacia todos sus destinos
   (`sensor/features.py`). La interfaz decide qué etiqueta mostrar para cada clave.
 - `retrieved_context`: `null` si el RAG no encontró nada relevante.
 - `containment_expires_at`: fecha en que la contención se revierte sola (30 min tras

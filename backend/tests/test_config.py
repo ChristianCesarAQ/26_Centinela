@@ -8,12 +8,14 @@ from unittest import mock
 
 from app import config
 from app.agent.adapters import OpenAIChatModel
+from app.alerts import HostKind, classify_host
 from app.config import (
     AgentSettings,
     AuthSettings,
     BootstrapSettings,
     ContainmentSettings,
     DatabaseSettings,
+    NetworkSettings,
 )
 
 SECRET = "valor-que-no-debe-mostrarse"
@@ -52,12 +54,33 @@ class DefaultsTests(unittest.TestCase):
             self.assertIsNone(AgentSettings().temperature)
 
 
+class NetworkSettingsTests(unittest.TestCase):
+    def test_configured_networks_replace_the_private_ranges(self):
+        cases = (
+            ({}, "192.168.1.20", HostKind.UNREGISTERED),
+            ({}, "203.0.113.25", HostKind.EXTERNAL),
+            ({"INTERNAL_NETWORKS": "203.0.113.0/24, 10.1.0.0/16"}, "203.0.113.25", "unregistered"),
+            ({"INTERNAL_NETWORKS": "203.0.113.0/24, 10.1.0.0/16"}, "192.168.1.20", "external"),
+        )
+        for values, ip, expected in cases:
+            with self.subTest(values=values, ip=ip), environment(**values):
+                kind = classify_host(
+                    ip,
+                    registered=False,
+                    protected=False,
+                    internal_networks=NetworkSettings().internal_networks,
+                )
+                self.assertEqual(kind, expected)
+
+
 class ValidationTests(unittest.TestCase):
     def test_invalid_values_are_rejected(self):
         cases = (
             (ContainmentSettings, {"MCP_DRY_RUN": "yes"}),
             (ContainmentSettings, {"MCP_DRY_RUN": "0"}),
             (ContainmentSettings, {"MCP_TTL_CHECK_INTERVAL_S": "0"}),
+            (NetworkSettings, {"INTERNAL_NETWORKS": "10.0.0.1/8"}),
+            (NetworkSettings, {"INTERNAL_NETWORKS": "red-interna"}),
             (AuthSettings, {"AUTH_ALLOW_REGISTRATION": "quizas"}),
             (AuthSettings, {"AUTH_SESSION_TTL_HOURS": "169"}),
             (AuthSettings, {"SENSOR_API_KEY": "corta"}),

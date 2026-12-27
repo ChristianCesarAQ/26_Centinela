@@ -1,0 +1,125 @@
+# Adapta docker-compose.yml a la prueba de scripts/test-e2e.sh. Usa redes, puertos y
+# volúmenes propios para no interferir con un laboratorio en marcha.
+x-containment: &containment
+  MCP_DRY_RUN: "false"
+  MCP_CORPORATE_NETWORK: e2e-vlan-corp
+  MCP_QUARANTINE_NETWORK: e2e-vlan-quarantine
+
+services:
+  client-a:
+    container_name: !reset null
+    networks:
+      vlan-corp:
+        ipv4_address: 172.31.250.11
+
+  client-b:
+    container_name: !reset null
+    networks:
+      vlan-corp:
+        ipv4_address: 172.31.250.12
+
+  client-c:
+    container_name: !reset null
+    networks:
+      vlan-corp:
+        ipv4_address: 172.31.250.13
+
+  client-d:
+    container_name: !reset null
+    cap_add: [ NET_ADMIN ]
+    command: sh -c "ip route add 203.0.113.0/24 via 172.31.250.254 && exec sleep infinity"
+    networks:
+      vlan-corp:
+        ipv4_address: 172.31.250.14
+
+  attacker:
+    container_name: !reset null
+    networks:
+      vlan-corp:
+        ipv4_address: 172.31.250.66
+
+  # Red externa simulada con un rango reservado para documentación (RFC 5737). El router no
+  # traduce direcciones, por lo que el sensor observa la IP externa.
+  router:
+    image: alpine:3.25
+    command: sleep infinity
+    sysctls:
+      net.ipv4.ip_forward: 1
+    networks:
+      internet:
+        ipv4_address: 203.0.113.254
+      vlan-corp:
+        ipv4_address: 172.31.250.254
+
+  outsider:
+    image: alpine:3.25
+    cap_add: [ NET_ADMIN ]
+    command: sh -c "ip route add 172.31.250.0/24 via 203.0.113.254 && exec sleep infinity"
+    networks:
+      internet:
+        ipv4_address: 203.0.113.66
+
+  backend:
+    container_name: !reset null
+    environment:
+      <<: *containment
+      AGENT_MODEL: simulado
+      OPENAI_API_KEY: simulada
+      OPENAI_BASE_URL: http://llm:9000/v1
+    volumes:
+      - ${E2E_SECRETS:?}:/run/secrets:ro
+      - ./tests/e2e/inventory.json:/app/inventory.json:ro
+    ports: !override
+      - "127.0.0.1:18000:8000"
+    networks:
+      vlan-corp:
+        ipv4_address: 172.31.250.2
+
+  mcp-worker:
+    container_name: !reset null
+    environment:
+      <<: *containment
+      MCP_TTL_CHECK_INTERVAL_S: 5
+    volumes:
+      - ${E2E_SECRETS:?}:/run/secrets:ro
+    networks:
+      vlan-corp:
+        ipv4_address: 172.31.250.3
+
+  mcp-keygen:
+    volumes:
+      - ${E2E_SECRETS:?}:/keys
+
+  postgres:
+    container_name: !reset null
+
+  sensor:
+    container_name: !reset null
+    environment:
+      BACKEND_URL: http://localhost:18000
+      SENSOR_INTERFACE: br-e2e
+      SENSOR_CAPTURE_FILTER: ip and not (host 172.31.250.1 and host 172.31.250.2 and tcp port 8000)
+
+  llm:
+    image: python:3.11-slim
+    command: python /llm.py
+    volumes:
+      - ./tests/e2e/llm.py:/llm.py:ro
+    networks:
+      - vlan-mgmt
+
+networks:
+  vlan-corp:
+    name: e2e-vlan-corp
+    driver_opts:
+      com.docker.network.bridge.name: br-e2e
+    ipam: !override
+      config:
+        - subnet: 172.31.250.0/24
+          gateway: 172.31.250.1
+  vlan-quarantine:
+    name: e2e-vlan-quarantine
+  internet:
+    ipam:
+      config:
+        - subnet: 203.0.113.0/24

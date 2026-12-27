@@ -1,4 +1,4 @@
-import { statusInfo } from "./alertLabels.js";
+import { ORIGIN_LABELS, PRIORITY_LABELS, statusInfo } from "./alertLabels.js";
 
 function normalizeSearchText(value) {
   return String(value)
@@ -19,6 +19,10 @@ export function filterAlerts(alerts, query, selectedStatus = "all") {
     ]);
     const searchableText = [
       alert.host_id,
+      alert.source_host,
+      alert.source_ip,
+      PRIORITY_LABELS[alert.priority]?.label,
+      ORIGIN_LABELS[alert.origin_kind],
       alert.host_ref,
       alert.id,
       alert.status,

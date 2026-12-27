@@ -86,23 +86,25 @@ test("alert reviews require CSRF and use the backend query contract", async () =
   assert.equal(result.alert_status, "approved");
 });
 
-test("analysis retry requires CSRF and targets the alert", async () => {
+test("alert operations require CSRF and target the alert", async () => {
   let requestUrl;
   let requestOptions;
   globalThis.fetch = async (url, options) => {
     requestUrl = url;
     requestOptions = options;
     return new Response(JSON.stringify({ alert_id: "alert-1", alert_status: "received" }), {
-      status: 202,
+      status: 200,
       headers: { "Content-Type": "application/json" },
     });
   };
 
-  await assert.rejects(apiClient.alerts.retry("alert-1"), TypeError);
-  await apiClient.alerts.retry("alert-1", "csrf-value");
-  assert.equal(requestUrl, "http://localhost:8000/alerts/alert-1/retry");
-  assert.equal(requestOptions.method, "POST");
-  assert.equal(requestOptions.headers["X-CSRF-Token"], "csrf-value");
+  for (const operation of ["retry", "contain", "resolve"]) {
+    await assert.rejects(apiClient.alerts[operation]("alert-1"), TypeError);
+    await apiClient.alerts[operation]("alert-1", "csrf-value");
+    assert.equal(requestUrl, `http://localhost:8000/alerts/alert-1/${operation}`);
+    assert.equal(requestOptions.method, "POST");
+    assert.equal(requestOptions.headers["X-CSRF-Token"], "csrf-value");
+  }
 });
 
 test("alert filters are serialized using backend parameter names", async () => {

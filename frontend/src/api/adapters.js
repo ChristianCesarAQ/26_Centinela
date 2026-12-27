@@ -23,10 +23,12 @@ export function alertFromApi(item, { hostsById = new Map(), actionsByAlert = new
   return {
     id: item.alert_id,
     host_ref: item.host_id,
-    // En la API, host_id identifica al equipo afectado, no al origen del tráfico.
-    host_id: host?.name ?? `host #${item.host_id}`,
+    // En la API, host_id identifica al destino principal, no al origen de la actividad.
+    host_id: item.target_hostname ?? item.target_ip ?? host?.name ?? `host #${item.host_id}`,
     source_ip: item.source_ip ?? null,
     source_host: item.source_hostname ?? item.source_ip ?? null,
+    origin_kind: item.origin_kind ?? null,
+    priority: item.priority ?? "normal",
     action_host_id: actionHostId,
     action_host:
       decision?.action_host_name ??

@@ -168,6 +168,19 @@ export const apiClient = {
         csrfToken,
         requireCsrf: true,
       }),
+    contain: (alertId, csrfToken) =>
+      request(`/alerts/${encodeURIComponent(alertId)}/contain`, {
+        method: "POST",
+        csrfToken,
+        requireCsrf: true,
+      }),
+    resolve: (alertId, csrfToken) =>
+      request(`/alerts/${encodeURIComponent(alertId)}/resolve`, {
+        method: "POST",
+        body: {},
+        csrfToken,
+        requireCsrf: true,
+      }),
     retry: (alertId, csrfToken) =>
       request(`/alerts/${encodeURIComponent(alertId)}/retry`, {
         method: "POST",

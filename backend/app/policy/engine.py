@@ -13,6 +13,8 @@ from math import isfinite
 from numbers import Real
 from threading import Lock
 
+from app.alerts import HostKind
+
 from .models import (
     ActionProposal,
     Decision,
@@ -20,6 +22,19 @@ from .models import (
     PolicyConfig,
     PolicyDecision,
 )
+
+ESCALATION_REASONS = {
+    HostKind.PROTECTED: (
+        "El origen es un equipo protegido y nunca se aísla; podría estar comprometido y "
+        "requiere intervención inmediata"
+    ),
+    HostKind.UNREGISTERED: (
+        "El origen es un equipo interno que no figura en el inventario; es necesario identificarlo"
+    ),
+    HostKind.EXTERNAL: (
+        "El origen es externo y no puede aislarse; se recomienda bloquearlo en el firewall"
+    ),
+}
 
 
 class PolicyEngine:
@@ -44,14 +59,16 @@ class PolicyEngine:
     def evaluate(self, proposal: ActionProposal) -> PolicyDecision:
         """Evalúa la propuesta; el orden de las reglas define su precedencia.
 
-        1. Una propuesta inválida, o sobre un host inexistente, se rechaza.
-        2. Un host protegido se rechaza, sean cuales sean el score y la confianza.
-        3. Sin valoración del modelo se exige aprobación humana, si el score es suficiente.
-        4. Score y confianza altos permiten el aislamiento autónomo, salvo que la evidencia
+        1. Una propuesta inválida se rechaza.
+        2. Un origen que no puede aislarse (protegido, ajeno al inventario o externo) se
+           escala a una persona. El modelo no puede evitarlo si el origen está protegido.
+        3. Un origen ya aislado solo se registra.
+        4. Sin valoración del modelo se exige aprobación humana, si el score es suficiente.
+        5. Score y confianza altos permiten el aislamiento autónomo, salvo que la evidencia
            sea antigua o se haya agotado el límite horario; en esos casos se exige
            aprobación.
-        5. Score y confianza medios requieren aprobación.
-        6. Cualquier otra combinación solo se registra.
+        6. Score y confianza medios requieren aprobación.
+        7. Cualquier otra combinación solo se registra.
         """
         with self._lock:
             now = self._aware(self._clock())
@@ -66,21 +83,25 @@ class PolicyEngine:
                 )
 
             ttl = proposal.ttl_min or self.config.default_ttl_min
-            normalized_host_id = proposal.host_id.strip().casefold()
-            protected_hosts = {host.strip().casefold() for host in self.config.protected_hosts}
-            if normalized_host_id in protected_hosts:
+            kind = self._effective_kind(proposal)
+            if kind is not HostKind.REGISTERED:
+                relevant = self._deserves_attention(proposal, kind)
                 return self._result(
-                    "El host pertenece a la lista protegida y nunca puede aislarse",
+                    ESCALATION_REASONS[kind]
+                    if relevant
+                    else "Confianza o score bajos; solo se registra el evento",
                     proposal,
                     now,
                     len(recent_actions),
+                    DecisionType.ESCALATED if relevant else DecisionType.LOG_ONLY,
                 )
-            if proposal.host_protected:
+            if proposal.already_contained:
                 return self._result(
-                    "El inventario marca el host como protegido y nunca puede aislarse",
+                    "El origen ya está aislado; solo se registra el evento",
                     proposal,
                     now,
                     len(recent_actions),
+                    DecisionType.LOG_ONLY,
                 )
 
             if proposal.confidence is None:
@@ -212,12 +233,10 @@ class PolicyEngine:
             return "La acción no está permitida por el motor de políticas"
         if not proposal.host_id.strip():
             return "El host objetivo es obligatorio"
-        if type(proposal.host_exists) is not bool:
-            return "La existencia del host debe ser booleana"
-        if not proposal.host_exists:
-            return "El host objetivo no existe"
-        if type(proposal.host_protected) is not bool:
-            return "La protección del host debe ser booleana"
+        if not isinstance(proposal.host_kind, HostKind):
+            return "El tipo de host no es válido"
+        if type(proposal.already_contained) is not bool:
+            return "El estado de contención debe ser booleano"
         if not self._is_finite_number(proposal.anomaly_score) or not (
             0 <= proposal.anomaly_score <= 1
         ):
@@ -239,6 +258,21 @@ class PolicyEngine:
         ):
             return f"El TTL debe estar entre 1 y {self.config.max_ttl_min} minutos"
         return None
+
+    def _effective_kind(self, proposal: ActionProposal) -> HostKind:
+        """Aplica la lista de la política: basta una de las dos fuentes para proteger."""
+        protected = {host.strip().casefold() for host in self.config.protected_hosts}
+        if proposal.host_id.strip().casefold() in protected:
+            return HostKind.PROTECTED
+        return proposal.host_kind
+
+    def _deserves_attention(self, proposal: ActionProposal, kind: HostKind) -> bool:
+        if proposal.anomaly_score < self.config.medium_score_min:
+            return False
+        # Un modelo equivocado o manipulado no debe ocultar un equipo crítico comprometido.
+        if kind is HostKind.PROTECTED or proposal.confidence is None:
+            return True
+        return proposal.confidence >= self.config.medium_confidence_min
 
     @staticmethod
     def _is_finite_number(value: object) -> bool:

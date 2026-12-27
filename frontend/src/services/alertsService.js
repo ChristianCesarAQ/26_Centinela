@@ -123,6 +123,30 @@ export async function rejectAlert(id, { csrfToken } = {}) {
   return getAlertDetail(id);
 }
 
+export async function containAlert(id, { csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    const alert = findAlert(id);
+    requireStatus(alert, "approved");
+    alert.status = "contained";
+    return structuredClone(alert);
+  }
+  await apiClient.alerts.contain(id, csrfToken);
+  return getAlertDetail(id);
+}
+
+export async function resolveAlert(id, { csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    const alert = findAlert(id);
+    requireStatus(alert, "escalated");
+    alert.status = "resolved";
+    return structuredClone(alert);
+  }
+  await apiClient.alerts.resolve(id, csrfToken);
+  return getAlertDetail(id);
+}
+
 export async function retryAlert(id, { csrfToken } = {}) {
   if (USE_MOCK_ALERTS) {
     await fakeLatency();

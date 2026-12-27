@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
+from app.alerts import HostKind
+
 
 class DecisionType(StrEnum):
     """Grado de autorización que el motor concede a una propuesta."""
@@ -13,6 +15,7 @@ class DecisionType(StrEnum):
     AUTONOMOUS = "autonomous"
     APPROVAL_REQUIRED = "approval_required"
     LOG_ONLY = "log_only"
+    ESCALATED = "escalated"  # no hay contención posible: corresponde a una persona
     REJECTED = "rejected"
 
 
@@ -20,8 +23,8 @@ class DecisionType(StrEnum):
 class ActionProposal:
     """Solicitud de contención pendiente de evaluar.
 
-    ``host_exists`` y ``host_protected`` proceden del inventario y ``anomaly_score``, del
-    sensor. El modelo de lenguaje solo aporta la confianza y el TTL; ``confidence`` es
+    ``host_id`` es el origen de la actividad. ``host_kind`` procede del inventario y
+    ``anomaly_score``, del sensor. El modelo de lenguaje solo aporta la confianza y el TTL; ``confidence`` es
     None cuando no hubo valoración del modelo.
     """
 
@@ -32,8 +35,8 @@ class ActionProposal:
     ttl_min: int | None
     reversible: bool
     observed_at: datetime
-    host_exists: bool = True
-    host_protected: bool = False
+    host_kind: HostKind = HostKind.REGISTERED
+    already_contained: bool = False
 
 
 @dataclass(frozen=True)

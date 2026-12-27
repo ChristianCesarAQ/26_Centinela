@@ -81,6 +81,10 @@ class Alert(Base):
     sensor_id: Mapped[int] = mapped_column(ForeignKey("sensors.sensor_id", ondelete="RESTRICT"))
     host_id: Mapped[int] = mapped_column(ForeignKey("hosts.host_id", ondelete="RESTRICT"))
     source_ip: Mapped[str | None] = mapped_column(INET)
+    # Situación del origen al recibir la alerta; el inventario puede cambiar después. Es
+    # NULL en las alertas anteriores a esta columna.
+    origin_kind: Mapped[str | None] = mapped_column(String(16))
+    priority: Mapped[str] = mapped_column(String(16), server_default="normal")
     observed_at: Mapped[datetime] = mapped_column(TZ)
     window_start: Mapped[datetime] = mapped_column(TZ)
     window_end: Mapped[datetime] = mapped_column(TZ)
@@ -96,9 +100,14 @@ class Alert(Base):
         ),
         CheckConstraint(
             "status IN ('received', 'pending_approval', 'approved', 'rejected', "
-            "'contained', 'reverted', 'logged', 'analysis_failed')",
+            "'contained', 'reverted', 'logged', 'analysis_failed', 'escalated', 'resolved')",
             name="ck_alerts_status",
         ),
+        CheckConstraint(
+            "origin_kind IN ('registered', 'protected', 'unregistered', 'external')",
+            name="ck_alerts_origin_kind",
+        ),
+        CheckConstraint("priority IN ('normal', 'high', 'critical')", name="ck_alerts_priority"),
         UniqueConstraint(
             "sensor_id",
             "source_ip",
@@ -219,7 +228,7 @@ class PolicyDecision(Base):
 
     La acción, la confianza y el TTL no tienen restricciones CHECK de forma deliberada:
     una propuesta inválida se rechaza, y ese rechazo también debe quedar registrado.
-    ``target_host_id`` es NULL cuando el host no figura en el inventario.
+    ``target_host_id`` es NULL cuando no hay un host que pueda aislarse.
     """
 
     __tablename__ = "policy_decisions"
@@ -238,7 +247,8 @@ class PolicyDecision(Base):
     autonomous_actions_in_window: Mapped[int] = mapped_column(Integer)
     __table_args__ = (
         CheckConstraint(
-            "decision_type IN ('autonomous', 'approval_required', 'log_only', 'rejected')",
+            "decision_type IN ('autonomous', 'approval_required', 'log_only', 'rejected', "
+            "'escalated')",
             name="ck_decisions_type",
         ),
         CheckConstraint("autonomous_actions_in_window >= 0", name="ck_decisions_count"),

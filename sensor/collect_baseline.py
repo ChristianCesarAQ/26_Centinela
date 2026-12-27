@@ -9,8 +9,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from scapy.all import sniff
-
+from capture import capture
 from config import INTERFACE
 from features import WINDOW_SECONDS, FlowAggregator
 
@@ -30,7 +29,7 @@ class BaselineCollector:
         self._next_sample_at = {}
         self.samples_saved = 0
 
-    def on_window_update(self, src_ip, vector, _target_vectors):
+    def on_window_update(self, src_ip, vector, _main_target):
         now = time.monotonic()
         next_sample_at = self._next_sample_at.get(src_ip)
 
@@ -65,7 +64,7 @@ def main():
     )
     aggregator.start()
     try:
-        sniff(iface=INTERFACE, prn=aggregator.handle_packet, store=False)
+        capture(aggregator.handle_packet)
     except KeyboardInterrupt:
         print("\nRecolección detenida.")
     finally:

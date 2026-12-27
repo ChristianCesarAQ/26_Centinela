@@ -11,7 +11,7 @@ from datetime import UTC
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
-from sqlalchemy import and_, desc, func, select
+from sqlalchemy import and_, case, desc, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -35,7 +35,12 @@ from app.db.models import (
     Host,
     PolicyDecision,
 )
-from app.db.repository import InvalidAlertTransition, UnknownAlertError, transition_alert
+from app.db.repository import (
+    InvalidAlertTransition,
+    UnknownAlertError,
+    is_contained,
+    transition_alert,
+)
 from app.mcp import (
     ActionAuthorizationError,
     ActionExecutionError,
@@ -54,18 +59,22 @@ from .schemas import (
     AlertDetail,
     AlertItem,
     AlertStatus,
+    AlertStatusResponse,
     AuditItem,
     DecisionItem,
     HostDetail,
     HostItem,
     PageResponse,
-    RetryResponse,
     ReviewRequest,
     ReviewResponse,
 )
 
 router = APIRouter(dependencies=[Depends(require_user)])
 log = logging.getLogger(__name__)
+
+
+# Alertas que todavía requieren atención o mantienen un equipo aislado.
+OPEN_STATUSES = ("pending_approval", "escalated", "approved", "contained")
 
 
 def get_session():
@@ -75,6 +84,11 @@ def get_session():
 
 def _page(page: int, page_size: int, total: int, items: list) -> PageResponse:
     return PageResponse(items=items, page=page, page_size=page_size, total=total)
+
+
+def _involves(host: Host):
+    """Condición que selecciona las alertas en las que el host es origen o destino."""
+    return or_(Alert.host_id == host.host_id, Alert.source_ip == host.ip_address)
 
 
 def _decision(session: Session, alert_id: UUID) -> DecisionItem | None:
@@ -105,6 +119,7 @@ def _alert_item(
     is_read: bool = False,
 ) -> AlertItem:
     source_ip = str(alert.source_ip) if alert.source_ip else None
+    target = session.get(Host, alert.host_id)
     source_hostname = (
         session.scalar(select(Host.hostname).where(Host.ip_address == source_ip))
         if source_ip
@@ -116,6 +131,10 @@ def _alert_item(
         host_id=alert.host_id,
         source_ip=source_ip,
         source_hostname=source_hostname,
+        target_ip=str(target.ip_address),
+        target_hostname=target.hostname,
+        origin_kind=alert.origin_kind,
+        priority=alert.priority,
         anomaly_score=alert.anomaly_score,
         status=alert.status,
         observed_at=alert.observed_at,
@@ -168,9 +187,18 @@ def list_hosts(
     page_size: int = Query(20, ge=1, le=100),
     session: Session = Depends(get_session),
 ):
-    total = session.scalar(select(func.count()).select_from(Host)) or 0
+    # Las alertas también crean filas para direcciones ajenas al inventario, incluidas las de
+    # Internet; se consultan desde la propia alerta.
+    total = (
+        session.scalar(select(func.count()).select_from(Host).where(Host.is_registered.is_(True)))
+        or 0
+    )
     hosts = session.scalars(
-        select(Host).order_by(Host.host_id).offset((page - 1) * page_size).limit(page_size)
+        select(Host)
+        .where(Host.is_registered.is_(True))
+        .order_by(Host.host_id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
     ).all()
     items = []
     for host in hosts:
@@ -178,7 +206,7 @@ def list_hosts(
             session.scalar(
                 select(func.count())
                 .select_from(Alert)
-                .where(Alert.host_id == host.host_id, Alert.status.in_(("approved", "contained")))
+                .where(_involves(host), Alert.status.in_(OPEN_STATUSES))
             )
             or 0
         )
@@ -216,7 +244,7 @@ def get_host(host_id: int, session: Session = Depends(get_session)):
     if host is None:
         raise HTTPException(status_code=404, detail="Host no encontrado")
     alerts = session.scalars(
-        select(Alert).where(Alert.host_id == host_id).order_by(desc(Alert.observed_at)).limit(100)
+        select(Alert).where(_involves(host)).order_by(desc(Alert.observed_at)).limit(100)
     ).all()
     actions = session.scalars(
         select(Action)
@@ -234,7 +262,7 @@ def get_host(host_id: int, session: Session = Depends(get_session)):
         is_protected=host.is_protected,
         is_registered=host.is_registered,
         status=status,
-        active_alerts=sum(alert.status in ("approved", "contained") for alert in alerts),
+        active_alerts=sum(alert.status in OPEN_STATUSES for alert in alerts),
         last_seen=host.last_seen,
         alerts=[_alert_item(session, alert) for alert in alerts],
         actions=[_action_item(session, action) for action in actions],
@@ -282,10 +310,12 @@ def list_alerts(
     filters.append(Alert.source_ip.is_not(None))
     condition = and_(*filters)
     total = session.scalar(select(func.count()).select_from(Alert).where(condition)) or 0
+    # Las alertas críticas sin atender encabezan la lista: nada las mitiga mientras tanto.
+    unattended = and_(Alert.status == "escalated", Alert.priority == "critical")
     alerts = session.scalars(
         select(Alert)
         .where(condition)
-        .order_by(desc(Alert.observed_at))
+        .order_by(case((unattended, 0), else_=1), desc(Alert.observed_at))
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
@@ -439,16 +469,13 @@ def approve_alert(
             )
             if alert is None:
                 raise HTTPException(status_code=404, detail="Alerta no encontrada")
-            decision = session.scalar(
-                select(PolicyDecision)
-                .where(PolicyDecision.alert_id == alert_id)
-                .order_by(desc(PolicyDecision.decision_id))
-                .with_for_update()
-            )
+            decision = _latest_decision(session, alert_id)
             if decision is None or decision.decision_type != "approval_required":
                 raise HTTPException(status_code=409, detail="La alerta no requiere aprobación")
             if alert.status != "pending_approval":
                 raise HTTPException(status_code=409, detail="La alerta ya fue procesada")
+            if decision.target_host_id and is_contained(session, decision.target_host_id):
+                raise HTTPException(status_code=409, detail="El origen ya está aislado")
             session.add(
                 DecisionReview(
                     decision_id=decision.decision_id,
@@ -466,42 +493,82 @@ def approve_alert(
                 )
             )
             transition_alert(session, alert_id, "approved", body.comment, user.user_id)
-        try:
-            signer = CommandSigner.from_env()
-            executor = SignedCommandExecutor(signer, quarantine_executor_from_env())
-        except (ValueError, OSError) as error:
+            decision_id = decision.decision_id
+        return _contain(session, alert_id, decision_id)
+    except InvalidAlertTransition as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/alerts/{alert_id}/contain", response_model=ReviewResponse)
+def retry_containment(
+    alert_id: UUID,
+    user: AuthUser = Depends(require_admin_csrf),
+    session: Session = Depends(get_session),
+):
+    """Repite una contención autorizada que no llegó a completarse."""
+    with session.begin():
+        alert = session.scalar(select(Alert).where(Alert.alert_id == alert_id).with_for_update())
+        if alert is None:
+            raise HTTPException(status_code=404, detail="Alerta no encontrada")
+        decision = _latest_decision(session, alert_id)
+        if decision is None or alert.status != "approved":
             raise HTTPException(
-                status_code=503,
-                detail="Contención MCP no disponible",
-            ) from error
-        with session.begin():
-            # create_signed_action no confía en esta ruta: vuelve a exigir una revisión
-            # aprobada y persistida antes de firmar.
-            _, command = create_signed_action(
-                session, decision.decision_id, signer, allow_reviewed=True
+                status_code=409, detail="La alerta no tiene una contención pendiente"
             )
-            execution_error = None
+        session.add(
+            AuditEvent(
+                user_id=user.user_id,
+                event_type="containment_retried",
+                entity_type="alert",
+                entity_id=str(alert_id),
+            )
+        )
+        decision_id = decision.decision_id
+    return _contain(session, alert_id, decision_id)
+
+
+def _latest_decision(session: Session, alert_id: UUID) -> PolicyDecision | None:
+    return session.scalar(
+        select(PolicyDecision)
+        .where(PolicyDecision.alert_id == alert_id)
+        .order_by(desc(PolicyDecision.decision_id))
+        .limit(1)
+        .with_for_update()
+    )
+
+
+def _contain(session: Session, alert_id: UUID, decision_id: int) -> ReviewResponse:
+    """Firma y ejecuta la contención en su propia transacción."""
+    try:
+        signer = CommandSigner.from_env()
+        executor = SignedCommandExecutor(signer, quarantine_executor_from_env())
+    except (ValueError, OSError) as error:
+        raise HTTPException(status_code=503, detail="Contención MCP no disponible") from error
+    execution_error = None
+    try:
+        with session.begin():
+            # create_signed_action no confía en esta ruta: vuelve a exigir una autorización
+            # persistida antes de firmar.
+            action, command = create_signed_action(
+                session, decision_id, signer, allow_reviewed=True
+            )
+            action_id = action.action_id
             try:
                 execute_persisted_action(session, command, executor)
             except ActionExecutionError as error:
+                # Se relanza tras confirmar el estado failed y su auditoría.
                 execution_error = error
-            action = session.scalar(
-                select(Action).where(Action.command_nonce == command.command.nonce)
-            )
-            response = ReviewResponse(
-                alert_id=alert_id,
-                decision_id=decision.decision_id,
-                action_id=action.action_id if action else None,
-                alert_status="approved" if execution_error else "contained",
-                action_status="failed" if execution_error else "executed",
-            )
-        if execution_error is not None:
-            raise HTTPException(status_code=503, detail="La contención falló") from execution_error
-        return response
-    except InvalidAlertTransition as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
     except ActionAuthorizationError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    if execution_error is not None:
+        raise HTTPException(status_code=503, detail="La contención falló") from execution_error
+    return ReviewResponse(
+        alert_id=alert_id,
+        decision_id=decision_id,
+        action_id=action_id,
+        alert_status="contained",
+        action_status="executed",
+    )
 
 
 @router.post("/alerts/{alert_id}/reject", response_model=ReviewResponse)
@@ -515,13 +582,9 @@ def reject_alert(
         alert = session.scalar(select(Alert).where(Alert.alert_id == alert_id).with_for_update())
         if alert is None:
             raise HTTPException(status_code=404, detail="Alerta no encontrada")
-        decision = session.scalar(
-            select(PolicyDecision)
-            .where(PolicyDecision.alert_id == alert_id)
-            .order_by(desc(PolicyDecision.decision_id))
-            .with_for_update()
-        )
-        if decision is None or alert.status != "pending_approval":
+        decision = _latest_decision(session, alert_id)
+        # Una alerta aprobada también puede descartarse mientras su contención no se complete.
+        if decision is None or alert.status not in ("pending_approval", "approved"):
             raise HTTPException(status_code=409, detail="La alerta no requiere aprobación")
         session.add(
             DecisionReview(
@@ -549,7 +612,35 @@ def reject_alert(
     )
 
 
-@router.post("/alerts/{alert_id}/retry", status_code=202, response_model=RetryResponse)
+@router.post("/alerts/{alert_id}/resolve", response_model=AlertStatusResponse)
+def resolve_alert(
+    alert_id: UUID,
+    body: ReviewRequest,
+    user: AuthUser = Depends(require_admin_csrf),
+    session: Session = Depends(get_session),
+):
+    """Cierra una alerta escalada, una vez atendida fuera de Centinela."""
+    try:
+        with session.begin():
+            status = transition_alert(session, alert_id, "resolved", body.comment, user.user_id)
+            session.add(
+                AuditEvent(
+                    user_id=user.user_id,
+                    event_type="alert_resolved",
+                    entity_type="alert",
+                    entity_id=str(alert_id),
+                )
+            )
+    except UnknownAlertError as error:
+        raise HTTPException(status_code=404, detail="Alerta no encontrada") from error
+    except InvalidAlertTransition as error:
+        raise HTTPException(
+            status_code=409, detail="La alerta no está pendiente de intervención"
+        ) from error
+    return AlertStatusResponse(alert_id=alert_id, alert_status=status)
+
+
+@router.post("/alerts/{alert_id}/retry", status_code=202, response_model=AlertStatusResponse)
 def retry_alert_analysis(
     alert_id: UUID,
     user: AuthUser = Depends(require_admin_csrf),
@@ -565,7 +656,7 @@ def retry_alert_analysis(
         raise HTTPException(
             status_code=409, detail="La alerta no tiene un análisis fallido"
         ) from error
-    return RetryResponse(alert_id=reception.alert_id, alert_status=reception.status)
+    return AlertStatusResponse(alert_id=reception.alert_id, alert_status=reception.status)
 
 
 @router.get("/actions", response_model=PageResponse)

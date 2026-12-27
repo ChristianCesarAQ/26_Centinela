@@ -9,8 +9,43 @@ const minutesFromNow = (m) => new Date(now + m * 60 * 1000).toISOString();
 
 export const mockAlerts = [
   {
+    id: "A-105",
+    host_id: "client-c",
+    source_host: "backend",
+    source_ip: "172.30.0.2",
+    origin_kind: "protected",
+    priority: "critical",
+    score: 0.76,
+    status: "escalated",
+    detected_at: minutesAgo(1),
+    features: {
+      dst_ports_distinct: 240,
+      dst_ips_distinct: 3,
+      syn_count: 260,
+      syn_ack_ratio: 260,
+      pkt_count: 275,
+      mean_pkt_size: 60,
+    },
+    retrieved_context: {
+      text: "Política de contención, sección 2: los hosts protegidos nunca se aíslan, aunque la confianza sea alta.",
+      source: { document_id: "politica_contencion", fragment_index: 0 },
+    },
+    reasoning: "El backend está sondeando cientos de puertos, algo ajeno a su función.",
+    decision: {
+      decision_type: "escalated",
+      reason:
+        "El origen es un equipo protegido y nunca se aísla; podría estar comprometido y requiere intervención inmediata",
+    },
+    policy_checks: [],
+    containment_expires_at: null,
+  },
+  {
     id: "A-104",
-    host_id: "client-a",
+    host_id: "client-b",
+    source_host: "client-a",
+    source_ip: "172.30.0.11",
+    origin_kind: "registered",
+    priority: "normal",
     score: 0.81,
     status: "pending_approval",
     detected_at: minutesAgo(2),
@@ -38,6 +73,10 @@ export const mockAlerts = [
   {
     id: "A-103",
     host_id: "client-b",
+    source_host: "attacker",
+    source_ip: "172.30.0.66",
+    origin_kind: "registered",
+    priority: "normal",
     score: 0.91,
     status: "contained",
     detected_at: minutesAgo(14),
@@ -65,6 +104,10 @@ export const mockAlerts = [
   {
     id: "A-102",
     host_id: "client-a",
+    source_host: "client-c",
+    source_ip: "172.30.0.13",
+    origin_kind: "registered",
+    priority: "normal",
     score: 0.32,
     status: "log_only",
     detected_at: minutesAgo(60),

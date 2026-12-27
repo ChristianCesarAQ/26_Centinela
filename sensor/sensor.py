@@ -2,54 +2,52 @@
 
 import time
 
-from scapy.all import sniff
-
 from alert_client import AlertClient
-from config import INTERFACE
-from episodes import is_new_anomaly
+from capture import capture
+from config import CAPTURE_FILTER, INTERFACE
+from episodes import EpisodeTracker
 from features import WINDOW_SECONDS, FlowAggregator
 from model import score_vector
 
-_log_state = {}
-client = AlertClient()
+SETTLE_SECONDS = 3
+REMINDER_SECONDS = 15 * 60
+REACH_GROWTH = 3
 
 
-def on_window_update(src_ip, vector, target_vectors):
-    """Puntúa la actividad de un origen y emite una alerta por cada destino afectado.
+class Detector:
+    """Puntúa la actividad de cada origen y emite una alerta por episodio anómalo.
 
-    El modelo evalúa el comportamiento conjunto del origen, por lo que todos los
-    destinos de la ventana comparten el mismo score.
+    La alerta es única por origen, y no por destino, porque el origen es lo que se puntúa y
+    lo que puede aislarse. Sus métricas son las mismas que evaluó el modelo.
     """
-    result = score_vector(vector)
-    label = "ANOMALÍA" if result["prediction"] == -1 else "normal"
-    now = time.monotonic()
 
-    for target_ip, target_vector in target_vectors.items():
-        key = (src_ip, target_ip)
-        previous = _log_state.get(key)
-        # Tras un periodo sin tráfico, la observación anterior ya no describe el estado
-        # actual y se trata como un par nuevo.
-        if previous is not None and now - previous[1] >= WINDOW_SECONDS:
-            previous = None
-        first_sample = previous is None
-        label_changed = previous is not None and previous[0] != label
+    def __init__(self, client, score=score_vector, clock=time.monotonic):
+        self._client = client
+        self._score = score
+        self._clock = clock
+        self._episodes = EpisodeTracker(
+            WINDOW_SECONDS, SETTLE_SECONDS, REMINDER_SECONDS, REACH_GROWTH
+        )
 
-        if first_sample or label_changed:
-            print(f"[{src_ip} -> {target_ip}] {label} score={result['score']:.4f} {target_vector}")
-        if is_new_anomaly(previous, label, now, WINDOW_SECONDS):
-            client.send(src_ip, target_ip, target_vector, result["score"])
-        _log_state[key] = (label, now)
-
-
-aggregator = FlowAggregator(on_window_update)
+    def on_window_update(self, src_ip, vector, main_target):
+        result = self._score(vector)
+        if result["prediction"] != -1:
+            return
+        reach = vector["dst_ports_distinct"] + vector["dst_ips_distinct"]
+        if not self._episodes.should_alert(src_ip, reach, self._clock()):
+            return
+        print(f"[{src_ip} -> {main_target}] ANOMALÍA score={result['score']:.4f} {vector}")
+        self._client.send(src_ip, main_target, vector, result["score"])
 
 
-def handle_packet(packet):
-    aggregator.handle_packet(packet)
+def main():
+    client = AlertClient()
+    aggregator = FlowAggregator(Detector(client).on_window_update)
+    print(f"Sensor escuchando en {INTERFACE} (filtro: {CAPTURE_FILTER})")
+    client.start()
+    aggregator.start()
+    capture(aggregator.handle_packet)
 
 
 if __name__ == "__main__":
-    print(f"Sensor escuchando en {INTERFACE}")
-    client.start()
-    aggregator.start()
-    sniff(iface=INTERFACE, prn=handle_packet, store=False)
+    main()
