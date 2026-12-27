@@ -113,8 +113,20 @@ docker compose --profile attack up -d --build attacker
 docker exec -it attacker ./scan.sh client-b
 ```
 
-Con esto corriendo, revisa los logs del sensor para confirmar la captura:
+El sensor lo detecta y la alerta aparece en el panel con `attacker` como origen. Con
+`MCP_DRY_RUN=false`, el equipo aislado es el atacante, no `client-b`. Para seguir la detección:
 
 ```bash
 docker compose logs -f sensor
 ```
+
+## Prueba de punta a punta
+
+```bash
+./scripts/test-e2e.sh
+```
+
+Levanta un entorno propio, independiente del laboratorio, y comprueba el recorrido completo con
+aislamiento real: detección, análisis, cuarentena del atacante y liberación automática. También
+verifica que un equipo protegido no se aísla y que ninguna alerta se pierde si el modelo de
+lenguaje deja de responder. El modelo es simulado, por lo que no evalúa la calidad del análisis.
