@@ -3,41 +3,39 @@
 import json
 import os
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest import mock
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-
 from app import main
-from app.db.database import get_engine
-from app.db.models import (
-    Action,
-    Alert,
-    AlertFeatures,
-    AlertStatusHistory,
-    AgentAnalysis,
-    AuditEvent,
-    Host,
-    PolicyDecision,
-    Sensor,
-    User,
-)
 from app.agent import AgentDependencies, AlertAgent, RetrievedContext
 from app.agent.adapters import (
     PostgreSQLAnalysisRecorder,
     PostgreSQLHostInventory,
     PostgreSQLPolicyEvaluator,
 )
-from app.db.seed import Inventory, apply_inventory
 from app.agent.models import AnalysisRecord, AnalysisStatus
-from app.policy import DecisionType
+from app.db.database import get_engine
+from app.db.models import (
+    Action,
+    AgentAnalysis,
+    Alert,
+    AlertFeatures,
+    AlertStatusHistory,
+    AuditEvent,
+    Host,
+    PolicyDecision,
+    Sensor,
+    User,
+)
+from app.db.repository import (
+    InvalidAlertTransition,
+    UnknownSensorError,
+    save_alert,
+    transition_alert,
+)
+from app.db.seed import Inventory, apply_inventory
 from app.mcp import (
     ActionExecutionError,
     CommandSigner,
@@ -49,15 +47,16 @@ from app.mcp import (
     release_action,
     release_expired_actions,
 )
-from app.db.repository import (
-    InvalidAlertTransition,
-    UnknownSensorError,
-    save_alert,
-    transition_alert,
-)
+from app.policy import DecisionType
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 from tests.test_alerts import valid_alert
 
-FUTURE = datetime(2099, 1, 1, tzinfo=timezone.utc)
+FUTURE = datetime(2099, 1, 1, tzinfo=UTC)
 SENSOR_KEY = "clave-de-sensor-exclusiva-para-pruebas"
 
 
@@ -72,11 +71,13 @@ class NoContextRetriever:
 
 class HighConfidenceModel:
     def complete(self, system_prompt, user_prompt):
-        return json.dumps({
-            "action": "quarantine_host",
-            "confidence": 0.9,
-            "rationale": "Escaneo de puertos.",
-        })
+        return json.dumps(
+            {
+                "action": "quarantine_host",
+                "confidence": 0.9,
+                "rationale": "Escaneo de puertos.",
+            }
+        )
 
 
 class ScriptedModel:
@@ -94,15 +95,18 @@ class ScriptedModel:
         return self.answers.pop(0)
 
 
-VALID_ANSWER = json.dumps({
-    "action": "quarantine_host",
-    "confidence": 0.9,
-    "rationale": "Escaneo de puertos.",
-})
+VALID_ANSWER = json.dumps(
+    {
+        "action": "quarantine_host",
+        "confidence": 0.9,
+        "rationale": "Escaneo de puertos.",
+    }
+)
 
 # RAG operativo y sin precedentes: a diferencia de un RAG caído, no limita la confianza.
 EMPTY_KB = SimpleNamespace(
-    search=lambda query, top_k: SimpleNamespace(query=query, relevant=False, results=[]))
+    search=lambda query, top_k: SimpleNamespace(query=query, relevant=False, results=[])
+)
 
 
 class FailingQuarantine:
@@ -115,11 +119,13 @@ class FailingQuarantine:
 
 def make_signer():
     key = ec.generate_private_key(ec.SECP256R1())
-    return CommandSigner(private_key_pem=key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    ))
+    return CommandSigner(
+        private_key_pem=key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
 
 
 @unittest.skipUnless(
@@ -130,8 +136,7 @@ class PersistenceTests(unittest.TestCase):
     def setUp(self):
         self.connection = get_engine().connect()
         self.outer = self.connection.begin()
-        self.session = Session(bind=self.connection,
-                               join_transaction_mode="create_savepoint")
+        self.session = Session(bind=self.connection, join_transaction_mode="create_savepoint")
         sensor = Sensor(name="sensor-test")
         self.session.add(sensor)
         self.session.flush()
@@ -147,7 +152,8 @@ class PersistenceTests(unittest.TestCase):
 
     def _alerts_of_test_sensor(self):
         return self.session.scalar(
-            select(func.count()).select_from(Alert).where(Alert.sensor_id == self.sensor_pk))
+            select(func.count()).select_from(Alert).where(Alert.sensor_id == self.sensor_pk)
+        )
 
     def test_connection(self):
         self.assertEqual(self.session.execute(text("SELECT 1")).scalar_one(), 1)
@@ -164,11 +170,11 @@ class PersistenceTests(unittest.TestCase):
         )
         self.assertEqual(stored.status, "received")
         history = self.session.scalars(
-            select(AlertStatusHistory).where(
-                AlertStatusHistory.alert_id == alert.alert_id)
+            select(AlertStatusHistory).where(AlertStatusHistory.alert_id == alert.alert_id)
         ).all()
-        self.assertEqual([(item.old_status, item.new_status) for item in history],
-                         [(None, "received")])
+        self.assertEqual(
+            [(item.old_status, item.new_status) for item in history], [(None, "received")]
+        )
 
     def test_same_alert_is_not_duplicated(self):
         alert = self._alert()
@@ -197,10 +203,16 @@ class PersistenceTests(unittest.TestCase):
     def test_foreign_key_is_enforced(self):
         with self.assertRaises(IntegrityError):
             with self.session.begin_nested():
-                self.session.add(PolicyDecision(
-                    alert_id=uuid4(), proposed_action="quarantine_host",
-                    reversible=True, decision_type="log_only", reason="x",
-                    autonomous_actions_in_window=0))
+                self.session.add(
+                    PolicyDecision(
+                        alert_id=uuid4(),
+                        proposed_action="quarantine_host",
+                        reversible=True,
+                        decision_type="log_only",
+                        reason="x",
+                        autonomous_actions_in_window=0,
+                    )
+                )
                 self.session.flush()
 
     def test_decision_and_action_link_to_their_alert(self):
@@ -208,10 +220,16 @@ class PersistenceTests(unittest.TestCase):
         save_alert(self.session, alert)
         host_id = self.session.get(Alert, alert.alert_id).host_id
         decision = PolicyDecision(
-            alert_id=alert.alert_id, target_host_id=host_id,
-            proposed_action="quarantine_host", confidence=0.9, reversible=True,
-            ttl_min=30, decision_type="autonomous", reason="prueba",
-            autonomous_actions_in_window=0)
+            alert_id=alert.alert_id,
+            target_host_id=host_id,
+            proposed_action="quarantine_host",
+            confidence=0.9,
+            reversible=True,
+            ttl_min=30,
+            decision_type="autonomous",
+            reason="prueba",
+            autonomous_actions_in_window=0,
+        )
         self.session.add(decision)
         self.session.flush()
         action = Action(decision_id=decision.decision_id, action_type="quarantine_host")
@@ -222,7 +240,8 @@ class PersistenceTests(unittest.TestCase):
             select(Alert.alert_id)
             .join(PolicyDecision, PolicyDecision.alert_id == Alert.alert_id)
             .join(Action, Action.decision_id == PolicyDecision.decision_id)
-            .where(Action.action_id == action.action_id))
+            .where(Action.action_id == action.action_id)
+        )
         self.assertEqual(linked, alert.alert_id)
 
     def test_agent_analysis_stores_complete_result_and_can_link_decision(self):
@@ -230,36 +249,44 @@ class PersistenceTests(unittest.TestCase):
         save_alert(self.session, alert)
         host_id = self.session.get(Alert, alert.alert_id).host_id
         decision = PolicyDecision(
-            alert_id=alert.alert_id, target_host_id=host_id,
-            proposed_action="quarantine_host", confidence=0.9, reversible=True,
-            ttl_min=30, decision_type="rejected", reason="host protegido",
-            autonomous_actions_in_window=0)
+            alert_id=alert.alert_id,
+            target_host_id=host_id,
+            proposed_action="quarantine_host",
+            confidence=0.9,
+            reversible=True,
+            ttl_min=30,
+            decision_type="rejected",
+            reason="host protegido",
+            autonomous_actions_in_window=0,
+        )
         self.session.add(decision)
         self.session.flush()
         analysis_id = uuid4()
-        self.session.add(AgentAnalysis(
-            analysis_id=analysis_id,
-            alert_id=alert.alert_id,
-            decision_id=decision.decision_id,
-            status="completed",
-            started_at=alert.observed_at,
-            finished_at=alert.observed_at,
-            rag_available=True,
-            context_doc_ids=["policy-1"],
-            action="quarantine_host",
-            confidence=0.9,
-            model_confidence=0.95,
-            proposed_ttl_min=30,
-            rationale="host protegido",
-            precedent_ids=["incident-1"],
-            target_host_id=host_id,
-            evaluated_at=decision.evaluated_at,
-            autonomous_actions_in_window=0,
-            decision_type="rejected",
-            decision_reason="host protegido",
-            decision_ttl_min=30,
-            errors=[],
-        ))
+        self.session.add(
+            AgentAnalysis(
+                analysis_id=analysis_id,
+                alert_id=alert.alert_id,
+                decision_id=decision.decision_id,
+                status="completed",
+                started_at=alert.observed_at,
+                finished_at=alert.observed_at,
+                rag_available=True,
+                context_doc_ids=["policy-1"],
+                action="quarantine_host",
+                confidence=0.9,
+                model_confidence=0.95,
+                proposed_ttl_min=30,
+                rationale="host protegido",
+                precedent_ids=["incident-1"],
+                target_host_id=host_id,
+                evaluated_at=decision.evaluated_at,
+                autonomous_actions_in_window=0,
+                decision_type="rejected",
+                decision_reason="host protegido",
+                decision_ttl_min=30,
+                errors=[],
+            )
+        )
         self.session.flush()
         stored = self.session.get(AgentAnalysis, analysis_id)
         self.assertEqual(stored.decision_id, decision.decision_id)
@@ -292,9 +319,7 @@ class PersistenceTests(unittest.TestCase):
         )
         PostgreSQLAnalysisRecorder(self.session).record(record)
         stored = self.session.scalar(
-            select(AgentAnalysis).where(
-                AgentAnalysis.analysis_id == record.analysis_id
-            )
+            select(AgentAnalysis).where(AgentAnalysis.analysis_id == record.analysis_id)
         )
         self.assertIsNotNone(stored.decision_id)
         self.assertEqual(
@@ -388,8 +413,8 @@ class PersistenceTests(unittest.TestCase):
         transition_alert(self.session, alert.alert_id, "approved", "prueba")
         signer = make_signer()
         action, signed = create_signed_action(
-            self.session, decision.decision_id, signer,
-            clock=lambda: alert.observed_at)
+            self.session, decision.decision_id, signer, clock=lambda: alert.observed_at
+        )
         execute_persisted_action(
             self.session,
             signed,
@@ -425,7 +450,9 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(kept.status, "executed")
         self.assertEqual(
             self.session.scalar(
-                select(func.count()).select_from(AuditEvent).where(
+                select(func.count())
+                .select_from(AuditEvent)
+                .where(
                     AuditEvent.event_type == "action_ttl_disabled",
                     AuditEvent.entity_id == str(action.action_id),
                 )
@@ -485,7 +512,9 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(released.result, original_result)
         self.assertEqual(
             self.session.scalar(
-                select(func.count()).select_from(AuditEvent).where(
+                select(func.count())
+                .select_from(AuditEvent)
+                .where(
                     AuditEvent.event_type == "action_release_failed",
                     AuditEvent.user_id == admin.user_id,
                     AuditEvent.entity_id == str(action.action_id),
@@ -519,15 +548,13 @@ class PersistenceTests(unittest.TestCase):
             "pending_approval",
         )
         self.assertEqual(
-            transition_alert(
-                self.session, alert.alert_id, "approved", "Aprobada por operador"),
+            transition_alert(self.session, alert.alert_id, "approved", "Aprobada por operador"),
             "approved",
         )
         stored = self.session.get(Alert, alert.alert_id)
         self.assertEqual(stored.status, "approved")
         history = self.session.scalars(
-            select(AlertStatusHistory).where(
-                AlertStatusHistory.alert_id == alert.alert_id)
+            select(AlertStatusHistory).where(AlertStatusHistory.alert_id == alert.alert_id)
         ).all()
         self.assertEqual(
             [(item.old_status, item.new_status) for item in history],
@@ -539,11 +566,17 @@ class PersistenceTests(unittest.TestCase):
         )
 
     def _register_host(self, ip, hostname, protected=False):
-        now = datetime.now(timezone.utc)
-        self.session.add(Host(
-            ip_address=ip, hostname=hostname, is_protected=protected,
-            is_registered=True, first_seen=now, last_seen=now,
-        ))
+        now = datetime.now(UTC)
+        self.session.add(
+            Host(
+                ip_address=ip,
+                hostname=hostname,
+                is_protected=protected,
+                is_registered=True,
+                first_seen=now,
+                last_seen=now,
+            )
+        )
         self.session.flush()
 
     def _agent(self):
@@ -551,20 +584,20 @@ class PersistenceTests(unittest.TestCase):
         def clock():
             return FUTURE
 
-        return AlertAgent(AgentDependencies(
-            retriever=NoContextRetriever(),
-            model=HighConfidenceModel(),
-            policy=PostgreSQLPolicyEvaluator(self.session, clock=clock),
-            inventory=PostgreSQLHostInventory(self.session),
-            recorder=PostgreSQLAnalysisRecorder(self.session),
-            clock=clock,
-        ))
+        return AlertAgent(
+            AgentDependencies(
+                retriever=NoContextRetriever(),
+                model=HighConfidenceModel(),
+                policy=PostgreSQLPolicyEvaluator(self.session, clock=clock),
+                inventory=PostgreSQLHostInventory(self.session),
+                recorder=PostgreSQLAnalysisRecorder(self.session),
+                clock=clock,
+            )
+        )
 
     def _process(self, agent, ip):
         target_ip = "172.31.9.100"
-        if self.session.scalar(
-            select(Host.host_id).where(Host.ip_address == target_ip)
-        ) is None:
+        if self.session.scalar(select(Host.host_id).where(Host.ip_address == target_ip)) is None:
             self._register_host(target_ip, "endpoint-afectado")
         alert = self._alert(source_ip=ip, target_ip=target_ip)
         self.assertTrue(save_alert(self.session, alert))
@@ -603,23 +636,29 @@ class PersistenceTests(unittest.TestCase):
             self._process(self._agent(), f"172.31.8.{index + 1}")[0].decision_type
             for index in range(4)
         ]
-        self.assertEqual(decisions, [DecisionType.AUTONOMOUS] * 3 + [DecisionType.APPROVAL_REQUIRED])
+        self.assertEqual(
+            decisions, [DecisionType.AUTONOMOUS] * 3 + [DecisionType.APPROVAL_REQUIRED]
+        )
 
     def test_policy_evaluator_takes_limit_lock(self):
         self._register_host("172.31.9.4", "cliente-lock")
         self._process(self._agent(), "172.31.9.4")
-        locks = self.session.scalar(text(
-            "SELECT count(*) FROM pg_locks "
-            "WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
-        ))
+        locks = self.session.scalar(
+            text(
+                "SELECT count(*) FROM pg_locks "
+                "WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
+            )
+        )
         self.assertEqual(locks, 1)
 
     def test_seed_registers_inventory_and_is_idempotent(self):
-        inventory = parse_inventory({
-            "hosts": [{"ip": "172.31.7.1", "hostname": "seed-a", "protected": True}],
-            "sensors": [{"name": "sensor-seed", "interface": "eth9"}],
-        })
-        now = datetime.now(timezone.utc)
+        inventory = parse_inventory(
+            {
+                "hosts": [{"ip": "172.31.7.1", "hostname": "seed-a", "protected": True}],
+                "sensors": [{"name": "sensor-seed", "interface": "eth9"}],
+            }
+        )
+        now = datetime.now(UTC)
         apply_inventory(self.session, inventory, now)
         apply_inventory(self.session, inventory, now)
         self.session.expire_all()
@@ -633,16 +672,22 @@ class PersistenceTests(unittest.TestCase):
         self.assertFalse(self.session.get(Sensor, self.sensor_pk).is_active)
 
     def test_seed_unregisters_hosts_removed_from_file_and_allows_name_swap(self):
-        now = datetime.now(timezone.utc)
-        first = {"hosts": [
-            {"ip": "172.31.6.1", "hostname": "swap-a"},
-            {"ip": "172.31.6.2", "hostname": "swap-b"},
-            {"ip": "172.31.6.3", "hostname": "swap-c"},
-        ], "sensors": []}
-        second = {"hosts": [
-            {"ip": "172.31.6.1", "hostname": "swap-b"},
-            {"ip": "172.31.6.2", "hostname": "swap-a"},
-        ], "sensors": []}
+        now = datetime.now(UTC)
+        first = {
+            "hosts": [
+                {"ip": "172.31.6.1", "hostname": "swap-a"},
+                {"ip": "172.31.6.2", "hostname": "swap-b"},
+                {"ip": "172.31.6.3", "hostname": "swap-c"},
+            ],
+            "sensors": [],
+        }
+        second = {
+            "hosts": [
+                {"ip": "172.31.6.1", "hostname": "swap-b"},
+                {"ip": "172.31.6.2", "hostname": "swap-a"},
+            ],
+            "sensors": [],
+        }
         apply_inventory(self.session, parse_inventory(first), now)
         apply_inventory(self.session, parse_inventory(second), now)
         self.session.expire_all()
@@ -652,8 +697,7 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(inventory.resolve("172.31.6.2").name, "swap-a")
         self.assertFalse(inventory.resolve("172.31.6.3").exists)
 
-    def _client(self, model=None, config_error=None, kb=None, signer_error=None,
-                quarantine=None):
+    def _client(self, model=None, config_error=None, kb=None, signer_error=None, quarantine=None):
         """Cliente HTTP que opera sobre la conexión de la prueba, revertida al terminar.
 
         Sin ``kb`` el agente funciona en modo degradado y, como máximo, solicita
@@ -671,22 +715,26 @@ class PersistenceTests(unittest.TestCase):
             mock.patch.object(main, "Session", session_on_test_connection),
             mock.patch.object(main, "get_engine", lambda: self.connection),
             mock.patch.object(
-                main.OpenAIChatModel, "from_env", return_value=model, side_effect=config_error),
+                main.OpenAIChatModel, "from_env", return_value=model, side_effect=config_error
+            ),
             mock.patch.object(
-                main.CommandSigner, "from_env",
-                return_value=make_signer(), side_effect=signer_error),
+                main.CommandSigner, "from_env", return_value=make_signer(), side_effect=signer_error
+            ),
             # Impide la contención real aunque el entorno defina MCP_DRY_RUN=false.
             mock.patch.dict(os.environ, {"MCP_DRY_RUN": "true"}),
             # Una fecha lejana excluye del límite horario las decisiones ya existentes.
             mock.patch.object(
-                main, "PostgreSQLPolicyEvaluator",
+                main,
+                "PostgreSQLPolicyEvaluator",
                 lambda session, **options: PostgreSQLPolicyEvaluator(
-                    session, clock=lambda: FUTURE, **options)),
+                    session, clock=lambda: FUTURE, **options
+                ),
+            ),
         ]
         if quarantine is not None:
-            patchers.append(mock.patch.object(
-                main, "_build_mcp_executor",
-                lambda signer: SignedCommandExecutor(signer, quarantine)))
+            patchers.append(
+                mock.patch.object(main, "quarantine_executor_from_env", lambda: quarantine)
+            )
         for patcher in patchers:
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -695,8 +743,12 @@ class PersistenceTests(unittest.TestCase):
 
     def _count(self, model):
         self.session.expire_all()
-        return self.session.scalar(select(func.count()).select_from(model).join(
-            Alert, model.alert_id == Alert.alert_id).where(Alert.sensor_id == self.sensor_pk))
+        return self.session.scalar(
+            select(func.count())
+            .select_from(model)
+            .join(Alert, model.alert_id == Alert.alert_id)
+            .where(Alert.sensor_id == self.sensor_pk)
+        )
 
     def _actions(self):
         self.session.expire_all()
@@ -709,9 +761,7 @@ class PersistenceTests(unittest.TestCase):
 
     def _post(self, client, target_ip):
         source_ip = "172.31.0.66"
-        if self.session.scalar(
-            select(Host.host_id).where(Host.ip_address == source_ip)
-        ) is None:
+        if self.session.scalar(select(Host.host_id).where(Host.ip_address == source_ip)) is None:
             self._register_host(source_ip, "attacker")
         return client.post(
             "/alerts",
@@ -752,13 +802,13 @@ class PersistenceTests(unittest.TestCase):
     def test_failed_containment_keeps_decision_and_failed_action(self):
         self._register_host("172.31.5.8", "cliente-fallo")
         client = self._client(
-            ScriptedModel(VALID_ANSWER), kb=EMPTY_KB, quarantine=FailingQuarantine())
+            ScriptedModel(VALID_ANSWER), kb=EMPTY_KB, quarantine=FailingQuarantine()
+        )
         response = self._post(client, "172.31.5.8")
         self.assertEqual(response.status_code, 503)
         self.assertEqual([action.status for action in self._actions()], ["failed"])
         self.assertEqual(self._count(PolicyDecision), 1)
-        status = self.session.scalar(
-            select(Alert.status).where(Alert.sensor_id == self.sensor_pk))
+        status = self.session.scalar(select(Alert.status).where(Alert.sensor_id == self.sensor_pk))
         self.assertEqual(status, "approved")
 
     def test_missing_mcp_keys_do_not_save_alert(self):
@@ -819,7 +869,8 @@ class PersistenceTests(unittest.TestCase):
 
         def other_request_decides():
             self.session.execute(
-                update(Alert).where(Alert.sensor_id == self.sensor_pk).values(status="logged"))
+                update(Alert).where(Alert.sensor_id == self.sensor_pk).values(status="logged")
+            )
 
         client = self._client(ScriptedModel(VALID_ANSWER, before=other_request_decides))
         self.assertEqual(self._post(client, "172.31.5.6").status_code, 409)

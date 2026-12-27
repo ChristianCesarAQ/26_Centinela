@@ -4,7 +4,7 @@ import contextlib
 import io
 import os
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -13,8 +13,7 @@ from uuid import uuid4
 from app.mcp import ActionCommand, ActionCommandType, CommandSigner
 from app.mcp.keygen import PRIVATE_KEY_FILE, PUBLIC_KEY_FILE, main, write_key_pair
 
-
-NOW = datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 15, 12, 0, tzinfo=UTC)
 
 
 def command():
@@ -78,8 +77,7 @@ class MCPKeygenTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             write_key_pair(self.directory)
         self.assertFalse((self.directory / PRIVATE_KEY_FILE).exists())
-        self.assertEqual(
-            (self.directory / PUBLIC_KEY_FILE).read_bytes(), b"clave anterior")
+        self.assertEqual((self.directory / PUBLIC_KEY_FILE).read_bytes(), b"clave anterior")
 
     @unittest.skipUnless(os.name == "posix", "requiere permisos POSIX")
     def test_private_key_is_readable_only_by_owner(self):

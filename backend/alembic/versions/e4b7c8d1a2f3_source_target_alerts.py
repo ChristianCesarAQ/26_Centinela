@@ -3,17 +3,16 @@
 ``source_ip`` admite nulos porque las alertas anteriores no registraban el origen.
 """
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
-
 revision: str = "e4b7c8d1a2f3"
-down_revision: Union[str, Sequence[str], None] = "d2f3a5b7c9e1"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | Sequence[str] | None = "d2f3a5b7c9e1"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

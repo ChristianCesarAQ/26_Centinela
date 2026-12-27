@@ -8,7 +8,7 @@ e historial produce la misma decisión, lo que la hace reproducible y auditable.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from math import isfinite
 from numbers import Real
 from threading import Lock
@@ -37,7 +37,7 @@ class PolicyEngine:
     ) -> None:
         self.config = config or PolicyConfig()
         self._validate_config()
-        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._clock = clock or (lambda: datetime.now(UTC))
         self._autonomous_action_times = list(autonomous_action_times)
         self._lock = Lock()
 
@@ -65,9 +65,7 @@ class PolicyEngine:
 
             ttl = proposal.ttl_min or self.config.default_ttl_min
             normalized_host_id = proposal.host_id.strip().casefold()
-            protected_hosts = {
-                host.strip().casefold() for host in self.config.protected_hosts
-            }
+            protected_hosts = {host.strip().casefold() for host in self.config.protected_hosts}
             if normalized_host_id in protected_hosts:
                 return self._result(
                     "El host pertenece a la lista protegida y nunca puede aislarse",
@@ -139,25 +137,17 @@ class PolicyEngine:
             or self.config.autonomous_action_limit < 0
         ):
             raise ValueError("autonomous_action_limit no puede ser negativo")
-        if (
-            type(self.config.action_window_hours) is not int
-            or self.config.action_window_hours <= 0
-        ):
+        if type(self.config.action_window_hours) is not int or self.config.action_window_hours <= 0:
             raise ValueError("action_window_hours debe ser mayor que cero")
-        if (
-            type(self.config.default_ttl_min) is not int
-            or self.config.default_ttl_min < 1
-        ):
+        if type(self.config.default_ttl_min) is not int or self.config.default_ttl_min < 1:
             raise ValueError("default_ttl_min debe ser mayor que cero")
         if (
             type(self.config.max_ttl_min) is not int
             or self.config.max_ttl_min < self.config.default_ttl_min
         ):
-            raise ValueError(
-                "max_ttl_min no puede ser menor que default_ttl_min")
+            raise ValueError("max_ttl_min no puede ser menor que default_ttl_min")
         if not self.config.protected_hosts or any(
-            not isinstance(host, str) or not host.strip()
-            for host in self.config.protected_hosts
+            not isinstance(host, str) or not host.strip() for host in self.config.protected_hosts
         ):
             raise ValueError("protected_hosts debe contener hosts no vacíos")
         thresholds = (
@@ -172,11 +162,9 @@ class PolicyEngine:
         ):
             raise ValueError("Los umbrales deben estar entre 0 y 1")
         if self.config.medium_confidence_min > self.config.high_confidence_min:
-            raise ValueError(
-                "El umbral medio de confianza no puede superar al alto")
+            raise ValueError("El umbral medio de confianza no puede superar al alto")
         if self.config.medium_score_min > self.config.high_score_min:
-            raise ValueError(
-                "El umbral medio de score no puede superar al alto")
+            raise ValueError("El umbral medio de score no puede superar al alto")
 
     def _validate(self, proposal: ActionProposal) -> str | None:
         """Devuelve el motivo del rechazo, o None si la propuesta es válida.
@@ -204,9 +192,7 @@ class PolicyEngine:
             0 <= proposal.anomaly_score <= 1
         ):
             return "El score de anomalía debe estar entre 0 y 1"
-        if not self._is_finite_number(proposal.confidence) or not (
-            0 <= proposal.confidence <= 1
-        ):
+        if not self._is_finite_number(proposal.confidence) or not (0 <= proposal.confidence <= 1):
             return "La confianza debe estar entre 0 y 1"
         if type(proposal.reversible) is not bool:
             return "La reversibilidad debe ser booleana"
@@ -222,11 +208,7 @@ class PolicyEngine:
 
     @staticmethod
     def _is_finite_number(value: object) -> bool:
-        return (
-            isinstance(value, Real)
-            and not isinstance(value, bool)
-            and isfinite(value)
-        )
+        return isinstance(value, Real) and not isinstance(value, bool) and isfinite(value)
 
     def _recent_autonomous_actions(self, now: datetime) -> list[datetime]:
         cutoff = now - timedelta(hours=self.config.action_window_hours)
@@ -240,8 +222,8 @@ class PolicyEngine:
     @staticmethod
     def _aware(value: datetime) -> datetime:
         if value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc)
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
 
     @staticmethod
     def _result(

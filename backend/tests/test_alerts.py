@@ -1,7 +1,7 @@
 """Pruebas del contrato de alertas, sin servicios externos."""
 
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from app.alerts import AnomalyAlert
@@ -12,9 +12,9 @@ def valid_alert(**overrides):
         "sensor_id": "sensor-lab",
         "source_ip": "172.19.0.66",
         "target_ip": "172.19.0.12",
-        "observed_at": datetime(2026, 11, 2, 17, 0, 5, tzinfo=timezone.utc),
-        "window_start": datetime(2026, 11, 2, 17, 0, tzinfo=timezone.utc),
-        "window_end": datetime(2026, 11, 2, 17, 0, 10, tzinfo=timezone.utc),
+        "observed_at": datetime(2026, 11, 2, 17, 0, 5, tzinfo=UTC),
+        "window_start": datetime(2026, 11, 2, 17, 0, tzinfo=UTC),
+        "window_end": datetime(2026, 11, 2, 17, 0, 10, tzinfo=UTC),
         "features": {
             "dst_ports_distinct": 121,
             "dst_ips_distinct": 1,
@@ -58,7 +58,7 @@ class AlertContractTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             valid_alert(
-                window_end=datetime(2026, 11, 2, 16, 59, tzinfo=timezone.utc),
+                window_end=datetime(2026, 11, 2, 16, 59, tzinfo=UTC),
             )
 
     def test_rejects_non_ip_host(self):

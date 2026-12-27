@@ -1,15 +1,11 @@
 """Pruebas de contratos y autenticidad de comandos MCP."""
 
 import unittest
-from unittest.mock import patch
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import uuid4
-
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from pydantic import ValidationError
 
 from app.mcp import (
     ActionCommand,
@@ -17,9 +13,11 @@ from app.mcp import (
     CommandSigner,
     InvalidCommandSignature,
 )
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from pydantic import ValidationError
 
-
-NOW = datetime(2026, 11, 4, 23, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 4, 23, 0, tzinfo=UTC)
 
 
 def command(**overrides):

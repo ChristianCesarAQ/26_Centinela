@@ -1,21 +1,11 @@
 """Punto de entrada de la API: ciclo de vida, salud, ingesta de alertas y RAG."""
 
 import logging
-import os
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
-
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, ValidationError, field_validator
-from sqlalchemy import desc, select, text
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
-
 from app.agent import AgentDependencies, AlertAgent
-from app.agent.models import AnalysisRecord, AnalysisStatus
 from app.agent.adapters import (
     KnowledgeBaseRetriever,
     OpenAIChatModel,
@@ -24,19 +14,22 @@ from app.agent.adapters import (
     PostgreSQLPolicyEvaluator,
     UnavailableRetriever,
 )
+from app.agent.models import AnalysisRecord, AnalysisStatus
+from app.alerts import AnomalyAlert
+from app.alerts.triage import AlertDisposition, classify_alert
+from app.api import knowledge_router
+from app.api import router as api_router
+from app.auth import auth_router
+from app.auth.config import load_settings
+from app.auth.dependencies import require_sensor, require_user
 from app.db.database import get_engine
+from app.db.models import Host, PolicyDecision, Sensor
 from app.db.repository import (
     InvalidAlertTransition,
     UnknownSensorError,
     find_retryable_alert_id,
     save_alert,
 )
-from app.rag import KnowledgeBase, RagConfig, SearchResult
-
-from app.alerts import AnomalyAlert
-from app.alerts.triage import AlertDisposition, classify_alert
-from app.policy import DecisionType, PolicyConfig
-from app.db.models import Host, PolicyDecision, Sensor
 from app.mcp import (
     ActionAuthorizationError,
     ActionExecutionError,
@@ -46,13 +39,16 @@ from app.mcp import (
     execute_persisted_action,
     quarantine_executor_from_env,
 )
-from app.api import knowledge_router, router as api_router
-from app.auth import auth_router
-from app.auth.config import load_settings
-from app.auth.dependencies import require_sensor, require_user
+from app.policy import DecisionType, PolicyConfig
+from app.rag import KnowledgeBase, RagConfig, SearchResult
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from sqlalchemy import desc, select, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
-logging.basicConfig(level=logging.WARNING,
-                    format="%(levelname)s:     %(name)s - %(message)s")
+logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
 logging.getLogger("app").setLevel(logging.INFO)
 log = logging.getLogger("app.main")
 POLICY_CONFIG = PolicyConfig()
@@ -68,11 +64,9 @@ async def lifespan(app: FastAPI):
     # arranque: las rutas de consulta responden 503 y el agente analiza sin contexto,
     # con la confianza limitada. La causa queda en el registro, no en la respuesta.
     app.state.kb = None
-    app.state.rag_error = None
     try:
         app.state.kb = build_knowledge_base()
-    except Exception as e:
-        app.state.rag_error = f"{type(e).__name__}: {e}"
+    except Exception:
         log.exception("No se pudo iniciar la base de conocimiento (RAG)")
     yield
 
@@ -89,6 +83,7 @@ app.include_router(api_router)
 app.include_router(knowledge_router)
 app.include_router(auth_router)
 
+
 @app.get("/health")
 def health():
     """Sonda de vida: el proceso HTTP atiende peticiones, sin evaluar dependencias."""
@@ -101,10 +96,9 @@ def readiness():
     try:
         with get_engine().connect() as connection:
             connection.execute(text("SELECT 1"))
-    except Exception:
-        log.exception("Fallo la conexión a la base de datos")
-        raise HTTPException(
-            status_code=503, detail="Base de datos no disponible")
+    except Exception as error:
+        log.exception("Falló la conexión a la base de datos")
+        raise HTTPException(status_code=503, detail="Base de datos no disponible") from error
     return {"status": "ready"}
 
 
@@ -119,9 +113,7 @@ class AlertProcessingResponse(BaseModel):
 
 def _build_alert_agent(session: Session) -> AlertAgent:
     retriever = (
-        KnowledgeBaseRetriever(app.state.kb)
-        if app.state.kb is not None
-        else UnavailableRetriever()
+        KnowledgeBaseRetriever(app.state.kb) if app.state.kb is not None else UnavailableRetriever()
     )
     return AlertAgent(
         AgentDependencies(
@@ -131,21 +123,6 @@ def _build_alert_agent(session: Session) -> AlertAgent:
             inventory=PerCallHostInventory(lambda: Session(get_engine())),
             recorder=PostgreSQLAnalysisRecorder(session),
         )
-    )
-
-
-def _build_mcp_executor(signer: CommandSigner) -> SignedCommandExecutor:
-    docker_client = None
-    if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() != "true":
-        import docker
-
-        try:
-            docker_client = docker.from_env()
-        except docker.errors.DockerException as error:
-            raise ValueError("Docker no está disponible para la contención MCP") from error
-    return SignedCommandExecutor(
-        signer,
-        quarantine_executor_from_env(docker_client),
     )
 
 
@@ -203,10 +180,12 @@ def _register_alert(session: Session, alert: AnomalyAlert) -> AnomalyAlert:
     return alert.model_copy(update={"alert_id": retry_id})
 
 
-@app.post("/alerts", response_model=AlertProcessingResponse,
-dependencies=[Depends(require_sensor)],
-responses={204: {"description": "Alerta suprimida por pertenecer a un host protegido."}})
-
+@app.post(
+    "/alerts",
+    response_model=AlertProcessingResponse,
+    dependencies=[Depends(require_sensor)],
+    responses={204: {"description": "Alerta suprimida por pertenecer a un host protegido."}},
+)
 def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
     """Procesa una alerta del sensor: clasificación, análisis, decisión y contención.
 
@@ -241,9 +220,9 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
                     Host.is_registered.is_(True),
                 )
             )
-    except SQLAlchemyError:
+    except SQLAlchemyError as error:
         log.exception("No se pudo consultar la lista de hosts protegidos")
-        raise HTTPException(status_code=503, detail="Inventario no disponible")
+        raise HTTPException(status_code=503, detail="Inventario no disponible") from error
     if target_host is None or target_host.is_protected:
         log.info(
             "Alerta suprimida: el destino no es un host registrado no protegido (%s)",
@@ -263,7 +242,7 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
         return Response(status_code=204)
 
     if disposition is AlertDisposition.LOG_ONLY:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         reason = (
             f"Score de anomalía {alert.anomaly_score:.2f} inferior al umbral "
             f"{POLICY_CONFIG.medium_score_min:.2f}; se registra sin invocar el LLM."
@@ -302,9 +281,9 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
             raise HTTPException(status_code=422, detail=str(error)) from error
         except HTTPException:
             raise
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
             log.exception("Error de persistencia al registrar alerta de score bajo")
-            raise HTTPException(status_code=503, detail="Persistencia no disponible")
+            raise HTTPException(status_code=503, detail="Persistencia no disponible") from error
 
     action_status = None
     try:
@@ -318,11 +297,12 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
             # decisión autónoma queda registrada sin medios para ejecutarla.
             try:
                 signer = CommandSigner.from_env()
-                executor = _build_mcp_executor(signer)
+                executor = SignedCommandExecutor(signer, quarantine_executor_from_env())
             except (ValueError, OSError) as error:
                 log.error("Configuración MCP inválida para procesar alerta: %s", error)
                 raise HTTPException(
-                    status_code=503, detail="Contención MCP no disponible") from error
+                    status_code=503, detail="Contención MCP no disponible"
+                ) from error
             # La alerta se confirma antes de invocar al modelo para no mantener abierta
             # una transacción durante una llamada externa de varios segundos.
             with session.begin():
@@ -340,9 +320,7 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
                 alert_id=str(alert.alert_id),
                 analysis_id=str(record.analysis_id),
                 analysis_status=record.status.value,
-                decision_type=(
-                    record.decision_type.value if record.decision_type else None
-                ),
+                decision_type=(record.decision_type.value if record.decision_type else None),
                 alert_status=stored_status,
                 action_status=action_status,
             )
@@ -363,22 +341,27 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
     except ActionAuthorizationError as error:
         log.error("Acción de contención no autorizada: %s", error)
         raise HTTPException(
-            status_code=409, detail="La decisión no admite una acción de contención") from error
-    except SQLAlchemyError:
+            status_code=409, detail="La decisión no admite una acción de contención"
+        ) from error
+    except SQLAlchemyError as error:
         log.exception("Error de persistencia al procesar alerta")
-        raise HTTPException(status_code=503, detail="Persistencia no disponible")
+        raise HTTPException(status_code=503, detail="Persistencia no disponible") from error
 
 
 class RagQuery(BaseModel):
     text: str = Field(
-        min_length=3, max_length=2000,
+        min_length=3,
+        max_length=2000,
         description="Descripción de la anomalía o pregunta en lenguaje natural",
-        examples=["El host 172.18.0.7 contactó 130 puertos distintos de 1 IP destino en una "
-                  "ventana de 10 segundos. Envió 130 paquetes SYN y no recibió ninguna respuesta "
-                  "SYN-ACK. Score de anomalía: 0.81 (alto)."],
+        examples=[
+            "El host 172.18.0.7 contactó 130 puertos distintos de 1 IP destino en una "
+            "ventana de 10 segundos. Envió 130 paquetes SYN y no recibió ninguna respuesta "
+            "SYN-ACK. Score de anomalía: 0.81 (alto)."
+        ],
     )
     top_k: int | None = Field(
-        default=None, ge=1, le=10, description="Documentos a devolver (por defecto 3)")
+        default=None, ge=1, le=10, description="Documentos a devolver (por defecto 3)"
+    )
 
     @field_validator("text")
     @classmethod

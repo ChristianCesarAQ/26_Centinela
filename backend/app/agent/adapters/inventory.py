@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from ipaddress import ip_address
+
+from app.db.models import Host
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import HostInfo
-from app.db.models import Host
 
 
 class StaticHostInventory:
@@ -50,9 +51,7 @@ class PostgreSQLHostInventory:
 
     def resolve(self, ip: str) -> HostInfo:
         normalized_ip = str(ip_address(ip))
-        host = self._session.scalar(
-            select(Host).where(Host.ip_address == normalized_ip)
-        )
+        host = self._session.scalar(select(Host).where(Host.ip_address == normalized_ip))
         # save_alert inserta cualquier IP que observa, por lo que figurar en la tabla no
         # acredita al host. Solo el inventario puede marcarlo como registrado.
         if host is None or not host.is_registered:

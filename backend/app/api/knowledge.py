@@ -6,11 +6,10 @@ administradores porque los documentos forman parte del contexto que recibe el ag
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-
 from app.auth.dependencies import require_admin_csrf, require_user
 from app.rag import KnowledgeBase
 from app.rag.store import DocumentExists, DocumentNotFound, InvalidDocument, LastDocument
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from .knowledge_schemas import (
     DocumentCreate,
@@ -34,9 +33,7 @@ def _kb(request: Request) -> KnowledgeBase:
 def _unavailable(error: Exception) -> HTTPException:
     """Registra la causa y devuelve al cliente un error sin detalles internos."""
     log.error("No se pudo actualizar la base de conocimiento: %s", error)
-    return HTTPException(
-        status_code=503, detail="No se pudo actualizar la base de conocimiento"
-    )
+    return HTTPException(status_code=503, detail="No se pudo actualizar la base de conocimiento")
 
 
 @router.get("/documents", response_model=DocumentList, dependencies=[Depends(require_user)])

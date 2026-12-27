@@ -17,10 +17,9 @@ from collections.abc import Mapping
 from datetime import datetime
 from ipaddress import ip_address
 
-from pydantic import ValidationError
-
 from app.alerts import AnomalyAlert
 from app.policy import ActionProposal, PolicyDecision
+from pydantic import ValidationError
 
 from .config import AgentConfig
 from .models import (
@@ -62,13 +61,17 @@ class AlertNodes:
         try:
             host = self.deps.inventory.resolve(alert.target_ip)
         except Exception as error:
-            log.warning("Inventario no disponible para %s: %s", alert.alert_id, type(error).__name__)
+            log.warning(
+                "Inventario no disponible para %s: %s", alert.alert_id, type(error).__name__
+            )
             return _failed(
                 f"No se pudo consultar el inventario de hosts ({type(error).__name__})",
                 alert=alert,
             )
         if not isinstance(host, HostInfo) or not _same_ip(host.ip, alert.target_ip):
-            return _failed("El inventario devolvió un host que no corresponde a la alerta", alert=alert)
+            return _failed(
+                "El inventario devolvió un host que no corresponde a la alerta", alert=alert
+            )
         return {"alert": alert, "host": host}
 
     def retrieve_context(self, state: AgentState) -> dict:
@@ -123,7 +126,8 @@ class AlertNodes:
         invented = [doc_id for doc_id in assessment.precedent_ids if doc_id not in retrieved]
         if invented:
             raise InvalidAssessment(
-                "cita precedentes que el RAG no devolvió: " + ", ".join(invented))
+                "cita precedentes que el RAG no devolvió: " + ", ".join(invented)
+            )
         return assessment
 
     def generate_proposal(self, state: AgentState) -> dict:
@@ -167,7 +171,9 @@ class AlertNodes:
         self.deps.recorder.record(record)
         log.info(
             "Análisis %s de la alerta %s: %s%s",
-            record.analysis_id, record.alert_id, record.status,
+            record.analysis_id,
+            record.alert_id,
+            record.status,
             f" ({record.decision_type})" if record.decision_type else "",
         )
         return {"record": record}
@@ -226,9 +232,7 @@ def build_record(state: AgentState, finished_at: datetime) -> AnalysisRecord:
         decision_ttl_min=decision.decision.ttl_min if decision else None,
         target_host_id=host.host_id if host else None,
         evaluated_at=decision.evaluated_at if decision else None,
-        autonomous_actions_in_window=(
-            decision.autonomous_actions_in_window if decision else None
-        ),
+        autonomous_actions_in_window=(decision.autonomous_actions_in_window if decision else None),
         errors=tuple(errors),
     )
 

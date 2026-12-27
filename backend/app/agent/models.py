@@ -11,17 +11,16 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
-
 from app.policy import DecisionType
+from pydantic import BaseModel, ConfigDict, Field
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
 DocId = Annotated[str, Field(min_length=1, max_length=128)]
 
 
 class AnalysisStatus(StrEnum):
-    COMPLETED = "completed"          # el motor de políticas emitió una decisión
-    FAILED = "failed"                # falló una dependencia y no existe decisión
+    COMPLETED = "completed"  # el motor de políticas emitió una decisión
+    FAILED = "failed"  # falló una dependencia y no existe decisión
     INVALID_INPUT = "invalid_input"  # la alerta no cumple el contrato AnomalyAlert
 
 
@@ -66,8 +65,7 @@ class LLMAssessment(BaseModel):
     lo que una respuesta manipulada no puede redirigir la contención.
     """
 
-    model_config = ConfigDict(
-        extra="forbid", strict=True, frozen=True, allow_inf_nan=False)
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True, allow_inf_nan=False)
 
     action: Literal["quarantine_host"]
     confidence: Confidence

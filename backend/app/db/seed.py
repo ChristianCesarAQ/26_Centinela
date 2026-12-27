@@ -9,7 +9,7 @@ porque operar con una lista de protección incompleta sería más peligroso.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from ipaddress import ip_address
 from pathlib import Path
 
@@ -84,23 +84,26 @@ def apply_inventory(session: Session, inventory: Inventory, now: datetime) -> No
             first_seen=now,
             last_seen=now,
         )
-        session.execute(stmt.on_conflict_do_update(
-            index_elements=["ip_address"],
-            set_={
-                "hostname": stmt.excluded.hostname,
-                "is_protected": stmt.excluded.is_protected,
-                "is_registered": True,
-            },
-        ))
+        session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["ip_address"],
+                set_={
+                    "hostname": stmt.excluded.hostname,
+                    "is_protected": stmt.excluded.is_protected,
+                    "is_registered": True,
+                },
+            )
+        )
 
     session.execute(update(Sensor).values(is_active=False))
     for entry in inventory.sensors:
-        stmt = pg_insert(Sensor).values(
-            name=entry.name, interface=entry.interface, is_active=True)
-        session.execute(stmt.on_conflict_do_update(
-            index_elements=["name"],
-            set_={"interface": stmt.excluded.interface, "is_active": True},
-        ))
+        stmt = pg_insert(Sensor).values(name=entry.name, interface=entry.interface, is_active=True)
+        session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["name"],
+                set_={"interface": stmt.excluded.interface, "is_active": True},
+            )
+        )
     session.flush()
 
 
@@ -108,7 +111,7 @@ def main() -> None:
     path = Path(os.environ.get("INVENTORY_FILE", DEFAULT_INVENTORY_FILE))
     inventory = load_inventory(path)
     with Session(get_engine()) as session, session.begin():
-        apply_inventory(session, inventory, datetime.now(timezone.utc))
+        apply_inventory(session, inventory, datetime.now(UTC))
     print(f"Inventario cargado: {len(inventory.hosts)} hosts, {len(inventory.sensors)} sensores")
 
 

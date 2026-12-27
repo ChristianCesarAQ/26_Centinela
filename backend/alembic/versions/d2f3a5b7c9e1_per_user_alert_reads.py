@@ -1,15 +1,14 @@
 """Registra qué alertas ha leído cada usuario."""
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision: str = "d2f3a5b7c9e1"
-down_revision: Union[str, Sequence[str], None] = "b7d4e2a91c6f"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | Sequence[str] | None = "b7d4e2a91c6f"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -23,10 +22,8 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.ForeignKeyConstraint(
-            ["user_id"], ["users.user_id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(
-            ["alert_id"], ["alerts.alert_id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.user_id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["alert_id"], ["alerts.alert_id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("user_id", "alert_id"),
     )
     op.create_index("ix_alert_reads_alert_id", "alert_reads", ["alert_id"])

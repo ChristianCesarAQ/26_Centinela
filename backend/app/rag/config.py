@@ -26,8 +26,8 @@ class RagConfig:
     # Con None el índice reside en memoria, como en las pruebas y la evaluación.
     chroma_dir: Path | None = BACKEND_DIR / "chroma_data"
     collection: str = "conocimiento"
-    top_k: int = 3           # máximo de documentos que recibe el agente
-    rrf_k: int = 60          # valor habitual de Reciprocal Rank Fusion
+    top_k: int = 3  # máximo de documentos que recibe el agente
+    rrf_k: int = 60  # valor habitual de Reciprocal Rank Fusion
     threshold: float = 0.36  # similitud mínima; calibrada con una muestra reducida (ver README)
 
     def __post_init__(self) -> None:
@@ -52,7 +52,7 @@ class RagConfig:
             raise ValueError("threshold debe ser un número finito entre 0 y 1")
 
     @classmethod
-    def from_env(cls) -> "RagConfig":
+    def from_env(cls) -> RagConfig:
         env = os.environ.get
         return cls(
             model_name=env("RAG_MODEL", DEFAULT_MODEL),

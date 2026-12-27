@@ -3,10 +3,9 @@
 import unittest
 from uuid import uuid4
 
+from app.auth.dependencies import AuthUser, require_admin_csrf, require_csrf
 from fastapi import HTTPException
 from starlette.requests import Request
-
-from app.auth.dependencies import AuthUser, require_admin_csrf, require_csrf
 
 
 def _auth_user(role: str) -> AuthUser:
@@ -27,18 +26,20 @@ class ManualActionAuthorizationTests(unittest.TestCase):
         headers = []
         if csrf_token is not None:
             headers.append((b"x-csrf-token", csrf_token.encode()))
-        return Request({
-            "type": "http",
-            "http_version": "1.1",
-            "method": "POST",
-            "scheme": "http",
-            "path": "/actions/1/release",
-            "raw_path": b"/actions/1/release",
-            "query_string": b"",
-            "headers": headers,
-            "server": ("testserver", 80),
-            "client": ("testclient", 50000),
-        })
+        return Request(
+            {
+                "type": "http",
+                "http_version": "1.1",
+                "method": "POST",
+                "scheme": "http",
+                "path": "/actions/1/release",
+                "raw_path": b"/actions/1/release",
+                "query_string": b"",
+                "headers": headers,
+                "server": ("testserver", 80),
+                "client": ("testclient", 50000),
+            }
+        )
 
     def test_keep_and_release_require_a_valid_csrf_token(self):
         admin = _auth_user("admin")
@@ -57,8 +58,7 @@ class ManualActionAuthorizationTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             require_admin_csrf(analyst)
         self.assertEqual(raised.exception.status_code, 403)
-        self.assertEqual(
-            raised.exception.detail, "Permisos insuficientes")
+        self.assertEqual(raised.exception.detail, "Permisos insuficientes")
 
 
 if __name__ == "__main__":

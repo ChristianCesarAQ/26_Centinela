@@ -21,7 +21,7 @@ import os
 import threading
 import time
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
@@ -35,14 +35,14 @@ from .store import DocumentStore
 # ChromaDB lee esta variable al importarse, por lo que debe definirse antes.
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
 
-import chromadb  # noqa: E402
-from chromadb.config import Settings  # noqa: E402
-from chromadb.errors import NotFoundError  # noqa: E402
+import chromadb
+from chromadb.config import Settings
+from chromadb.errors import NotFoundError
 
 log = logging.getLogger(__name__)
 
 MAX_CANDIDATES = 200  # fragmentos solicitados a ChromaDB en cada consulta
-ADD_BATCH = 1000      # fragmentos enviados a ChromaDB en cada lote de indexación
+ADD_BATCH = 1000  # fragmentos enviados a ChromaDB en cada lote de indexación
 
 
 class Embedder(Protocol):
@@ -65,8 +65,8 @@ class SentenceTransformerEmbedder:
             from transformers.utils import logging as hf_logging
 
             hf_logging.set_verbosity_error()
-        except Exception:
-            pass
+        except ImportError:
+            log.debug("transformers no permite ajustar el nivel de sus avisos")
         self.name = model_name
         self.model = SentenceTransformer(model_name, device="cpu")
         self.max_tokens = self.model.max_seq_length
@@ -75,13 +75,19 @@ class SentenceTransformerEmbedder:
         # prompt="" anula el prefijo que algunos modelos añaden por defecto y que
         # alteraría los vectores respecto a la evaluación.
         return self.model.encode(
-            list(texts), prompt="", batch_size=16, normalize_embeddings=True,
-            convert_to_numpy=True, show_progress_bar=False,
+            list(texts),
+            prompt="",
+            batch_size=16,
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+            show_progress_bar=False,
         )
 
     def count_tokens(self, text: str) -> int | None:
         try:
-            return len(self.model.tokenizer(text, add_special_tokens=True, truncation=False)["input_ids"])
+            return len(
+                self.model.tokenizer(text, add_special_tokens=True, truncation=False)["input_ids"]
+            )
         except Exception:
             return None
 
@@ -98,22 +104,19 @@ class Hit:
     rrf_score: float
     semantic_similarity: float | None
     lexical_similarity: float | None
-    semantic_section: str | None   # sección más próxima en significado
-    lexical_section: str | None    # sección con más términos en común, si existe
-    text: str                      # documento completo
+    semantic_section: str | None  # sección más próxima en significado
+    lexical_section: str | None  # sección con más términos en común, si existe
+    text: str  # documento completo
 
 
 @dataclass
 class SearchResult:
     query: str
     threshold: float
-    relevant: bool          # al menos un documento supera el umbral
-    results: list[Hit]      # documentos que recibe el agente
-    discarded: list[Hit]    # candidatos bajo el umbral; se exponen para el diagnóstico
+    relevant: bool  # al menos un documento supera el umbral
+    results: list[Hit]  # documentos que recibe el agente
+    discarded: list[Hit]  # candidatos bajo el umbral; se exponen para el diagnóstico
     elapsed_ms: float
-
-    def to_dict(self) -> dict:
-        return asdict(self)
 
 
 def _round(x: float | None) -> float | None:
@@ -137,8 +140,11 @@ class KnowledgeBase:
         self.load_seconds = round(time.perf_counter() - t0, 2)
         log.info(
             "Base de conocimiento lista: %d documentos, %d fragmentos, modelo %s, %s en %.1f s",
-            len(self.documents), len(self.fragments), self.embedder.name,
-            "índice reconstruido" if self.reindexed else "índice reutilizado", self.load_seconds,
+            len(self.documents),
+            len(self.fragments),
+            self.embedder.name,
+            "índice reconstruido" if self.reindexed else "índice reutilizado",
+            self.load_seconds,
         )
 
     def _load_corpus(self, force_reindex: bool = False) -> None:
@@ -173,8 +179,11 @@ class KnowledgeBase:
         falla, pero sus resultados carecen de sentido.
         """
         payload = json.dumps(
-            {"model": self.embedder.name, "chunker": CHUNKER_VERSION,
-             "fragments": [[f.id, f.text] for f in self.fragments]},
+            {
+                "model": self.embedder.name,
+                "chunker": CHUNKER_VERSION,
+                "fragments": [[f.id, f.text] for f in self.fragments],
+            },
             ensure_ascii=False,
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
@@ -194,21 +203,28 @@ class KnowledgeBase:
                 and collection.count() == len(self.fragments)
             ):
                 return collection, False
-            log.info("El corpus, el modelo o la fragmentación cambiaron: se reconstruye el índice '%s'", name)
+            log.info(
+                "El corpus, el modelo o la fragmentación cambiaron: se reconstruye el índice '%s'",
+                name,
+            )
             self.client.delete_collection(name)
 
         collection = self.client.create_collection(
             name,
             embedding_function=None,  # los vectores se calculan aquí, no en ChromaDB
             configuration={"hnsw": {"space": "cosine"}},  # distancia = 1 - similitud coseno
-            metadata={"fingerprint": self.fingerprint, "model": self.embedder.name, "chunker": CHUNKER_VERSION},
+            metadata={
+                "fingerprint": self.fingerprint,
+                "model": self.embedder.name,
+                "chunker": CHUNKER_VERSION,
+            },
         )
         vectors = self.embedder.encode([f.text for f in self.fragments])
         for i in range(0, len(self.fragments), ADD_BATCH):
-            batch = self.fragments[i:i + ADD_BATCH]
+            batch = self.fragments[i : i + ADD_BATCH]
             collection.add(
                 ids=[f.id for f in batch],
-                embeddings=vectors[i:i + ADD_BATCH].tolist(),
+                embeddings=vectors[i : i + ADD_BATCH].tolist(),
                 documents=[f.text for f in batch],
                 metadatas=[self._metadata(f) for f in batch],
             )
@@ -216,7 +232,12 @@ class KnowledgeBase:
 
     def _metadata(self, fragment: Fragment) -> dict:
         doc = self.documents[fragment.doc_id]
-        meta = {"doc_id": fragment.doc_id, "section": fragment.section, "kind": doc.kind, "title": doc.title}
+        meta = {
+            "doc_id": fragment.doc_id,
+            "section": fragment.section,
+            "kind": doc.kind,
+            "title": doc.title,
+        }
         if doc.date:  # ChromaDB no admite None en los metadatos
             meta["date"] = doc.date
         return meta
@@ -233,7 +254,9 @@ class KnowledgeBase:
         if over:
             log.warning(
                 "%d fragmento(s) superan la ventana de %d tokens del modelo; divide esas secciones: %s",
-                len(over), self.embedder.max_tokens, ", ".join(o["fragment"] for o in over),
+                len(over),
+                self.embedder.max_tokens,
+                ", ".join(o["fragment"] for o in over),
             )
         return over
 
@@ -246,34 +269,44 @@ class KnowledgeBase:
         vector = self.embedder.encode([query])[0]
         n = min(self.collection.count(), MAX_CANDIDATES)
         res = self.collection.query(
-            query_embeddings=[vector.tolist()], n_results=n, include=["distances", "metadatas"],
+            query_embeddings=[vector.tolist()],
+            n_results=n,
+            include=["distances", "metadatas"],
         )
         semantic, semantic_section = {}, {}
-        for meta, dist in zip(res["metadatas"][0], res["distances"][0]):
+        for meta, dist in zip(res["metadatas"][0], res["distances"][0], strict=True):
             doc = meta["doc_id"]
             if doc not in semantic:  # el primero es el mejor: ChromaDB ordena por cercanía
                 semantic[doc] = 1.0 - float(dist)
                 semantic_section[doc] = meta["section"]
 
         lexical, lexical_section = {}, {}
-        for fragment, score in zip(self.fragments, self.lexical.scores(query)):
+        for fragment, score in zip(self.fragments, self.lexical.scores(query), strict=True):
             if fragment.doc_id not in lexical or score > lexical[fragment.doc_id]:
                 lexical[fragment.doc_id] = float(score)
                 lexical_section[fragment.doc_id] = fragment.section
 
         hits = []
-        for position, (doc_id, score) in enumerate(rrf_fuse([lexical, semantic], k=self.config.rrf_k), 1):
+        for position, (doc_id, score) in enumerate(
+            rrf_fuse([lexical, semantic], k=self.config.rrf_k), 1
+        ):
             doc = self.documents[doc_id]
             lex = lexical.get(doc_id)
-            hits.append(Hit(
-                doc_id=doc_id, title=doc.title, kind=doc.kind, date=doc.date, rank=position,
-                rrf_score=round(score, 6),
-                semantic_similarity=_round(semantic.get(doc_id)),
-                lexical_similarity=_round(lex),
-                semantic_section=semantic_section.get(doc_id),
-                lexical_section=lexical_section.get(doc_id) if lex else None,
-                text=doc.text,
-            ))
+            hits.append(
+                Hit(
+                    doc_id=doc_id,
+                    title=doc.title,
+                    kind=doc.kind,
+                    date=doc.date,
+                    rank=position,
+                    rrf_score=round(score, 6),
+                    semantic_similarity=_round(semantic.get(doc_id)),
+                    lexical_similarity=_round(lex),
+                    semantic_section=semantic_section.get(doc_id),
+                    lexical_section=lexical_section.get(doc_id) if lex else None,
+                    text=doc.text,
+                )
+            )
         return hits
 
     def search(self, query: str, top_k: int | None = None) -> SearchResult:
@@ -288,8 +321,12 @@ class KnowledgeBase:
             ok = (hit.semantic_similarity or 0.0) >= self.config.threshold
             (keep if ok else drop).append(hit)
         return SearchResult(
-            query=query, threshold=self.config.threshold, relevant=bool(keep),
-            results=keep, discarded=drop, elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
+            query=query,
+            threshold=self.config.threshold,
+            relevant=bool(keep),
+            results=keep,
+            discarded=drop,
+            elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
         )
 
     def status(self) -> dict:
@@ -313,8 +350,12 @@ class KnowledgeBase:
     @staticmethod
     def _describe(doc, fragments: int) -> dict:
         return {
-            "id": doc.id, "title": doc.title, "kind": doc.kind, "date": doc.date,
-            "characters": len(doc.text), "fragments": fragments,
+            "id": doc.id,
+            "title": doc.title,
+            "kind": doc.kind,
+            "date": doc.date,
+            "characters": len(doc.text),
+            "fragments": fragments,
         }
 
     def list_documents(self) -> list[dict]:

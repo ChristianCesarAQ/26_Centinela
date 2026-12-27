@@ -3,12 +3,21 @@ version: 2
 # La espera de siete días reduce el riesgo de adoptar una versión comprometida: suelen
 # detectarse y retirarse poco después de publicarse.
 updates:
+  # El sensor va aparte: sus librerías influyen en los resultados del detector.
   - package-ecosystem: pip
-    directories: [/backend, /sensor]
+    directory: /backend
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups:
-      python:
+      backend:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directory: /sensor
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      sensor:
         update-types: [minor, patch]
 
   - package-ecosystem: npm
@@ -28,6 +37,10 @@ updates:
     directory: /
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
+    ignore:
+      # Una versión mayor no puede abrir los datos de la anterior: requiere migrarlos.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /

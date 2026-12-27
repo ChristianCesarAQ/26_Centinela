@@ -152,6 +152,7 @@ services:
     environment:
       - BACKEND_URL=${BACKEND_URL:-http://localhost:8000}
       - SENSOR_ID=${SENSOR_ID:-sensor-lab}
+      - SENSOR_INTERFACE=${SENSOR_INTERFACE:-br-vlancorp}
       - SENSOR_API_KEY
     cap_add:
       # Capacidades mínimas para capturar paquetes, sin recurrir al modo privileged.

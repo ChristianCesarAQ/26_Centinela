@@ -4,7 +4,10 @@ from unittest import mock
 
 from app.auth.config import load_settings
 from app.auth.passwords import (
-    hash_password, needs_rehash, validate_password_strength, verify_password,
+    hash_password,
+    needs_rehash,
+    validate_password_strength,
+    verify_password,
 )
 from app.auth.sessions import hash_token
 
@@ -46,23 +49,32 @@ class SettingsTests(unittest.TestCase):
                 load_settings()
 
     def test_callback_google_exige_ruta_y_https_fuera_de_localhost(self):
-        with mock.patch.dict(os.environ, {
-            "GOOGLE_REDIRECT_URI": "http://example.com/auth/google/callback",
-        }):
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_REDIRECT_URI": "http://example.com/auth/google/callback",
+            },
+        ):
             with self.assertRaisesRegex(ValueError, "HTTPS"):
                 load_settings()
 
-        with mock.patch.dict(os.environ, {
-            "GOOGLE_REDIRECT_URI": "http://localhost:8000/other",
-        }):
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_REDIRECT_URI": "http://localhost:8000/other",
+            },
+        ):
             with self.assertRaisesRegex(ValueError, "HTTPS"):
                 load_settings()
 
     def test_cookie_secure_es_obligatorio_fuera_de_localhost(self):
-        with mock.patch.dict(os.environ, {
-            "AUTH_ALLOWED_ORIGINS": "https://panel.example.com",
-            "AUTH_COOKIE_SECURE": "false",
-        }):
+        with mock.patch.dict(
+            os.environ,
+            {
+                "AUTH_ALLOWED_ORIGINS": "https://panel.example.com",
+                "AUTH_COOKIE_SECURE": "false",
+            },
+        ):
             with self.assertRaisesRegex(ValueError, "AUTH_COOKIE_SECURE"):
                 load_settings()
 

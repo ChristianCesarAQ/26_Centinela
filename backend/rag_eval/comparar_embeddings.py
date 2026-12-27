@@ -38,9 +38,9 @@ from pathlib import Path
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
-import chromadb  # noqa: E402
-import numpy as np  # noqa: E402
-from chromadb.config import Settings  # noqa: E402
+import chromadb
+import numpy as np
+from chromadb.config import Settings
 
 DIR_SCRIPT = Path(__file__).resolve().parent
 DIR_BACKEND = DIR_SCRIPT.parent
@@ -78,13 +78,107 @@ ESTRATEGIAS = ("documento", "secciones")
 
 # Palabras vacías, sin tildes. Debe coincidir con la lista de app/rag/lexical.py.
 PALABRAS_VACIAS = set(
-    "a al algo algun alguna algunos ante antes asi aun como con contra cual "
-    "cuando de del desde donde durante e el ella ellas ellos en entre era eran "
-    "es esa esas ese eso esos esta estaba estan estas este esto estos fue "
-    "fueron ha han hasta hay la las le les lo los mas me mi mientras muy ni no "
-    "nos o otra otras otro otros para pero poco por porque que quien se sea "
-    "ser si sido sin sobre solo su sus tambien tan tanto te tiene tienen todo "
-    "todos tu un una uno unos y ya".split()
+    [
+        "a",
+        "al",
+        "algo",
+        "algun",
+        "alguna",
+        "algunos",
+        "ante",
+        "antes",
+        "asi",
+        "aun",
+        "como",
+        "con",
+        "contra",
+        "cual",
+        "cuando",
+        "de",
+        "del",
+        "desde",
+        "donde",
+        "durante",
+        "e",
+        "el",
+        "ella",
+        "ellas",
+        "ellos",
+        "en",
+        "entre",
+        "era",
+        "eran",
+        "es",
+        "esa",
+        "esas",
+        "ese",
+        "eso",
+        "esos",
+        "esta",
+        "estaba",
+        "estan",
+        "estas",
+        "este",
+        "esto",
+        "estos",
+        "fue",
+        "fueron",
+        "ha",
+        "han",
+        "hasta",
+        "hay",
+        "la",
+        "las",
+        "le",
+        "les",
+        "lo",
+        "los",
+        "mas",
+        "me",
+        "mi",
+        "mientras",
+        "muy",
+        "ni",
+        "no",
+        "nos",
+        "o",
+        "otra",
+        "otras",
+        "otro",
+        "otros",
+        "para",
+        "pero",
+        "poco",
+        "por",
+        "porque",
+        "que",
+        "quien",
+        "se",
+        "sea",
+        "ser",
+        "si",
+        "sido",
+        "sin",
+        "sobre",
+        "solo",
+        "su",
+        "sus",
+        "tambien",
+        "tan",
+        "tanto",
+        "te",
+        "tiene",
+        "tienen",
+        "todo",
+        "todos",
+        "tu",
+        "un",
+        "una",
+        "uno",
+        "unos",
+        "y",
+        "ya",
+    ]
 )
 
 
@@ -163,7 +257,8 @@ def cargar_consultas(ruta: Path, ids_validos: set[str]) -> list[dict]:
             errores.append(f"{cid}: documentos que no existen en el corpus: {sorted(desconocidos)}")
     if errores:
         sys.exit(
-            f"ERROR en {ruta.name}:\n  " + "\n  ".join(errores)
+            f"ERROR en {ruta.name}:\n  "
+            + "\n  ".join(errores)
             + f"\nDocumentos validos: {sorted(ids_validos)}"
         )
     if not any(c["relevantes"] for c in consultas):
@@ -228,7 +323,9 @@ class EmbedderLexico:
 class EmbedderST:
     """Modelo de sentence-transformers con los prefijos que requiera cada candidato."""
 
-    def __init__(self, modelo: str, prefijo_consulta: str = "", prefijo_documento: str = "") -> None:
+    def __init__(
+        self, modelo: str, prefijo_consulta: str = "", prefijo_documento: str = ""
+    ) -> None:
         try:
             from sentence_transformers import SentenceTransformer
         except ImportError as e:
@@ -240,8 +337,8 @@ class EmbedderST:
             from transformers.utils import logging as hf_logging
 
             hf_logging.set_verbosity_error()
-        except Exception:
-            pass
+        except ImportError:
+            print("aviso: no se pudo ajustar el nivel de avisos de transformers", file=sys.stderr)
         t0 = time.perf_counter()
         self.modelo = SentenceTransformer(modelo, device="cpu")
         self.t_carga = time.perf_counter() - t0
@@ -253,8 +350,12 @@ class EmbedderST:
         # prompt="" anula el prefijo por defecto del modelo, de modo que solo se aplican
         # los declarados en CANDIDATOS.
         return self.modelo.encode(
-            list(textos), prompt="", batch_size=16, normalize_embeddings=True,
-            convert_to_numpy=True, show_progress_bar=False,
+            list(textos),
+            prompt="",
+            batch_size=16,
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+            show_progress_bar=False,
         )
 
     def documentos(self, textos: list[str]) -> np.ndarray:
@@ -266,7 +367,11 @@ class EmbedderST:
     def contar_tokens(self, texto: str) -> int | None:
         try:
             tok = self.modelo.tokenizer
-            return len(tok(self.prefijo_documento + texto, add_special_tokens=True, truncation=False)["input_ids"])
+            return len(
+                tok(self.prefijo_documento + texto, add_special_tokens=True, truncation=False)[
+                    "input_ids"
+                ]
+            )
         except Exception:
             return None
 
@@ -274,7 +379,9 @@ class EmbedderST:
 def crear_embedder(cfg: dict):
     if cfg["tipo"] == "lexico":
         return EmbedderLexico()
-    return EmbedderST(cfg["modelo"], cfg.get("prefijo_consulta", ""), cfg.get("prefijo_documento", ""))
+    return EmbedderST(
+        cfg["modelo"], cfg.get("prefijo_consulta", ""), cfg.get("prefijo_documento", "")
+    )
 
 
 def evaluar(cliente, embedder, fragmentos: list[Fragmento], consultas: list[dict], nombre: str):
@@ -303,7 +410,8 @@ def evaluar(cliente, embedder, fragmentos: list[Fragmento], consultas: list[dict
             t0 = time.perf_counter()
             vq = embedder.consultas([c["consulta"]])
             r = coleccion.query(
-                query_embeddings=vq.tolist(), n_results=len(fragmentos),
+                query_embeddings=vq.tolist(),
+                n_results=len(fragmentos),
                 include=["distances", "metadatas"],
             )
             tiempos_ms.append((time.perf_counter() - t0) * 1000)
@@ -323,11 +431,17 @@ def ranking_por_documento(metadatas: list[dict], distancias: list[float]) -> lis
     Cada documento toma la similitud de su mejor fragmento.
     """
     ranking, vistos = [], set()
-    for meta, dist in zip(metadatas, distancias):
+    for meta, dist in zip(metadatas, distancias, strict=True):
         if meta["doc"] in vistos:
             continue
         vistos.add(meta["doc"])
-        ranking.append({"doc": meta["doc"], "similitud": round(1.0 - float(dist), 4), "seccion": meta["seccion"]})
+        ranking.append(
+            {
+                "doc": meta["doc"],
+                "similitud": round(1.0 - float(dist), 4),
+                "seccion": meta["seccion"],
+            }
+        )
     return ranking
 
 
@@ -395,7 +509,12 @@ def diagnosticar_truncamiento(embedder, fragmentos: list[Fragmento]) -> dict:
         return {"ventana": None, "truncados": None, "total": len(fragmentos), "max_tokens": None}
     tokens = [embedder.contar_tokens(f.texto) for f in fragmentos]
     if any(t is None for t in tokens):
-        return {"ventana": embedder.max_tokens, "truncados": None, "total": len(fragmentos), "max_tokens": None}
+        return {
+            "ventana": embedder.max_tokens,
+            "truncados": None,
+            "total": len(fragmentos),
+            "max_tokens": None,
+        }
     return {
         "ventana": embedder.max_tokens,
         "truncados": sum(t > embedder.max_tokens for t in tokens),
@@ -430,20 +549,28 @@ def clave_orden(comb: dict):
 
 def imprimir_resumen(combinaciones: list[dict], n_pos: int, n_neg: int) -> dict:
     print(f"\nRESUMEN ({n_pos} consultas con respuesta, {n_neg} sin respuesta)")
-    print(f"{'modelo':<13} {'estrategia':<10} {'Hit@1':>6} {'Hit@3':>6} {'MRR':>5} {'margen':>7} "
-          f"{'trunc':>6} {'umbral':>7} {'ms/cons':>8}")
+    print(
+        f"{'modelo':<13} {'estrategia':<10} {'Hit@1':>6} {'Hit@3':>6} {'MRR':>5} {'margen':>7} "
+        f"{'trunc':>6} {'umbral':>7} {'ms/cons':>8}"
+    )
     for c in combinaciones:
         r = c["resumen"]
-        print(f"{c['clave']:<13} {c['estrategia']:<10} {r['hit1']:>6.2f} {r['hit3']:>6.2f} {r['mrr']:>5.2f} "
-              f"{fmt(r['margen_medio'], 3):>7} {texto_truncados(c['truncamiento']):>6} "
-              f"{fmt(r['umbral_sugerido'], 3):>7} {c['tiempos']['ms_por_consulta']:>8.1f}")
+        print(
+            f"{c['clave']:<13} {c['estrategia']:<10} {r['hit1']:>6.2f} {r['hit3']:>6.2f} {r['mrr']:>5.2f} "
+            f"{fmt(r['margen_medio'], 3):>7} {texto_truncados(c['truncamiento']):>6} "
+            f"{fmt(r['umbral_sugerido'], 3):>7} {c['tiempos']['ms_por_consulta']:>8.1f}"
+        )
     mejor = max(combinaciones, key=clave_orden)
     r = mejor["resumen"]
-    print(f"\nMejor combinacion: {mejor['clave']} / {mejor['estrategia']} "
-          f"(Hit@1 {r['hit1']:.2f}, MRR {r['mrr']:.2f}, margen {fmt(r['margen_medio'], 3)})")
+    print(
+        f"\nMejor combinacion: {mejor['clave']} / {mejor['estrategia']} "
+        f"(Hit@1 {r['hit1']:.2f}, MRR {r['mrr']:.2f}, margen {fmt(r['margen_medio'], 3)})"
+    )
     fallos = [f for f in mejor["filas"] if f["relevantes"] and not f["acierto"]]
     for f in fallos:
-        print(f"  Fallo {f['id']}: primero salio {f['top1']} (esperado {', '.join(f['relevantes'])})")
+        print(
+            f"  Fallo {f['id']}: primero salio {f['top1']} (esperado {', '.join(f['relevantes'])})"
+        )
     return mejor
 
 
@@ -474,31 +601,47 @@ def generar_markdown(ctx: dict) -> str:
 
     a("# Evaluación de embeddings — Centinela-IA\n")
     a(f"- **Fecha:** {ctx['fecha'].strftime('%Y-%m-%d %H:%M')}")
-    a(f"- **Corpus:** {len(ctx['documentos'])} documentos de `backend/knowledge/`: "
-      + ", ".join(f"`{d}`" for d in ctx["documentos"]))
-    a(f"- **Consultas:** {len(pos)} con documento esperado y {len(neg)} sin respuesta (`rag_eval/consultas_eval.json`)")
-    a("- **Búsqueda:** Chroma en memoria, distancia coseno, ranking completo por documento "
-      "(cada documento toma la similitud de su mejor fragmento)")
+    a(
+        f"- **Corpus:** {len(ctx['documentos'])} documentos de `backend/knowledge/`: "
+        + ", ".join(f"`{d}`" for d in ctx["documentos"])
+    )
+    a(
+        f"- **Consultas:** {len(pos)} con documento esperado y {len(neg)} sin respuesta (`rag_eval/consultas_eval.json`)"
+    )
+    a(
+        "- **Búsqueda:** Chroma en memoria, distancia coseno, ranking completo por documento "
+        "(cada documento toma la similitud de su mejor fragmento)"
+    )
     v = ctx["versiones"]
-    a(f"- **Entorno:** Python {v['python']} · chromadb {v['chromadb']} · sentence-transformers "
-      f"{v['sentence-transformers']} · torch {v['torch']} · numpy {v['numpy']}\n")
+    a(
+        f"- **Entorno:** Python {v['python']} · chromadb {v['chromadb']} · sentence-transformers "
+        f"{v['sentence-transformers']} · torch {v['torch']} · numpy {v['numpy']}\n"
+    )
 
     a("## 1. Resumen\n")
-    a("| Modelo | Estrategia | Hit@1 | Hit@3 | MRR | Margen medio | Fragmentos truncados | ms/consulta |")
+    a(
+        "| Modelo | Estrategia | Hit@1 | Hit@3 | MRR | Margen medio | Fragmentos truncados | ms/consulta |"
+    )
     a("|---|---|---|---|---|---|---|---|")
     for c in combs:
         r = c["resumen"]
         nombre = f"**{c['clave']}**" if c is mejor else c["clave"]
-        a(f"| {nombre} | {c['estrategia']} | {r['hit1']:.2f} | {r['hit3']:.2f} | {r['mrr']:.2f} | "
-          f"{fmt(r['margen_medio'], 3)} | {texto_truncados(c['truncamiento'])} | {c['tiempos']['ms_por_consulta']:.1f} |")
+        a(
+            f"| {nombre} | {c['estrategia']} | {r['hit1']:.2f} | {r['hit3']:.2f} | {r['mrr']:.2f} | "
+            f"{fmt(r['margen_medio'], 3)} | {texto_truncados(c['truncamiento'])} | {c['tiempos']['ms_por_consulta']:.1f} |"
+        )
     r = mejor["resumen"]
-    a(f"\n**Mejor combinación:** `{mejor['clave']}` con estrategia `{mejor['estrategia']}` "
-      f"(Hit@1 {r['hit1']:.2f}, MRR {r['mrr']:.2f}). Criterio: Hit@1, luego MRR, luego margen.\n")
-    a("> **Hit@1:** proporción de consultas cuyo primer resultado es un documento esperado. "
-      "**MRR:** promedio de 1/posición del primer documento esperado (1,00 = siempre primero). "
-      "**Margen:** similitud del mejor documento esperado menos la del mejor documento no esperado; "
-      "positivo y alto = separación robusta. **Fragmentos truncados:** fragmentos más largos que la "
-      "ventana de tokens del modelo; lo que queda fuera no influye en la búsqueda.\n")
+    a(
+        f"\n**Mejor combinación:** `{mejor['clave']}` con estrategia `{mejor['estrategia']}` "
+        f"(Hit@1 {r['hit1']:.2f}, MRR {r['mrr']:.2f}). Criterio: Hit@1, luego MRR, luego margen.\n"
+    )
+    a(
+        "> **Hit@1:** proporción de consultas cuyo primer resultado es un documento esperado. "
+        "**MRR:** promedio de 1/posición del primer documento esperado (1,00 = siempre primero). "
+        "**Margen:** similitud del mejor documento esperado menos la del mejor documento no esperado; "
+        "positivo y alto = separación robusta. **Fragmentos truncados:** fragmentos más largos que la "
+        "ventana de tokens del modelo; lo que queda fuera no influye en la búsqueda.\n"
+    )
 
     a("### Modelos evaluados\n")
     a("| Clave | Modelo | Descripción |")
@@ -520,8 +663,10 @@ def generar_markdown(ctx: dict) -> str:
     a("")
 
     a("## 3. Posición del documento esperado, por consulta\n")
-    a("1 = acierto. En las consultas sin respuesta se muestra la similitud del primer resultado "
-      "(cuanto más baja, mejor).\n")
+    a(
+        "1 = acierto. En las consultas sin respuesta se muestra la similitud del primer resultado "
+        "(cuanto más baja, mejor).\n"
+    )
     cols = list(etiqueta)
     a("| Consulta | Tipo | Esperado | " + " | ".join(f"`{k}`" for k in cols) + " |")
     a("|---|---|---|" + "---|" * len(cols))
@@ -540,34 +685,48 @@ def generar_markdown(ctx: dict) -> str:
     a("## 4. Truncamiento\n")
     con_ventana = [c for c in combs if c["truncamiento"]["ventana"] is not None]
     if con_ventana:
-        a("| Modelo | Ventana (tokens) | Estrategia | Fragmentos truncados | Fragmento más largo (tokens) |")
+        a(
+            "| Modelo | Ventana (tokens) | Estrategia | Fragmentos truncados | Fragmento más largo (tokens) |"
+        )
         a("|---|---|---|---|---|")
         for c in con_ventana:
             tr = c["truncamiento"]
-            a(f"| {c['clave']} | {tr['ventana']} | {c['estrategia']} | {texto_truncados(tr)} | {tr['max_tokens'] or '?'} |")
+            a(
+                f"| {c['clave']} | {tr['ventana']} | {c['estrategia']} | {texto_truncados(tr)} | {tr['max_tokens'] or '?'} |"
+            )
     else:
         a("Ningún modelo evaluado tiene ventana de tokens (la línea base léxica no trunca).")
     a("")
 
     a("## 5. Umbral de similitud para descartar contexto irrelevante\n")
-    a("| Modelo | Estrategia | Menor similitud de un acierto | Mayor similitud sin respuesta | ¿Separa? | Umbral sugerido |")
+    a(
+        "| Modelo | Estrategia | Menor similitud de un acierto | Mayor similitud sin respuesta | ¿Separa? | Umbral sugerido |"
+    )
     a("|---|---|---|---|---|---|")
     for c in combs:
         r = c["resumen"]
         separa = "-" if r["separa"] is None else ("sí" if r["separa"] else "no")
-        a(f"| {c['clave']} | {c['estrategia']} | {fmt(r['sim_min_acierto'], 3)} | "
-          f"{fmt(r['sim_max_sin_respuesta'], 3)} | {separa} | {fmt(r['umbral_sugerido'], 3)} |")
-    a(f"\nCon solo {len(neg)} consultas sin respuesta, el umbral es orientativo: conviene validarlo "
-      "con más consultas fuera de tema antes de fijarlo en el sistema.\n")
+        a(
+            f"| {c['clave']} | {c['estrategia']} | {fmt(r['sim_min_acierto'], 3)} | "
+            f"{fmt(r['sim_max_sin_respuesta'], 3)} | {separa} | {fmt(r['umbral_sugerido'], 3)} |"
+        )
+    a(
+        f"\nCon solo {len(neg)} consultas sin respuesta, el umbral es orientativo: conviene validarlo "
+        "con más consultas fuera de tema antes de fijarlo en el sistema.\n"
+    )
 
     a(f"## 6. Detalle de la mejor combinación (`{mejor['clave']}` / `{mejor['estrategia']}`)\n")
-    a("| Consulta | Esperado | Primer resultado | Sección del mejor fragmento | Similitud | Margen | Acierto |")
+    a(
+        "| Consulta | Esperado | Primer resultado | Sección del mejor fragmento | Similitud | Margen | Acierto |"
+    )
     a("|---|---|---|---|---|---|---|")
     for f in mejor["filas"]:
         esperado = ", ".join(f["relevantes"]) or "—"
         acierto = "-" if not f["relevantes"] else ("sí" if f["acierto"] else "**no**")
-        a(f"| {f['id']} | {esperado} | {f['top1']} | {f['seccion_top1']} | {f['similitud_top1']:.3f} | "
-          f"{fmt(f.get('margen'), 3)} | {acierto} |")
+        a(
+            f"| {f['id']} | {esperado} | {f['top1']} | {f['seccion_top1']} | {f['similitud_top1']:.3f} | "
+            f"{fmt(f.get('margen'), 3)} | {acierto} |"
+        )
     a("")
 
     if ctx["errores_modelo"]:
@@ -577,13 +736,19 @@ def generar_markdown(ctx: dict) -> str:
         a("")
 
     a("## Limitaciones\n")
-    a(f"- Conjunto pequeño ({len(pos)} consultas con respuesta, {len(ctx['documentos'])} documentos): "
-      "una sola consulta mueve Hit@1 en "
-      f"{1 / len(pos):.2f}. Los resultados orientan la elección, no la demuestran estadísticamente.")
-    a("- La evaluación es por documento. Con la estrategia por secciones, el agente recibirá fragmentos: "
-      "revisa en la tabla 6 si la sección que salió primero es la que responde la pregunta "
-      "(por ejemplo, A3 debería traer la sección de límites de la política).")
-    a("- Las consultas las redactó el equipo que conoce el corpus; pueden ser más fáciles que las reales.")
+    a(
+        f"- Conjunto pequeño ({len(pos)} consultas con respuesta, {len(ctx['documentos'])} documentos): "
+        "una sola consulta mueve Hit@1 en "
+        f"{1 / len(pos):.2f}. Los resultados orientan la elección, no la demuestran estadísticamente."
+    )
+    a(
+        "- La evaluación es por documento. Con la estrategia por secciones, el agente recibirá fragmentos: "
+        "revisa en la tabla 6 si la sección que salió primero es la que responde la pregunta "
+        "(por ejemplo, A3 debería traer la sección de límites de la política)."
+    )
+    a(
+        "- Las consultas las redactó el equipo que conoce el corpus; pueden ser más fáciles que las reales."
+    )
     a("- Los tiempos son de CPU en la máquina donde se ejecutó y sin GPU.\n")
 
     a("## Anexo: consultas evaluadas\n")
@@ -591,17 +756,31 @@ def generar_markdown(ctx: dict) -> str:
     a("|---|---|---|---|---|")
     for q in consultas:
         texto = q["consulta"].replace("|", "\\|")
-        a(f"| {q['id']} | {q['tipo']} | {texto} | {', '.join(q['relevantes']) or '—'} | {q.get('nota', '')} |")
+        a(
+            f"| {q['id']} | {q['tipo']} | {texto} | {', '.join(q['relevantes']) or '—'} | {q.get('nota', '')} |"
+        )
     a("")
     return "\n".join(L)
 
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Compara modelos de embeddings para el RAG de Centinela-IA.")
-    p.add_argument("--modelos", nargs="+", choices=list(CANDIDATOS), default=list(CANDIDATOS),
-                   help="modelos a comparar (por defecto, todos)")
-    p.add_argument("--estrategias", nargs="+", choices=ESTRATEGIAS, default=list(ESTRATEGIAS),
-                   help="estrategias de fragmentacion (por defecto, ambas)")
+    p = argparse.ArgumentParser(
+        description="Compara modelos de embeddings para el RAG de Centinela-IA."
+    )
+    p.add_argument(
+        "--modelos",
+        nargs="+",
+        choices=list(CANDIDATOS),
+        default=list(CANDIDATOS),
+        help="modelos a comparar (por defecto, todos)",
+    )
+    p.add_argument(
+        "--estrategias",
+        nargs="+",
+        choices=ESTRATEGIAS,
+        default=list(ESTRATEGIAS),
+        help="estrategias de fragmentacion (por defecto, ambas)",
+    )
     p.add_argument("--corpus", type=Path, default=DIR_BACKEND / "knowledge")
     p.add_argument("--consultas", type=Path, default=DIR_SCRIPT / "consultas_eval.json")
     p.add_argument("--salida", type=Path, default=DIR_SCRIPT / "resultados")
@@ -616,8 +795,10 @@ def main() -> None:
     n_pos = sum(1 for c in consultas if c["relevantes"])
     n_neg = len(consultas) - n_pos
 
-    print(f"Corpus: {len(documentos)} documentos -> "
-          + ", ".join(f"{len(v)} fragmentos ({k})" for k, v in fragmentos.items()))
+    print(
+        f"Corpus: {len(documentos)} documentos -> "
+        + ", ".join(f"{len(v)} fragmentos ({k})" for k, v in fragmentos.items())
+    )
     print(f"Consultas: {n_pos} con respuesta, {n_neg} sin respuesta")
 
     cliente = chromadb.EphemeralClient(settings=Settings(anonymized_telemetry=False))
@@ -635,20 +816,32 @@ def main() -> None:
             print(f"  cargado en {embedder.t_carga:.1f} s (ventana: {embedder.max_tokens} tokens)")
         for estrategia in args.estrategias:
             frags = fragmentos[estrategia]
-            filas, tiempos = evaluar(cliente, embedder, frags, consultas, f"eval-{clave}-{estrategia}")
+            filas, tiempos = evaluar(
+                cliente, embedder, frags, consultas, f"eval-{clave}-{estrategia}"
+            )
             resumen = resumir(filas)
             truncamiento = diagnosticar_truncamiento(embedder, frags)
-            combinaciones.append({
-                "clave": clave, "modelo": cfg["modelo"], "estrategia": estrategia,
-                "resumen": resumen, "truncamiento": truncamiento,
-                "tiempos": {**tiempos, "t_carga_s": round(embedder.t_carga, 2)}, "filas": filas,
-            })
-            print(f"  {estrategia:<10} Hit@1 {resumen['hit1']:.2f}  MRR {resumen['mrr']:.2f}  "
-                  f"truncados {texto_truncados(truncamiento)}")
+            combinaciones.append(
+                {
+                    "clave": clave,
+                    "modelo": cfg["modelo"],
+                    "estrategia": estrategia,
+                    "resumen": resumen,
+                    "truncamiento": truncamiento,
+                    "tiempos": {**tiempos, "t_carga_s": round(embedder.t_carga, 2)},
+                    "filas": filas,
+                }
+            )
+            print(
+                f"  {estrategia:<10} Hit@1 {resumen['hit1']:.2f}  MRR {resumen['mrr']:.2f}  "
+                f"truncados {texto_truncados(truncamiento)}"
+            )
         del embedder  # libera la memoria antes de cargar el siguiente modelo
 
     if not combinaciones:
-        sys.exit("\nNingun modelo pudo evaluarse. Revisa la conexion a internet (primera descarga).")
+        sys.exit(
+            "\nNingun modelo pudo evaluarse. Revisa la conexion a internet (primera descarga)."
+        )
 
     mejor = imprimir_resumen(combinaciones, n_pos, n_neg)
     ctx = {
@@ -668,7 +861,9 @@ def main() -> None:
         "errores_modelo": errores_modelo,
     }
     ruta_md, ruta_json = escribir_informe(args.salida, ctx)
-    print(f"\nInforme: {ruta_md.relative_to(DIR_BACKEND) if ruta_md.is_relative_to(DIR_BACKEND) else ruta_md}")
+    print(
+        f"\nInforme: {ruta_md.relative_to(DIR_BACKEND) if ruta_md.is_relative_to(DIR_BACKEND) else ruta_md}"
+    )
     print(f"Datos:   {ruta_json.name}")
 
 

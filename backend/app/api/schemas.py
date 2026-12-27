@@ -42,7 +42,6 @@ class PageQuery(BaseModel):
 class ReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-  
     comment: str | None = Field(default=None, max_length=2000)
 
 
@@ -58,8 +57,8 @@ class HostItem(BaseModel):
 
 
 class HostDetail(HostItem):
-    alerts: list["AlertItem"]
-    actions: list["ActionItem"]
+    alerts: list[AlertItem]
+    actions: list[ActionItem]
 
 
 class DecisionItem(BaseModel):
@@ -93,9 +92,9 @@ class AlertDetail(AlertItem):
     features: dict[str, int | float]
     analyses: list[dict[str, object]]
     reviews: list[dict[str, object]]
-    actions: list["ActionItem"]
+    actions: list[ActionItem]
     history: list[dict[str, object]]
-    audit_events: list["AuditItem"]
+    audit_events: list[AuditItem]
 
 
 class ActionItem(BaseModel):

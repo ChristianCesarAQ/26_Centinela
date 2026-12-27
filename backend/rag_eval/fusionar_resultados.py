@@ -42,7 +42,8 @@ def cargar(ruta: Path, estrategia: str):
     consultas = datos["consultas"]
     rankings = {
         c["clave"]: {f["id"]: f["ranking"] for f in c["filas"]}
-        for c in datos["combinaciones"] if c["estrategia"] == estrategia
+        for c in datos["combinaciones"]
+        if c["estrategia"] == estrategia
     }
     if not rankings:
         sys.exit(f"ERROR: el JSON no tiene resultados con la estrategia '{estrategia}'")
@@ -72,7 +73,9 @@ def evaluar(orden_por_consulta: dict[str, list[str]], consultas: list[dict]) -> 
     pos = [c for c in consultas if c["relevantes"]]
     filas = {}
     for c in pos:
-        rango = next(i for i, d in enumerate(orden_por_consulta[c["id"]], 1) if d in c["relevantes"])
+        rango = next(
+            i for i, d in enumerate(orden_por_consulta[c["id"]], 1) if d in c["relevantes"]
+        )
         filas[c["id"]] = rango
     n = len(pos)
     por_tipo: dict[str, list[int]] = {}
@@ -96,7 +99,7 @@ def mcnemar(a: set[str], b: set[str]) -> tuple[int, int, float]:
     n = gana + pierde
     if n == 0:
         return gana, pierde, 1.0
-    p = 2 * sum(comb(n, i) for i in range(min(gana, pierde) + 1)) / 2 ** n
+    p = 2 * sum(comb(n, i) for i in range(min(gana, pierde) + 1)) / 2**n
     return gana, pierde, min(1.0, p)
 
 
@@ -111,11 +114,17 @@ def umbral_hibrido(orden: dict[str, list[str]], ev: dict, consultas: list[dict],
     if not aciertos or not negativas:
         return {"min_acierto": None, "max_neg": None, "umbral": None}
     lo, hi = min(aciertos), max(negativas)
-    return {"min_acierto": lo, "max_neg": hi, "umbral": round((lo + hi) / 2, 3) if hi < lo else None}
+    return {
+        "min_acierto": lo,
+        "max_neg": hi,
+        "umbral": round((lo + hi) / 2, 3) if hi < lo else None,
+    }
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Evalua la busqueda hibrida a partir del JSON de comparar_embeddings.py")
+    p = argparse.ArgumentParser(
+        description="Evalua la busqueda hibrida a partir del JSON de comparar_embeddings.py"
+    )
     p.add_argument("json", type=Path)
     p.add_argument("--estrategia", default="secciones", choices=["secciones", "documento"])
     p.add_argument("--k", type=int, default=60, help="constante de RRF (por defecto 60)")
@@ -125,7 +134,10 @@ def main() -> None:
     ids = [c["id"] for c in consultas]
     pos = [c for c in consultas if c["relevantes"]]
 
-    individuales = {s: evaluar({q: [r["doc"] for r in rankings[s][q]] for q in ids}, consultas) for s in rankings}
+    individuales = {
+        s: evaluar({q: [r["doc"] for r in rankings[s][q]] for q in ids}, consultas)
+        for s in rankings
+    }
     resultados = []
     for grupo, combos in (("planteada", PLANTEADAS), ("exploratoria", EXPLORATORIAS)):
         for sistemas in combos:
@@ -138,12 +150,24 @@ def main() -> None:
                     empates += empate and q in {c["id"] for c in pos}
                 ev = evaluar(orden, consultas)
                 semantico = next((s for s in sistemas if s in SEMANTICOS), None)
-                resultados.append({
-                    "nombre": "+".join(sistemas), "grupo": grupo, "metodo": metodo, "sistemas": sistemas,
-                    "eval": ev, "empates": empates, "orden": orden,
-                    "vs": {s: mcnemar(ev["aciertos"], individuales[s]["aciertos"]) for s in sistemas},
-                    "umbral": umbral_hibrido(orden, ev, consultas, rankings[semantico]) if semantico else None,
-                })
+                resultados.append(
+                    {
+                        "nombre": "+".join(sistemas),
+                        "grupo": grupo,
+                        "metodo": metodo,
+                        "sistemas": sistemas,
+                        "eval": ev,
+                        "empates": empates,
+                        "orden": orden,
+                        "vs": {
+                            s: mcnemar(ev["aciertos"], individuales[s]["aciertos"])
+                            for s in sistemas
+                        },
+                        "umbral": umbral_hibrido(orden, ev, consultas, rankings[semantico])
+                        if semantico
+                        else None,
+                    }
+                )
 
     # La consola omite las tildes por compatibilidad con terminales sin UTF-8.
     print(f"Estrategia: {args.estrategia} | RRF k={args.k} | {len(pos)} consultas con respuesta\n")
@@ -154,7 +178,9 @@ def main() -> None:
         ev = r["eval"]
         vs = "  ".join(f"vs {s}: +{g}/-{pp}" for s, (g, pp, _) in r["vs"].items())
         marca = "" if r["grupo"] == "planteada" else " (expl.)"
-        print(f"{r['nombre'] + marca:<38} {r['metodo']:<8} {ev['hit1']:>6.2f} {ev['hit3']:>6.2f} {ev['mrr']:>5.2f}  {vs}")
+        print(
+            f"{r['nombre'] + marca:<38} {r['metodo']:<8} {ev['hit1']:>6.2f} {ev['hit3']:>6.2f} {ev['mrr']:>5.2f}  {vs}"
+        )
 
     ruta_md = args.json.with_name(f"{args.json.stem}_hibrido_{args.estrategia}.md")
     ruta_md.write_text(markdown(args, datos, consultas, individuales, resultados), encoding="utf-8")
@@ -163,56 +189,86 @@ def main() -> None:
 
 def markdown(args, datos, consultas, individuales, resultados) -> str:
     pos = [c for c in consultas if c["relevantes"]]
-    tipos = [t for t in ("sensor", "administrador", "parafrasis") if any(c["tipo"] == t for c in pos)]
+    tipos = [
+        t for t in ("sensor", "administrador", "parafrasis") if any(c["tipo"] == t for c in pos)
+    ]
     L = []
     a = L.append
     a(f"# Búsqueda híbrida — Centinela-IA ({args.estrategia})\n")
     a(f"- **Fuente:** `{args.json.name}` (mismas consultas y rankings que el informe de modelos)")
-    a(f"- **Métodos:** RRF con k = {args.k} (empates resueltos por CombSUM) y CombSUM con normalización mín-máx por consulta")
+    a(
+        f"- **Métodos:** RRF con k = {args.k} (empates resueltos por CombSUM) y CombSUM con normalización mín-máx por consulta"
+    )
     a(f"- **Consultas con respuesta:** {len(pos)}\n")
 
     a("## 1. Resultados\n")
-    a("| Sistema | Tipo | Método | Hit@1 | Hit@3 | MRR | " + " | ".join(tipos) + " | Empates resueltos |")
+    a(
+        "| Sistema | Tipo | Método | Hit@1 | Hit@3 | MRR | "
+        + " | ".join(tipos)
+        + " | Empates resueltos |"
+    )
     a("|---|---|---|---|---|---|" + "---|" * len(tipos) + "---|")
     for s, ev in individuales.items():
-        celdas = " | ".join(f"{ev['por_tipo'].get(t, [0, 0])[0]}/{ev['por_tipo'].get(t, [0, 0])[1]}" for t in tipos)
-        a(f"| {s} | individual | — | {ev['hit1']:.2f} | {ev['hit3']:.2f} | {ev['mrr']:.2f} | {celdas} | — |")
+        celdas = " | ".join(
+            f"{ev['por_tipo'].get(t, [0, 0])[0]}/{ev['por_tipo'].get(t, [0, 0])[1]}" for t in tipos
+        )
+        a(
+            f"| {s} | individual | — | {ev['hit1']:.2f} | {ev['hit3']:.2f} | {ev['mrr']:.2f} | {celdas} | — |"
+        )
     for r in resultados:
         ev = r["eval"]
-        celdas = " | ".join(f"{ev['por_tipo'].get(t, [0, 0])[0]}/{ev['por_tipo'].get(t, [0, 0])[1]}" for t in tipos)
+        celdas = " | ".join(
+            f"{ev['por_tipo'].get(t, [0, 0])[0]}/{ev['por_tipo'].get(t, [0, 0])[1]}" for t in tipos
+        )
         empates = r["empates"] if r["metodo"] == "rrf" else "—"
-        a(f"| {r['nombre']} | {r['grupo']} | {r['metodo'].upper()} | {ev['hit1']:.2f} | {ev['hit3']:.2f} | "
-          f"{ev['mrr']:.2f} | {celdas} | {empates} |")
-    a("\n> **Planteada:** combinación definida antes de ver los resultados. **Exploratoria:** se reporta, "
-      "pero elegir la mejor entre varias combinaciones infla su resultado. **Empates resueltos:** "
-      "consultas en que RRF dejó empatado el primer puesto y decidió CombSUM.\n")
+        a(
+            f"| {r['nombre']} | {r['grupo']} | {r['metodo'].upper()} | {ev['hit1']:.2f} | {ev['hit3']:.2f} | "
+            f"{ev['mrr']:.2f} | {celdas} | {empates} |"
+        )
+    a(
+        "\n> **Planteada:** combinación definida antes de ver los resultados. **Exploratoria:** se reporta, "
+        "pero elegir la mejor entre varias combinaciones infla su resultado. **Empates resueltos:** "
+        "consultas en que RRF dejó empatado el primer puesto y decidió CombSUM.\n"
+    )
 
     a("## 2. Comparación consulta a consulta\n")
-    a("Consultas que la fusión acierta y el sistema individual no (**gana**), y al revés (**pierde**). "
-      "El valor p es el de la prueba exacta de McNemar (bilateral).\n")
+    a(
+        "Consultas que la fusión acierta y el sistema individual no (**gana**), y al revés (**pierde**). "
+        "El valor p es el de la prueba exacta de McNemar (bilateral).\n"
+    )
     a("| Fusión | Método | Frente a | Gana | Pierde | p |")
     a("|---|---|---|---|---|---|")
     for r in resultados:
         for s, (g, pp, pv) in r["vs"].items():
             a(f"| {r['nombre']} | {r['metodo'].upper()} | {s} | {g} | {pp} | {pv:.2f} |")
     n = len(pos)
-    a(f"\nCon {n} consultas, diferencias de este tamaño no son estadísticamente significativas: "
-      "para llegar a p < 0,05 la fusión tendría que, por ejemplo, ganar 6 consultas sin perder ninguna. "
-      "Los resultados indican una dirección, no la demuestran.\n")
+    a(
+        f"\nCon {n} consultas, diferencias de este tamaño no son estadísticamente significativas: "
+        "para llegar a p < 0,05 la fusión tendría que, por ejemplo, ganar 6 consultas sin perder ninguna. "
+        "Los resultados indican una dirección, no la demuestran.\n"
+    )
 
     a("## 3. Posición del documento esperado\n")
-    cols = list(individuales) + [f"{r['nombre']} ({r['metodo'].upper()})" for r in resultados if r["grupo"] == "planteada"]
+    cols = list(individuales) + [
+        f"{r['nombre']} ({r['metodo'].upper()})" for r in resultados if r["grupo"] == "planteada"
+    ]
     a("| Consulta | Esperado | " + " | ".join(f"`{c}`" for c in cols) + " |")
     a("|---|---|" + "---|" * len(cols))
     for c in pos:
         celdas = [individuales[s]["rangos"][c["id"]] for s in individuales]
         celdas += [r["eval"]["rangos"][c["id"]] for r in resultados if r["grupo"] == "planteada"]
-        a(f"| {c['id']} | {', '.join(c['relevantes'])} | " + " | ".join("1" if x == 1 else f"**{x}**" for x in celdas) + " |")
+        a(
+            f"| {c['id']} | {', '.join(c['relevantes'])} | "
+            + " | ".join("1" if x == 1 else f"**{x}**" for x in celdas)
+            + " |"
+        )
     a("")
 
     a("## 4. Umbral para descartar contexto irrelevante\n")
     a("Se usa la similitud del componente semántico para el primer documento de la fusión.\n")
-    a("| Fusión | Método | Componente semántico | Menor similitud de un acierto | Mayor similitud sin respuesta | Umbral sugerido |")
+    a(
+        "| Fusión | Método | Componente semántico | Menor similitud de un acierto | Mayor similitud sin respuesta | Umbral sugerido |"
+    )
     a("|---|---|---|---|---|---|")
     for r in resultados:
         u = r["umbral"]
@@ -223,8 +279,10 @@ def markdown(args, datos, consultas, individuales, resultados) -> str:
         def f(x):
             return "-" if x is None else f"{x:.3f}"
 
-        a(f"| {r['nombre']} | {r['metodo'].upper()} | {sem} | {f(u['min_acierto'])} | {f(u['max_neg'])} | "
-          f"{f(u['umbral']) if u['umbral'] is not None else 'no separa'} |")
+        a(
+            f"| {r['nombre']} | {r['metodo'].upper()} | {sem} | {f(u['min_acierto'])} | {f(u['max_neg'])} | "
+            f"{f(u['umbral']) if u['umbral'] is not None else 'no separa'} |"
+        )
     a("")
     return "\n".join(L)
 

@@ -52,8 +52,7 @@ class AnomalyAlert(BaseModel):
     def identifiers_must_be_safe(cls, value: str) -> str:
         normalized = value.strip()
         if not normalized or any(ord(char) < 32 for char in normalized):
-            raise ValueError(
-                "El identificador no puede estar vacío ni contener controles")
+            raise ValueError("El identificador no puede estar vacío ni contener controles")
         return normalized
 
     @field_validator("observed_at", "window_start", "window_end")
@@ -69,8 +68,7 @@ class AnomalyAlert(BaseModel):
         try:
             ip_address(value)
         except ValueError as error:
-            raise ValueError(
-                "source_ip y target_ip deben ser direcciones IP válidas") from error
+            raise ValueError("source_ip y target_ip deben ser direcciones IP válidas") from error
         return value
 
     @model_validator(mode="after")
@@ -78,7 +76,5 @@ class AnomalyAlert(BaseModel):
         if self.window_end <= self.window_start:
             raise ValueError("window_end debe ser posterior a window_start")
         if not self.window_start <= self.observed_at <= self.window_end:
-            raise ValueError(
-                "observed_at debe estar dentro de la ventana de observación"
-            )
+            raise ValueError("observed_at debe estar dentro de la ventana de observación")
         return self

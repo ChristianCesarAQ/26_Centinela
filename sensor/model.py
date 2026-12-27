@@ -22,13 +22,10 @@ def _load_bundle():
 
         loaded = joblib.load(MODEL_PATH)
         if not isinstance(loaded, dict):
-            raise ValueError(
-                "El archivo del modelo no contiene el paquete esperado.")
+            raise ValueError("El archivo del modelo no contiene el paquete esperado.")
 
         if "model" not in loaded or "feature_order" not in loaded:
-            raise ValueError(
-                "El paquete del modelo debe incluir 'model' y 'feature_order'."
-            )
+            raise ValueError("El paquete del modelo debe incluir 'model' y 'feature_order'.")
 
         _bundle = loaded
 
@@ -48,9 +45,7 @@ def score_vector(vector: dict) -> dict[str, int | float]:
     try:
         values = [float(vector[name]) for name in feature_order]
     except KeyError as error:
-        raise ValueError(
-            f"Falta la característica {error.args[0]!r} en el vector."
-        ) from error
+        raise ValueError(f"Falta la característica {error.args[0]!r} en el vector.") from error
 
     model = bundle["model"]
     prediction = int(model.predict([values])[0])

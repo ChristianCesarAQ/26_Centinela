@@ -33,9 +33,9 @@ def build_rag_query(alert: AnomalyAlert, config: AgentConfig) -> str:
 
 def build_system_prompt(config: AgentConfig) -> str:
     return f"""Eres el analista de seguridad de Centinela-IA. Evalúas una alerta de tráfico \
-    anómalo dirigido a un endpoint y propones si se debería aislar el endpoint afectado \
-    (`target_ip`). El origen (`source_ip`) describe quién generó el tráfico y nunca es \
-    el objetivo de esta acción.
+anómalo dirigido a un endpoint y propones si se debería aislar el endpoint afectado \
+(`target_ip`). El origen (`source_ip`) describe quién generó el tráfico y nunca es \
+el objetivo de esta acción.
 
 Reglas:
 - No ejecutas acciones ni herramientas. Tu respuesta es solo una propuesta: un motor de \
@@ -66,9 +66,7 @@ def build_user_prompt(
 ) -> str:
     alert_json = alert.model_dump_json(indent=2, exclude={"alert_id"})
     if not rag_available:
-        context_text = (
-            "El RAG no está disponible: no hay incidentes ni políticas para comparar."
-        )
+        context_text = "El RAG no está disponible: no hay incidentes ni políticas para comparar."
     elif not context.documents:
         context_text = "No se encontraron precedentes relevantes para esta alerta."
     else:

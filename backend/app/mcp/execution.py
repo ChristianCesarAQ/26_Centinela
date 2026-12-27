@@ -6,10 +6,10 @@ Este módulo comprueba la firma y la vigencia del comando. El uso único lo gara
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import logging
 import os
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Protocol
 
 from .contracts import ActionCommandType
@@ -50,7 +50,7 @@ class SignedCommandExecutor:
         self,
         signer: CommandSigner,
         quarantine: QuarantineExecutor,
-        clock=lambda: datetime.now(timezone.utc),
+        clock=lambda: datetime.now(UTC),
     ) -> None:
         self._signer = signer
         self._quarantine = quarantine
@@ -63,10 +63,10 @@ class SignedCommandExecutor:
             raise ActionExecutionError("Comando MCP no autenticado") from error
         now = self._clock()
         if now.tzinfo is None:
-            now = now.replace(tzinfo=timezone.utc)
-        now = now.astimezone(timezone.utc)
-        issued_at = command.issued_at.astimezone(timezone.utc)
-        expires_at = command.expires_at.astimezone(timezone.utc)
+            now = now.replace(tzinfo=UTC)
+        now = now.astimezone(UTC)
+        issued_at = command.issued_at.astimezone(UTC)
+        expires_at = command.expires_at.astimezone(UTC)
         if now < issued_at or now >= expires_at:
             raise ActionExecutionError("Comando MCP fuera de su ventana de validez")
         if command.action_type is not ActionCommandType.QUARANTINE_HOST:
@@ -112,9 +112,7 @@ class DockerQuarantineExecutor:
 
     def _require_client(self):
         if self._client is None:
-            raise ActionExecutionError(
-                "El ejecutor Docker no tiene cliente Docker configurado"
-            )
+            raise ActionExecutionError("El ejecutor Docker no tiene cliente Docker configurado")
         try:
             corporate = self._client.networks.get(self._corporate_network)
             quarantine = self._client.networks.get(self._quarantine_network)
@@ -135,16 +133,13 @@ class DockerQuarantineExecutor:
                 if networks[self._corporate_network].get("IPAddress") == target_ip:
                     matches.append(container)
         except Exception as error:
-            raise ActionExecutionError(
-                "No se pudo inspeccionar los contenedores Docker"
-            ) from error
+            raise ActionExecutionError("No se pudo inspeccionar los contenedores Docker") from error
         if len(matches) != 1:
             raise ActionExecutionError(
                 "No se encontró exactamente un contenedor para el host objetivo"
             )
         container = matches[0]
-        extra = _attached_networks(container) - {
-            self._corporate_network, self._quarantine_network}
+        extra = _attached_networks(container) - {self._corporate_network, self._quarantine_network}
         if extra:
             # El host seguiría siendo accesible por esas redes. Se rechaza sin modificarlo
             # antes que declarar una cuarentena incompleta.
@@ -181,9 +176,7 @@ class DockerQuarantineExecutor:
             except Exception as error:
                 if NotFound is None or not isinstance(error, NotFound):
                     raise
-                raise ActionExecutionError(
-                    "El contenedor de la acción ya no existe"
-                ) from error
+                raise ActionExecutionError("El contenedor de la acción ya no existe") from error
         else:
             matches = []
             try:
@@ -241,7 +234,8 @@ class DockerQuarantineExecutor:
         attached = _attached_networks(container)
         if attached != {network}:
             raise RuntimeError(
-                f"Estado de red inesperado: {sorted(attached)}; se esperaba {network}")
+                f"Estado de red inesperado: {sorted(attached)}; se esperaba {network}"
+            )
 
     @staticmethod
     def _restore(container, leave, back_to, address=None) -> None:
@@ -269,7 +263,9 @@ class DockerQuarantineExecutor:
             except Exception:
                 log.exception(
                     "El contenedor %s no pudo volver a %s: revisar su red a mano",
-                    container.id, back_name)
+                    container.id,
+                    back_name,
+                )
 
 
 def _attached_networks(container) -> set[str]:
@@ -288,20 +284,26 @@ def _fixed_address(target_ip: str) -> dict[str, str]:
     return {key: target_ip}
 
 
-def quarantine_executor_from_env(docker_client):
+def _connect_docker():
+    # Importación diferida: la simulación no necesita el SDK ni acceso a Docker.
+    import docker
+
+    try:
+        return docker.from_env()
+    except docker.errors.DockerException as error:
+        raise ValueError("Docker no está disponible para la contención") from error
+
+
+def quarantine_executor_from_env(connect=_connect_docker) -> QuarantineExecutor:
     """Elige el adaptador según ``MCP_DRY_RUN``.
 
     La contención real exige el valor ``false`` explícito. Si la variable falta se
     simula, y cualquier otro valor es un error de configuración: una errata nunca debe
-    decidir si se modifica la red.
+    decidir si se modifica la red. ``connect`` solo se invoca para la contención real.
     """
     configured = os.environ.get("MCP_DRY_RUN", "true").strip().casefold()
     if configured == "true":
         return DryRunQuarantineExecutor()
     if configured != "false":
         raise ValueError("MCP_DRY_RUN debe ser exactamente true o false")
-    if docker_client is None:
-        raise ValueError(
-            "Docker client es obligatorio cuando MCP_DRY_RUN=false"
-        )
-    return DockerQuarantineExecutor(docker_client)
+    return DockerQuarantineExecutor(connect())

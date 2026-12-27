@@ -5,10 +5,9 @@ import os
 import unittest
 from unittest import mock
 
+from app import main
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
-
-from app import main
 
 
 def payload(**overrides):
@@ -44,7 +43,8 @@ class AlertEndpointTests(unittest.TestCase):
 
         self.addCleanup(restore_dependency_overrides)
         patcher = mock.patch.object(
-            main, "get_engine", side_effect=OperationalError("SELECT 1", {}, Exception()))
+            main, "get_engine", side_effect=OperationalError("SELECT 1", {}, Exception())
+        )
         self.get_engine = patcher.start()
         self.addCleanup(patcher.stop)
         self.client = TestClient(main.app)
@@ -71,7 +71,8 @@ class AlertEndpointTests(unittest.TestCase):
     def test_validation_errors_do_not_echo_the_input(self):
         secret = "docker rm -f backend"
         response = self.client.post(
-            "/alerts", content=json.dumps(payload(untrusted_command=secret)))
+            "/alerts", content=json.dumps(payload(untrusted_command=secret))
+        )
         self.assertNotIn(secret, response.text)
 
 
@@ -84,7 +85,8 @@ class SensorAuthenticationTests(unittest.TestCase):
             mock.patch.object(main, "get_engine") as get_engine,
         ):
             response = TestClient(main.app).post(
-                "/alerts", content=json.dumps(payload()), headers=headers)
+                "/alerts", content=json.dumps(payload()), headers=headers
+            )
         get_engine.assert_not_called()
         return response.status_code
 

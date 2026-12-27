@@ -43,8 +43,7 @@ class PolicyConfig:
     """
 
     protected_hosts: frozenset[str] = field(
-        default_factory=lambda: frozenset(
-            {"gateway", "dns", "backend", "sensor"})
+        default_factory=lambda: frozenset({"gateway", "dns", "backend", "sensor"})
     )
     autonomous_action_limit: int = 3
     action_window_hours: int = 1

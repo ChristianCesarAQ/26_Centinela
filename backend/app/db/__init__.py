@@ -3,10 +3,10 @@
 from .base import Base
 from .models import (
     Action,
+    AgentAnalysis,
     Alert,
     AlertFeatures,
     AlertStatusHistory,
-    AgentAnalysis,
     AuditEvent,
     DecisionReview,
     Host,
@@ -17,10 +17,10 @@ from .models import (
 
 __all__ = [
     "Action",
+    "AgentAnalysis",
     "Alert",
     "AlertFeatures",
     "AlertStatusHistory",
-    "AgentAnalysis",
     "AuditEvent",
     "Base",
     "DecisionReview",

@@ -53,9 +53,7 @@ def load_baseline_vectors():
                         raise ValueError(f"{feature} debe ser finito")
                     values.append(value)
             except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
-                raise ValueError(
-                    f"Baseline inválido en la línea {line_number}: {error}"
-                ) from error
+                raise ValueError(f"Baseline inválido en la línea {line_number}: {error}") from error
 
             vectors.append(values)
 
@@ -71,9 +69,7 @@ def load_baseline_vectors():
 def train():
     """Entrena el modelo y lo guarda junto con el orden de sus atributos."""
     if not BASELINE_PATH.is_file():
-        raise FileNotFoundError(
-            f"No existe {BASELINE_PATH}. Ejecuta collect_baseline.py primero."
-        )
+        raise FileNotFoundError(f"No existe {BASELINE_PATH}. Ejecuta collect_baseline.py primero.")
 
     samples = load_baseline_vectors()
     print(f"Entrenando con {len(samples)} ventanas de línea base...")

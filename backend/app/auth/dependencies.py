@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import hmac
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
-
-from fastapi import Depends, Header, HTTPException, Request
-from sqlalchemy.orm import Session
 
 from app.db.database import get_engine
 from app.db.models import User
+from fastapi import Depends, Header, HTTPException, Request
+from sqlalchemy.orm import Session
 
 from .config import COOKIE_NAME, load_settings
 from .sessions import find_active_session
@@ -61,7 +60,7 @@ def require_user(request: Request) -> AuthUser:
         # o desactivar una cuenta tenga efecto inmediato.
         if user is None or not user.is_active:
             raise _unauthorized()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         # Se actualiza como máximo cada cinco minutos: el panel consulta la API de forma
         # periódica y una escritura por petición no aportaría información útil.
         if now - row.last_seen_at > timedelta(minutes=5):
@@ -75,12 +74,6 @@ def require_user(request: Request) -> AuthUser:
             csrf_token=row.csrf_token,
             auth_method=row.auth_method,
         )
-
-
-def require_admin(user: AuthUser = Depends(require_user)) -> AuthUser:
-    if user.role != "admin":
-        raise HTTPException(status_code=403, detail="Permisos insuficientes")
-    return user
 
 
 def require_csrf(request: Request, user: AuthUser = Depends(require_user)) -> AuthUser:
@@ -109,9 +102,6 @@ def require_sensor(x_sensor_key: str | None = Header(default=None)) -> None:
     except ValueError:
         expected = None
     if not expected:
-        raise HTTPException(
-            status_code=503, detail="Autenticación de servicio no configurada")
-    if x_sensor_key is None or not hmac.compare_digest(
-        x_sensor_key.encode(), expected.encode()
-    ):
+        raise HTTPException(status_code=503, detail="Autenticación de servicio no configurada")
+    if x_sensor_key is None or not hmac.compare_digest(x_sensor_key.encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="Credencial de servicio inválida")
