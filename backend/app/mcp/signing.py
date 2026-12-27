@@ -5,12 +5,12 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import os
-from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+
+from app.config import ContainmentSettings
 
 from .contracts import ActionCommand, SignedActionCommand
 
@@ -54,13 +54,14 @@ class CommandSigner:
 
     @classmethod
     def from_env(cls) -> CommandSigner:
-        private_path = os.environ.get("MCP_PRIVATE_KEY_PATH")
-        public_path = os.environ.get("MCP_PUBLIC_KEY_PATH")
-        if not private_path and not public_path:
+        settings = ContainmentSettings()
+        private_path = settings.private_key_path
+        public_path = settings.public_key_path
+        if private_path is None and public_path is None:
             raise ValueError("Define MCP_PRIVATE_KEY_PATH o MCP_PUBLIC_KEY_PATH")
         return cls(
-            private_key_pem=(Path(private_path).read_bytes() if private_path else None),
-            public_key_pem=(Path(public_path).read_bytes() if public_path else None),
+            private_key_pem=private_path.read_bytes() if private_path else None,
+            public_key_pem=public_path.read_bytes() if public_path else None,
         )
 
     def verify(self, signed: SignedActionCommand) -> ActionCommand:

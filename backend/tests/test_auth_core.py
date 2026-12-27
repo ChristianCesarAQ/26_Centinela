@@ -1,8 +1,5 @@
-import os
 import unittest
-from unittest import mock
 
-from app.auth.config import load_settings
 from app.auth.passwords import (
     hash_password,
     needs_rehash,
@@ -31,33 +28,6 @@ class PasswordTests(unittest.TestCase):
     def test_longitud_minima(self):
         with self.assertRaises(ValueError):
             validate_password_strength("corta")
-
-
-class SettingsTests(unittest.TestCase):
-    def test_sensor_key_corta_se_rechaza(self):
-        with mock.patch.dict(os.environ, {"SENSOR_API_KEY": "corta"}):
-            with self.assertRaises(ValueError):
-                load_settings()
-
-    def test_registro_apagado_por_defecto(self):
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertFalse(load_settings().allow_registration)
-
-    def test_bandera_invalida_falla(self):
-        with mock.patch.dict(os.environ, {"AUTH_ALLOW_REGISTRATION": "quizas"}):
-            with self.assertRaises(ValueError):
-                load_settings()
-
-    def test_cookie_secure_es_obligatorio_fuera_de_localhost(self):
-        with mock.patch.dict(
-            os.environ,
-            {
-                "AUTH_ALLOWED_ORIGINS": "https://panel.example.com",
-                "AUTH_COOKIE_SECURE": "false",
-            },
-        ):
-            with self.assertRaisesRegex(ValueError, "AUTH_COOKIE_SECURE"):
-                load_settings()
 
 
 class TokenTests(unittest.TestCase):

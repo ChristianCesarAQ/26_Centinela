@@ -7,11 +7,11 @@ un aislamiento temporal debe terminar aunque el backend esté detenido.
 from __future__ import annotations
 
 import logging
-import os
 import time
 
 from sqlalchemy.orm import Session
 
+from app.config import ContainmentSettings
 from app.db.database import get_engine
 
 from .actions import release_expired_actions
@@ -29,9 +29,8 @@ def run_once() -> int:
 
 
 def main() -> None:
-    interval = int(os.environ.get("MCP_TTL_CHECK_INTERVAL_S", "30"))
-    if interval < 1:
-        raise ValueError("MCP_TTL_CHECK_INTERVAL_S debe ser positivo")
+    # Se lee fuera del ciclo para que una configuración no válida impida el arranque.
+    interval = ContainmentSettings().ttl_check_interval_s
     while True:
         try:
             released = run_once()

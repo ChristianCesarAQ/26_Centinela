@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from app import main
 from app.auth import dependencies, routes
-from app.auth.config import COOKIE_NAME, MAX_FAILED_LOGINS
 from app.auth.passwords import hash_password
+from app.auth.routes import MAX_FAILED_LOGINS
+from app.auth.sessions import COOKIE_NAME
 from app.db.database import get_engine
 from app.db.models import AuditEvent, User
 
@@ -21,7 +22,7 @@ PASSWORD = "una-clave-larga-123"
 
 
 @unittest.skipUnless(
-    os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_HOST"),
+    os.environ.get("POSTGRES_HOST"),
     "PostgreSQL no configurado",
 )
 class LoginTests(unittest.TestCase):

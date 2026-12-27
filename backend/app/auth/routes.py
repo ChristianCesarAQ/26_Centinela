@@ -11,10 +11,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import AuthSettings
 from app.db.database import get_engine
 from app.db.models import AuditEvent, AuthSession, User
 
-from .config import COOKIE_NAME, LOCKOUT_MINUTES, MAX_FAILED_LOGINS, load_settings
 from .dependencies import AuthUser, check_origin, require_csrf, require_user
 from .passwords import (
     hash_password,
@@ -22,10 +22,12 @@ from .passwords import (
     validate_password_strength,
     verify_password,
 )
-from .sessions import create_session, revoke_session
+from .sessions import COOKIE_NAME, create_session, revoke_session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+MAX_FAILED_LOGINS = 5
+LOCKOUT_MINUTES = 15
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # Respuesta única para correo inexistente, contraseña incorrecta y cuenta inactiva o
 # bloqueada: distinguirlos permitiría enumerar las cuentas registradas.
@@ -67,7 +69,7 @@ def _user_info(user: User) -> UserInfo:
 
 
 def _set_cookie(response: Response, token: str) -> None:
-    settings = load_settings()
+    settings = AuthSettings()
     # La cookie solo la usan las peticiones del propio panel. Con SameSite=Strict, el
     # navegador no la envía en ninguna petición iniciada desde otro sitio.
     response.set_cookie(
@@ -84,13 +86,13 @@ def _set_cookie(response: Response, token: str) -> None:
 @router.get("/config", response_model=AuthConfig)
 def auth_config():
     """Informa al panel, antes de iniciar sesión, de si admite nuevos registros."""
-    return AuthConfig(registration_enabled=load_settings().allow_registration)
+    return AuthConfig(registration_enabled=AuthSettings().allow_registration)
 
 
 @router.post("/login", response_model=SessionInfo)
 def login(body: LoginRequest, request: Request, response: Response):
     check_origin(request)
-    settings = load_settings()
+    settings = AuthSettings()
     email = body.email.strip().casefold()
     now = datetime.now(UTC)
     failed = False
@@ -169,7 +171,7 @@ def logout(response: Response, user: AuthUser = Depends(require_csrf)):
         COOKIE_NAME,
         path="/",
         httponly=True,
-        secure=load_settings().cookie_secure,
+        secure=AuthSettings().cookie_secure,
         samesite="strict",
     )
 
@@ -181,7 +183,7 @@ def register(body: RegisterRequest, request: Request):
     El primer administrador se crea con ``app.auth.bootstrap``.
     """
     check_origin(request)
-    if not load_settings().allow_registration:
+    if not AuthSettings().allow_registration:
         raise HTTPException(status_code=403, detail="El registro público está deshabilitado")
     email = body.email.strip().casefold()
     if not EMAIL_RE.match(email):

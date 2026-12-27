@@ -1,15 +1,16 @@
 """Parámetros del RAG.
 
-Los valores por defecto proceden de la evaluación documentada en rag_eval/ y pueden
-ajustarse mediante variables de entorno.
+Los valores por defecto proceden de la evaluación documentada en rag_eval/. Modificarlos
+exige repetirla, por lo que solo el modelo depende del entorno.
 """
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
+
+from app.config import RagSettings
 
 # Equivale a /app en el contenedor y a backend/ en una ejecución local.
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -53,13 +54,4 @@ class RagConfig:
 
     @classmethod
     def from_env(cls) -> RagConfig:
-        env = os.environ.get
-        return cls(
-            model_name=env("RAG_MODEL", DEFAULT_MODEL),
-            knowledge_dir=Path(env("RAG_KNOWLEDGE_DIR", str(BACKEND_DIR / "knowledge"))),
-            chroma_dir=Path(env("RAG_CHROMA_DIR", str(BACKEND_DIR / "chroma_data"))),
-            collection=env("RAG_COLLECTION", "conocimiento"),
-            top_k=int(env("RAG_TOP_K", "3")),
-            rrf_k=int(env("RAG_RRF_K", "60")),
-            threshold=float(env("RAG_THRESHOLD", "0.36")),
-        )
+        return cls(model_name=RagSettings().model or DEFAULT_MODEL)

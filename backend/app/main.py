@@ -27,8 +27,8 @@ from app.alerts.triage import AlertDisposition, classify_alert
 from app.api import knowledge_router
 from app.api import router as api_router
 from app.auth import auth_router
-from app.auth.config import load_settings
 from app.auth.dependencies import require_sensor, require_user
+from app.config import AuthSettings
 from app.db.database import get_engine
 from app.db.models import Host, PolicyDecision, Sensor
 from app.db.repository import (
@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Centinela-IA", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=list(load_settings().allowed_origins),
+    allow_origins=list(AuthSettings().allowed_origins),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-CSRF-Token"],

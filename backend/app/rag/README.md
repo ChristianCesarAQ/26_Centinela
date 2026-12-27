@@ -279,14 +279,9 @@ funcionando: `/health` responde normal y `/rag/*` devuelve 503 con la causa.
 
 ## Configuración
 
-| Variable | Por defecto |
-|---|---|
-| `RAG_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (también en el `Dockerfile`) |
-| `RAG_KNOWLEDGE_DIR` | `backend/knowledge` |
-| `RAG_CHROMA_DIR` | `backend/chroma_data` (en Docker, el volumen `chroma-data`) |
-| `RAG_TOP_K` | 3 |
-| `RAG_RRF_K` | 60 |
-| `RAG_THRESHOLD` | 0.36 |
+Los parámetros se definen en `RagConfig` ([`config.py`](config.py)): `top_k` 3, `rrf_k`
+60 y `threshold` 0.36. Proceden de la evaluación, que debe repetirse si se modifican. El
+modelo lo fija `RAG_MODEL` en el `Dockerfile`, que lo incorpora a la imagen.
 
 ## Agregar conocimiento
 
@@ -336,14 +331,9 @@ imagen o el modelo todavía pueden no estar disponibles localmente.
 
 ## Configuración
 
-| Variable | Por defecto |
-|---|---|
-| `RAG_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (también en el `Dockerfile`) |
-| `RAG_KNOWLEDGE_DIR` | `backend/knowledge` |
-| `RAG_CHROMA_DIR` | `backend/chroma_data` (en Docker, el volumen `chroma-data`) |
-| `RAG_TOP_K` | 3 |
-| `RAG_RRF_K` | 60 |
-| `RAG_THRESHOLD` | 0.36 |
+Los parámetros se definen en `RagConfig` ([`config.py`](config.py)): `top_k` 3, `rrf_k`
+60 y `threshold` 0.36. Proceden de la evaluación, que debe repetirse si se modifican. El
+modelo lo fija `RAG_MODEL` en el `Dockerfile`, que lo incorpora a la imagen.
 
 ## Agregar conocimiento
 

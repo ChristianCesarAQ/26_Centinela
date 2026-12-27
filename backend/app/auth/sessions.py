@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AuthSession, User
 
+COOKIE_NAME = "centinela_session"
+
 
 def hash_token(token: str) -> str:
     """Resume un token para almacenarlo.

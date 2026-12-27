@@ -6,7 +6,6 @@ pierden si el sensor se detiene o si se agotan los reintentos.
 """
 
 import json
-import os
 import queue
 import threading
 import time
@@ -15,10 +14,8 @@ import urllib.request
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from config import API_KEY, BACKEND_URL, SENSOR_ID
 from features import WINDOW_SECONDS
-
-DEFAULT_BACKEND_URL = "http://localhost:8000"
-DEFAULT_SENSOR_ID = "sensor-lab"
 
 # El backend responde una vez terminado el análisis. El margen cubre los dos intentos de
 # 30 s que, por defecto, dedica a consultar al modelo.
@@ -35,11 +32,10 @@ def _log(message):
 class AlertClient:
     """Cola de envío con reintentos y espera exponencial."""
 
-    def __init__(self, backend_url=None, sensor_id=None, api_key=None):
-        base = backend_url or os.environ.get("BACKEND_URL") or DEFAULT_BACKEND_URL
-        self._url = base.rstrip("/") + "/alerts"
-        self._sensor_id = sensor_id or os.environ.get("SENSOR_ID") or DEFAULT_SENSOR_ID
-        self._api_key = api_key or os.environ.get("SENSOR_API_KEY") or None
+    def __init__(self, backend_url=BACKEND_URL, sensor_id=SENSOR_ID, api_key=API_KEY):
+        self._url = backend_url.rstrip("/") + "/alerts"
+        self._sensor_id = sensor_id
+        self._api_key = api_key
         self._queue = queue.Queue(maxsize=QUEUE_SIZE)
 
         if self._api_key is None:

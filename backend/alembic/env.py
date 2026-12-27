@@ -6,21 +6,21 @@ from sqlalchemy import engine_from_config, pool
 
 import app.db.models  # noqa: F401  (registra las tablas en Base.metadata)
 from alembic import context
+from app.config import DatabaseSettings
 from app.db.base import Base
-from app.db.database import database_url
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # ConfigParser interpreta "%" como interpolación, y la URL puede contenerlo.
-config.set_main_option("sqlalchemy.url", database_url().replace("%", "%%"))
+config.set_main_option("sqlalchemy.url", DatabaseSettings().url.replace("%", "%%"))
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=database_url(),
+        url=DatabaseSettings().url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},

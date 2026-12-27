@@ -130,7 +130,7 @@ def make_signer():
 
 
 @unittest.skipUnless(
-    os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_HOST"),
+    os.environ.get("POSTGRES_HOST"),
     "PostgreSQL no configurado",
 )
 class PersistenceTests(unittest.TestCase):

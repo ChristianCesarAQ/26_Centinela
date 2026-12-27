@@ -10,11 +10,11 @@ from uuid import UUID
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.config import AuthSettings
 from app.db.database import get_engine
 from app.db.models import User
 
-from .config import COOKIE_NAME, load_settings
-from .sessions import find_active_session
+from .sessions import COOKIE_NAME, find_active_session
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ def check_origin(request: Request) -> None:
     origin = request.headers.get("origin")
     if origin is None:
         return
-    if origin.rstrip("/") not in load_settings().allowed_origins:
+    if origin.rstrip("/") not in AuthSettings().allowed_origins:
         raise HTTPException(status_code=403, detail="Origen no permitido")
 
 
@@ -97,10 +97,12 @@ def require_sensor(x_sensor_key: str | None = Header(default=None)) -> None:
     configuración nunca equivale a acceso libre.
     """
     try:
-        expected = load_settings().sensor_api_key
+        expected = AuthSettings().sensor_api_key
     except ValueError:
         expected = None
-    if not expected:
+    if expected is None:
         raise HTTPException(status_code=503, detail="Autenticación de servicio no configurada")
-    if x_sensor_key is None or not hmac.compare_digest(x_sensor_key.encode(), expected.encode()):
+    if x_sensor_key is None or not hmac.compare_digest(
+        x_sensor_key.encode(), expected.get_secret_value().encode()
+    ):
         raise HTTPException(status_code=401, detail="Credencial de servicio inválida")

@@ -188,22 +188,8 @@ o dejarlo en un estado de red incompleto.
 
 ## Configuración
 
-Las variables se declaran en la raíz [`.env.example`](../../../.env.example).
-`.env` es local y está ignorado por Git.
-
-| Variable               |      Obligatoria | Uso                                         |
-| ---------------------- | ---------------: | ------------------------------------------- |
-| `OPENAI_API_KEY`       | Para usar el LLM | Credencial del proveedor; nunca se versiona |
-| `OPENAI_BASE_URL`      |               No | Endpoint compatible alternativo             |
-| `AGENT_MODEL`          | Para usar el LLM | Nombre exacto del modelo disponible         |
-| `AGENT_TEMPERATURE`    |               No | Temperatura enviada al SDK                  |
-| `AGENT_TIMEOUT_S`      |               No | Timeout de la llamada al LLM                |
-| `AGENT_MAX_RETRIES`    |               No | Reintentos del SDK                          |
-| `MCP_PRIVATE_KEY_PATH` |      Para firmar | Ruta al PEM privado del emisor              |
-| `MCP_PUBLIC_KEY_PATH`  |   Para verificar | Ruta al PEM público del verificador         |
-| `MCP_DRY_RUN`              | No | `true` mantiene la ejecución simulada |
-| `MCP_TRANSPORT`            | No | Transporte del servidor MCP; por defecto `stdio` |
-| `MCP_TTL_CHECK_INTERVAL_S` | No | Segundos entre ciclos del worker TTL |
+Las variables `AGENT_*`, `OPENAI_*` y `MCP_*` se describen en
+[`docs/configuracion.md`](../../../docs/configuracion.md).
 
 En Docker Compose las claves se esperan en `/run/secrets`. El Compose monta la
 carpeta local `./secrets` como solo lectura; los archivos PEM deben existir
