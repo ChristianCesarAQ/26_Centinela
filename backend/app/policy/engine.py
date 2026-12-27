@@ -46,10 +46,12 @@ class PolicyEngine:
 
         1. Una propuesta inválida, o sobre un host inexistente, se rechaza.
         2. Un host protegido se rechaza, sean cuales sean el score y la confianza.
-        3. Score y confianza altos permiten el aislamiento autónomo, salvo que se haya
-           agotado el límite horario; en ese caso se exige aprobación humana.
-        4. Score y confianza medios requieren aprobación.
-        5. Cualquier otra combinación solo se registra.
+        3. Sin valoración del modelo se exige aprobación humana, si el score es suficiente.
+        4. Score y confianza altos permiten el aislamiento autónomo, salvo que la evidencia
+           sea antigua o se haya agotado el límite horario; en esos casos se exige
+           aprobación.
+        5. Score y confianza medios requieren aprobación.
+        6. Cualquier otra combinación solo se registra.
         """
         with self._lock:
             now = self._aware(self._clock())
@@ -81,10 +83,33 @@ class PolicyEngine:
                     len(recent_actions),
                 )
 
+            if proposal.confidence is None:
+                relevant = proposal.anomaly_score >= self.config.medium_score_min
+                return self._result(
+                    "Sin valoración del modelo; requiere aprobación de un administrador"
+                    if relevant
+                    else "Score bajo y sin valoración del modelo; solo se registra el evento",
+                    proposal,
+                    now,
+                    len(recent_actions),
+                    DecisionType.APPROVAL_REQUIRED if relevant else DecisionType.LOG_ONLY,
+                    ttl,
+                )
+
             if (
                 proposal.anomaly_score >= self.config.high_score_min
                 and proposal.confidence >= self.config.high_confidence_min
             ):
+                max_age = timedelta(minutes=self.config.max_autonomous_age_min)
+                if now - self._aware(proposal.observed_at) > max_age:
+                    return self._result(
+                        "La evidencia no es reciente; requiere aprobación de un administrador",
+                        proposal,
+                        now,
+                        len(recent_actions),
+                        DecisionType.APPROVAL_REQUIRED,
+                        ttl,
+                    )
                 if len(recent_actions) >= self.config.autonomous_action_limit:
                     return self._result(
                         "Se alcanzó el límite de aislamientos autónomos por hora",
@@ -146,6 +171,11 @@ class PolicyEngine:
             or self.config.max_ttl_min < self.config.default_ttl_min
         ):
             raise ValueError("max_ttl_min no puede ser menor que default_ttl_min")
+        if (
+            type(self.config.max_autonomous_age_min) is not int
+            or self.config.max_autonomous_age_min < 1
+        ):
+            raise ValueError("max_autonomous_age_min debe ser mayor que cero")
         if not self.config.protected_hosts or any(
             not isinstance(host, str) or not host.strip() for host in self.config.protected_hosts
         ):
@@ -192,8 +222,12 @@ class PolicyEngine:
             0 <= proposal.anomaly_score <= 1
         ):
             return "El score de anomalía debe estar entre 0 y 1"
-        if not self._is_finite_number(proposal.confidence) or not (0 <= proposal.confidence <= 1):
+        if proposal.confidence is not None and (
+            not self._is_finite_number(proposal.confidence) or not 0 <= proposal.confidence <= 1
+        ):
             return "La confianza debe estar entre 0 y 1"
+        if not isinstance(proposal.observed_at, datetime):
+            return "La fecha de la observación es obligatoria"
         if type(proposal.reversible) is not bool:
             return "La reversibilidad debe ser booleana"
         if not proposal.reversible:

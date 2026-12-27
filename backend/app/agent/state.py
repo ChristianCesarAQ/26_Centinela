@@ -24,7 +24,7 @@ class AgentState(TypedDict, total=False):
     host: HostInfo  # equipo afectado
     context: RetrievedContext
     rag_available: bool
-    assessment: LLMAssessment
+    assessment: LLMAssessment | None  # None si no hay un modelo configurado
     proposal: ActionProposal
     decision: PolicyDecision
     status: AnalysisStatus  # su presencia pone fin al análisis

@@ -96,7 +96,7 @@ class Alert(Base):
         ),
         CheckConstraint(
             "status IN ('received', 'pending_approval', 'approved', 'rejected', "
-            "'contained', 'reverted', 'logged')",
+            "'contained', 'reverted', 'logged', 'analysis_failed')",
             name="ck_alerts_status",
         ),
         UniqueConstraint(
@@ -160,6 +160,18 @@ class AlertFeatures(Base):
             name="ck_alert_features_non_negative",
         ),
     )
+
+
+class AnalysisJob(Base):
+    """Análisis pendiente; la fila se elimina al resolverse (ver alerts/queue.py)."""
+
+    __tablename__ = "analysis_jobs"
+    alert_id: Mapped[UUID] = mapped_column(
+        ForeignKey("alerts.alert_id", ondelete="RESTRICT"), primary_key=True
+    )
+    attempts: Mapped[int] = mapped_column(Integer)
+    next_attempt_at: Mapped[datetime] = mapped_column(TZ)
+    __table_args__ = (Index("ix_analysis_jobs_next_attempt_at", "next_attempt_at"),)
 
 
 class AgentAnalysis(Base):

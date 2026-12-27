@@ -6,6 +6,8 @@ const DETAIL_FIELDS = [
   "retrieved_context",
   "reasoning",
   "analysis_status",
+  "analysis_errors",
+  "failure_reason",
   "confidence",
   "context_doc_ids",
   "history",

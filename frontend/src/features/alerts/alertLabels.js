@@ -1,10 +1,11 @@
 export const ALERT_STATUS = {
-  received: { label: "Recibida", tone: "muted" },
+  received: { label: "En análisis", tone: "muted" },
   pending_approval: { label: "Requiere aprobación", tone: "warn" },
   approved: { label: "Aprobada", tone: "warn" },
   contained: { label: "Contenida", tone: "danger" },
   logged: { label: "Solo registro", tone: "muted" },
   log_only: { label: "Solo registro", tone: "muted" },
+  analysis_failed: { label: "Análisis fallido", tone: "danger" },
   rejected: { label: "Rechazada", tone: "muted" },
   reverted: { label: "Revertida", tone: "ok" },
 };

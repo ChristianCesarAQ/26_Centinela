@@ -8,6 +8,7 @@ import {
   keepAlert,
   markAlertRead,
   rejectAlert,
+  retryAlert,
   revertAlert,
 } from "../services/alertsService";
 
@@ -85,6 +86,7 @@ export function useAlerts() {
 
   const approve = useCallback((id) => run(approveAlert, id), [run]);
   const reject = useCallback((id) => run(rejectAlert, id), [run]);
+  const retry = useCallback((id) => run(retryAlert, id), [run]);
   const markRead = useCallback(
     async (id) => {
       if (alerts.find((alert) => alert.id === id)?.is_read) return;
@@ -127,5 +129,6 @@ export function useAlerts() {
     reject,
     keep,
     revert,
+    retry,
   };
 }

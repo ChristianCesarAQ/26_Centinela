@@ -21,15 +21,17 @@ class ActionProposal:
     """Solicitud de contención pendiente de evaluar.
 
     ``host_exists`` y ``host_protected`` proceden del inventario y ``anomaly_score``, del
-    sensor. El modelo de lenguaje solo aporta la confianza y el TTL.
+    sensor. El modelo de lenguaje solo aporta la confianza y el TTL; ``confidence`` es
+    None cuando no hubo valoración del modelo.
     """
 
     action: str
     host_id: str
     anomaly_score: float
-    confidence: float
+    confidence: float | None
     ttl_min: int | None
     reversible: bool
+    observed_at: datetime
     host_exists: bool = True
     host_protected: bool = False
 
@@ -49,6 +51,9 @@ class PolicyConfig:
     action_window_hours: int = 1
     default_ttl_min: int = 30
     max_ttl_min: int = 30
+    # Una alerta puede analizarse mucho después de ocurrir, tras una caída del modelo o de
+    # la red. Pasado este tiempo, la situación del host puede ser otra.
+    max_autonomous_age_min: int = 15
     medium_confidence_min: float = 0.60
     high_confidence_min: float = 0.85
     medium_score_min: float = 0.40

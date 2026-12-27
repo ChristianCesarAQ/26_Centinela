@@ -149,6 +149,8 @@ services:
     security_opt: [ "no-new-privileges:true" ]
     cap_drop: [ ALL ]
     cap_add: [ NET_RAW ] # captura de paquetes, incluido el modo promiscuo
+    volumes:
+      - sensor-spool:/app/spool # alertas pendientes de entrega
 
   attacker:
     build: ./attacker
@@ -198,3 +200,4 @@ volumes:
   chroma-data:
   knowledge-data:
   postgres-data:
+  sensor-spool:

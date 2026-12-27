@@ -40,10 +40,13 @@ autonomous / approval_required / log_only / rejected
 - Score y confianza medios (`>= 0.40` y `>= 0.60`) requieren aprobación.
 - Los demás casos se registran sin ejecutar una acción.
 - Si se alcanza el límite horario, una acción autónoma pasa a aprobación.
+- Si la observación tiene más de 15 minutos, una acción autónoma pasa a aprobación.
+- Sin valoración del modelo (`confidence=None`), un score medio o alto requiere
+  aprobación y uno bajo solo se registra; nunca hay acción autónoma.
 
 Los umbrales y límites viven en `PolicyConfig` para que puedan cambiarse con
 una decisión explícita del equipo y puedan probarse sin modificar el motor.
-`POST /alerts` calcula el límite desde PostgreSQL con
+El procesador de alertas calcula el límite desde PostgreSQL con
 `PostgreSQLPolicyEvaluator`, así que lo siguiente solo aplica al usar
 `PolicyEngine` directamente.
 El contador de acciones se mantiene en memoria y está protegido para uso
@@ -62,6 +65,7 @@ ActionProposal(
     ttl_min=30,
     reversible=True,
     host_exists=True,
+    observed_at=datetime.now(UTC),
 )
 ```
 

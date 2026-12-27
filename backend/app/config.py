@@ -80,6 +80,14 @@ class AgentSettings(BaseSettings):
     api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
     base_url: Text = Field(default="https://api.openai.com/v1", validation_alias="OPENAI_BASE_URL")
 
+    @property
+    def enabled(self) -> bool:
+        return self.model is not None and self.api_key is not None
+
+    @property
+    def max_duration_s(self) -> float:
+        return self.timeout_s * (self.max_retries + 1)
+
 
 class ContainmentSettings(BaseSettings):
     model_config = _area("MCP_")
@@ -181,9 +189,11 @@ def find_gaps() -> list[str]:
     gaps = []
     if AuthSettings().sensor_api_key is None:
         gaps.append("SENSOR_API_KEY no definida: se rechazarán las alertas del sensor")
-    agent = AgentSettings()
-    if agent.model is None or agent.api_key is None:
-        gaps.append("AGENT_MODEL u OPENAI_API_KEY no definidas: no se analizarán alertas")
+    if not AgentSettings().enabled:
+        gaps.append(
+            "AGENT_MODEL u OPENAI_API_KEY no definidas: las alertas se resolverán solo con "
+            "reglas y requerirán revisión humana"
+        )
     path = ContainmentSettings().private_key_path
     if path is None or not path.is_file():
         gaps.append("Falta la clave de firma (scripts/setup.sh): no se ejecutarán contenciones")

@@ -22,6 +22,7 @@ function AlertsRoute() {
       onReject={s.reject}
       onKeep={s.keep}
       onRevert={s.revert}
+      onRetry={s.retry}
       onMarkRead={s.markRead}
     />
   );

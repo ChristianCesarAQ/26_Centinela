@@ -123,6 +123,18 @@ export async function rejectAlert(id, { csrfToken } = {}) {
   return getAlertDetail(id);
 }
 
+export async function retryAlert(id, { csrfToken } = {}) {
+  if (USE_MOCK_ALERTS) {
+    await fakeLatency();
+    const alert = findAlert(id);
+    requireStatus(alert, "analysis_failed");
+    alert.status = "received";
+    return structuredClone(alert);
+  }
+  await apiClient.alerts.retry(id, csrfToken);
+  return getAlertDetail(id);
+}
+
 // Anula la reversión automática: el host permanece aislado hasta su liberación manual.
 export async function keepAlert(id, { actionId, csrfToken } = {}) {
   if (USE_MOCK_ALERTS) {

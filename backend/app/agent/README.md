@@ -68,7 +68,7 @@ convierte en `log_only`.
 
 ## Puertos y adaptadores
 
-El grafo depende solo de las interfaces de `ports.py`. `POST /alerts` usa los
+El grafo depende solo de las interfaces de `ports.py`. El procesador de alertas usa los
 adaptadores de PostgreSQL; los demás sirven para pruebas y demostraciones.
 
 | Puerto | Con PostgreSQL | Sin base de datos |
@@ -139,26 +139,34 @@ Si el `PolicyEngine` usa umbrales distintos a los por defecto, crea la
 configuración con `AgentConfig.for_policy(policy.config)`. `AlertAgent` se niega
 a arrancar si el tope de confianza sin RAG permitiría una acción autónoma.
 
-`POST /alerts` guarda la alerta en una transacción, llama al modelo sin retener
-ninguna conexión y registra decisión y estado en una segunda transacción. Si el
-análisis falla, la alerta queda en `received` y reenviar la misma ventana la
-vuelve a analizar; cualquier otro duplicado responde 409. El sensor todavía no
-llama a ese endpoint.
+### Procesamiento en segundo plano
 
-El grafo sigue sin ejecutar nada: si la decisión es `autonomous`, es el endpoint
-quien crea la acción firmada y la ejecuta con `app.mcp` dentro de esa segunda
-transacción. La firma y el ejecutor se validan antes de guardar la alerta, así
-que sin las claves MCP `POST /alerts` responde 503 para cualquier alerta. Si la
-contención falla, la decisión y la acción `failed` quedan guardadas y la
-respuesta es 503.
+`POST /alerts` solo registra la alerta y responde `202`. El análisis lo realiza
+[`app/alerts/processor.py`](../alerts/processor.py), que consume una cola en PostgreSQL
+(`analysis_jobs`):
+
+| Situación | Resultado |
+|---|---|
+| El modelo responde | Se guardan el análisis y la decisión, y la alerta sale de la cola |
+| El modelo o la contención no están disponibles | Hasta 5 intentos, con esperas de 30 s, 1, 2 y 4 min |
+| Se agotan los intentos | Estado `analysis_failed`; un administrador puede reintentar desde el panel |
+| El backend se interrumpe durante un análisis | Otro proceso lo retoma al vencer su plazo |
+| No hay un modelo configurado | Se decide solo con reglas, que exigen revisión humana |
+| La evidencia tiene más de 15 minutos | Nunca se aísla de forma autónoma |
+
+El grafo no ejecuta acciones. Si la decisión es `autonomous`, el procesador la confirma en
+la base de datos y después firma y ejecuta la contención con `app.mcp`. Si esta falla, la
+acción queda `failed` y la alerta conserva `approved`.
 
 ## Configuración del modelo
 
+Sin `AGENT_MODEL` y `OPENAI_API_KEY` el agente no consulta ningún modelo.
+
 | Variable | Uso |
 |---|---|
-| `OPENAI_API_KEY` | Obligatoria: clave del proveedor (la lee el SDK) |
+| `OPENAI_API_KEY` | Clave del proveedor (la lee el SDK) |
 | `OPENAI_BASE_URL` | Opcional: servidor compatible con la API de OpenAI |
-| `AGENT_MODEL` | Obligatoria: nombre del modelo |
+| `AGENT_MODEL` | Nombre del modelo |
 | `AGENT_TEMPERATURE` | Opcional; si no se define no se envía |
 | `AGENT_TIMEOUT_S` | Tiempo máximo por llamada (por defecto 30) |
 | `AGENT_MAX_RETRIES` | Reintentos del SDK (por defecto 1) |

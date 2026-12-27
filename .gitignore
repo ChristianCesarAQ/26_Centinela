@@ -17,6 +17,7 @@ secrets/
 # Artefactos generados: modelo entrenado e índice vectorial
 sensor/models/*.pkl
 backend/chroma_data/
+sensor/spool/
 
 # Editor y sistema operativo
 .vscode/

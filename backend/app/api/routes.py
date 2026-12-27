@@ -15,6 +15,7 @@ from sqlalchemy import and_, desc, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from app.alerts.service import retry_analysis
 from app.auth.dependencies import (
     AuthUser,
     require_admin_csrf,
@@ -34,7 +35,7 @@ from app.db.models import (
     Host,
     PolicyDecision,
 )
-from app.db.repository import InvalidAlertTransition, transition_alert
+from app.db.repository import InvalidAlertTransition, UnknownAlertError, transition_alert
 from app.mcp import (
     ActionAuthorizationError,
     ActionExecutionError,
@@ -58,6 +59,7 @@ from .schemas import (
     HostDetail,
     HostItem,
     PageResponse,
+    RetryResponse,
     ReviewRequest,
     ReviewResponse,
 )
@@ -545,6 +547,25 @@ def reject_alert(
         alert_status="rejected",
         action_status=None,
     )
+
+
+@router.post("/alerts/{alert_id}/retry", status_code=202, response_model=RetryResponse)
+def retry_alert_analysis(
+    alert_id: UUID,
+    user: AuthUser = Depends(require_admin_csrf),
+    session: Session = Depends(get_session),
+):
+    """Devuelve a la cola una alerta cuyo análisis agotó los intentos automáticos."""
+    try:
+        with session.begin():
+            reception = retry_analysis(session, alert_id, user.user_id)
+    except UnknownAlertError as error:
+        raise HTTPException(status_code=404, detail="Alerta no encontrada") from error
+    except InvalidAlertTransition as error:
+        raise HTTPException(
+            status_code=409, detail="La alerta no tiene un análisis fallido"
+        ) from error
+    return RetryResponse(alert_id=reception.alert_id, alert_status=reception.status)
 
 
 @router.get("/actions", response_model=PageResponse)

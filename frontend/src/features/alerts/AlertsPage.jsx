@@ -10,6 +10,7 @@ import { AlertList } from "./AlertList";
 
 const statusOptions = [
   "received",
+  "analysis_failed",
   "pending_approval",
   "approved",
   "contained",
@@ -32,6 +33,7 @@ export function AlertsPage({
   onReject,
   onKeep,
   onRevert,
+  onRetry,
   onMarkRead,
 }) {
   const [selectedId, setSelectedId] = useState(null);
@@ -150,6 +152,7 @@ export function AlertsPage({
               onReject={onReject}
               onKeep={onKeep}
               onRevert={onRevert}
+              onRetry={onRetry}
             />
           ) : (
             <Card className="p-5 text-muted">

@@ -95,6 +95,11 @@ class AlertNodes:
 
     def analyze(self, state: AgentState) -> dict:
         """Solicita la valoración al modelo y descarta cualquier respuesta no conforme."""
+        if self.deps.model is None:
+            return {
+                "assessment": None,
+                "errors": ["Modelo de lenguaje no configurado; se aplicaron solo las reglas"],
+            }
         alert, context = state["alert"], state["context"]
         user_prompt = build_user_prompt(alert, context, state["rag_available"], self.config)
         try:
@@ -136,18 +141,19 @@ class AlertNodes:
         alert = state["alert"]
         host = state["host"]
         assessment = state["assessment"]
-        confidence = assessment.confidence
-        if not state["rag_available"]:
+        confidence = assessment.confidence if assessment else None
+        if confidence is not None and not state["rag_available"]:
             confidence = min(confidence, self.config.degraded_confidence_cap)
         # El contrato fija la acción y el modelo solo gradúa la confianza y el TTL. El
         # objetivo y su protección proceden del inventario; el score, de la alerta.
         proposal = ActionProposal(
-            action=assessment.action,
+            action="quarantine_host",
             host_id=host.name or alert.target_ip,
             anomaly_score=alert.anomaly_score,
             confidence=confidence,
-            ttl_min=assessment.ttl_min,
+            ttl_min=assessment.ttl_min if assessment else None,
             reversible=True,
+            observed_at=alert.observed_at,
             host_exists=host.exists,
             host_protected=host.is_protected,
         )
