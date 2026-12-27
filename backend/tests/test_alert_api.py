@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
 from app import main
+from app.api import ingest
+from app.auth.dependencies import require_sensor
 
 
 def payload(**overrides):
@@ -36,7 +38,7 @@ def payload(**overrides):
 class AlertEndpointTests(unittest.TestCase):
     def setUp(self):
         dependency_overrides = main.app.dependency_overrides.copy()
-        main.app.dependency_overrides[main.require_sensor] = lambda: None
+        main.app.dependency_overrides[require_sensor] = lambda: None
 
         def restore_dependency_overrides():
             main.app.dependency_overrides.clear()
@@ -44,7 +46,7 @@ class AlertEndpointTests(unittest.TestCase):
 
         self.addCleanup(restore_dependency_overrides)
         patcher = mock.patch.object(
-            main, "get_engine", side_effect=OperationalError("SELECT 1", {}, Exception())
+            ingest, "get_engine", side_effect=OperationalError("SELECT 1", {}, Exception())
         )
         self.get_engine = patcher.start()
         self.addCleanup(patcher.stop)
@@ -83,7 +85,7 @@ class SensorAuthenticationTests(unittest.TestCase):
     def _post(self, configured, headers):
         with (
             mock.patch.dict(os.environ, {"SENSOR_API_KEY": configured}),
-            mock.patch.object(main, "get_engine") as get_engine,
+            mock.patch.object(ingest, "get_engine") as get_engine,
         ):
             response = TestClient(main.app).post(
                 "/alerts", content=json.dumps(payload()), headers=headers

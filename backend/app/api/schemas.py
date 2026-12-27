@@ -21,6 +21,7 @@ class AlertStatus(StrEnum):
     CONTAINED = "contained"
     REVERTED = "reverted"
     LOGGED = "logged"
+    ANALYSIS_FAILED = "analysis_failed"
 
 
 class ActionStatus(StrEnum):
@@ -134,3 +135,8 @@ class ReviewResponse(BaseModel):
     action_id: int | None
     alert_status: str
     action_status: str | None
+
+
+class RetryResponse(BaseModel):
+    alert_id: UUID
+    alert_status: str

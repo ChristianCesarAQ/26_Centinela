@@ -22,6 +22,7 @@ def proposal(**overrides):
         "ttl_min": None,
         "reversible": True,
         "host_exists": True,
+        "observed_at": NOW,
     }
     values.update(overrides)
     return ActionProposal(**values)
@@ -35,6 +36,30 @@ class PolicyEngineTests(unittest.TestCase):
         result = self.engine().evaluate(proposal())
         self.assertEqual(result.decision.type, DecisionType.AUTONOMOUS)
         self.assertEqual(result.decision.ttl_min, 30)
+
+    def test_old_evidence_requires_approval(self):
+        for minutes, expected in (
+            (15, DecisionType.AUTONOMOUS),
+            (16, DecisionType.APPROVAL_REQUIRED),
+        ):
+            with self.subTest(minutes=minutes):
+                observed_at = NOW - timedelta(minutes=minutes)
+                result = self.engine().evaluate(proposal(observed_at=observed_at))
+                self.assertEqual(result.decision.type, expected)
+
+    def test_without_model_assessment_is_never_autonomous(self):
+        for score, expected in (
+            (1.0, DecisionType.APPROVAL_REQUIRED),
+            (0.4, DecisionType.APPROVAL_REQUIRED),
+            (0.39, DecisionType.LOG_ONLY),
+        ):
+            with self.subTest(score=score):
+                result = self.engine().evaluate(proposal(anomaly_score=score, confidence=None))
+                self.assertEqual(result.decision.type, expected)
+
+    def test_protected_host_is_rejected_without_model_assessment(self):
+        result = self.engine().evaluate(proposal(host_protected=True, confidence=None))
+        self.assertEqual(result.decision.type, DecisionType.REJECTED)
 
     def test_protected_host_is_always_rejected(self):
         result = self.engine().evaluate(proposal(host_id="backend", confidence=1.0))

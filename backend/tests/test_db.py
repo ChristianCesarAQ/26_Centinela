@@ -1,21 +1,15 @@
 """Pruebas de persistencia; requieren PostgreSQL con las migraciones aplicadas."""
 
 import json
-import os
 import unittest
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
-from unittest import mock
 from uuid import uuid4
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
-from app import main
 from app.agent import AgentDependencies, AlertAgent, RetrievedContext
 from app.agent.adapters import (
     PostgreSQLAnalysisRecorder,
@@ -23,7 +17,6 @@ from app.agent.adapters import (
     PostgreSQLPolicyEvaluator,
 )
 from app.agent.models import AnalysisRecord, AnalysisStatus
-from app.db.database import get_engine
 from app.db.models import (
     Action,
     AgentAnalysis,
@@ -55,10 +48,8 @@ from app.mcp import (
     release_expired_actions,
 )
 from app.policy import DecisionType
+from tests.database import FUTURE, DatabaseTestCase
 from tests.test_alerts import valid_alert
-
-FUTURE = datetime(2099, 1, 1, tzinfo=UTC)
-SENSOR_KEY = "clave-de-sensor-exclusiva-para-pruebas"
 
 
 def parse_inventory(data):
@@ -81,35 +72,6 @@ class HighConfidenceModel:
         )
 
 
-class ScriptedModel:
-    """Modelo simulado que entrega respuestas en orden; las invocables se ejecutan antes."""
-
-    def __init__(self, *answers, before=None):
-        self.answers = list(answers)
-        self.before = before
-        self.calls = 0
-
-    def complete(self, system_prompt, user_prompt):
-        self.calls += 1
-        if self.before is not None:
-            self.before()
-        return self.answers.pop(0)
-
-
-VALID_ANSWER = json.dumps(
-    {
-        "action": "quarantine_host",
-        "confidence": 0.9,
-        "rationale": "Escaneo de puertos.",
-    }
-)
-
-# RAG operativo y sin precedentes: a diferencia de un RAG caído, no limita la confianza.
-EMPTY_KB = SimpleNamespace(
-    search=lambda query, top_k: SimpleNamespace(query=query, relevant=False, results=[])
-)
-
-
 class FailingQuarantine:
     def quarantine_host(self, target_ip, ttl_min):
         raise ActionExecutionError("Docker no disponible")
@@ -129,33 +91,7 @@ def make_signer():
     )
 
 
-@unittest.skipUnless(
-    os.environ.get("POSTGRES_HOST"),
-    "PostgreSQL no configurado",
-)
-class PersistenceTests(unittest.TestCase):
-    def setUp(self):
-        self.connection = get_engine().connect()
-        self.outer = self.connection.begin()
-        self.session = Session(bind=self.connection, join_transaction_mode="create_savepoint")
-        sensor = Sensor(name="sensor-test")
-        self.session.add(sensor)
-        self.session.flush()
-        self.sensor_pk = sensor.sensor_id
-
-    def tearDown(self):
-        self.session.close()
-        self.outer.rollback()
-        self.connection.close()
-
-    def _alert(self, **overrides):
-        return valid_alert(sensor_id="sensor-test", **overrides)
-
-    def _alerts_of_test_sensor(self):
-        return self.session.scalar(
-            select(func.count()).select_from(Alert).where(Alert.sensor_id == self.sensor_pk)
-        )
-
+class PersistenceTests(DatabaseTestCase):
     def test_connection(self):
         self.assertEqual(self.session.execute(text("SELECT 1")).scalar_one(), 1)
 
@@ -566,20 +502,6 @@ class PersistenceTests(unittest.TestCase):
             ],
         )
 
-    def _register_host(self, ip, hostname, protected=False):
-        now = datetime.now(UTC)
-        self.session.add(
-            Host(
-                ip_address=ip,
-                hostname=hostname,
-                is_protected=protected,
-                is_registered=True,
-                first_seen=now,
-                last_seen=now,
-            )
-        )
-        self.session.flush()
-
     def _agent(self):
         # Una fecha lejana excluye del límite horario las decisiones ya existentes.
         def clock():
@@ -697,185 +619,6 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(inventory.resolve("172.31.6.1").name, "swap-b")
         self.assertEqual(inventory.resolve("172.31.6.2").name, "swap-a")
         self.assertFalse(inventory.resolve("172.31.6.3").exists)
-
-    def _client(self, model=None, config_error=None, kb=None, signer_error=None, quarantine=None):
-        """Cliente HTTP que opera sobre la conexión de la prueba, revertida al terminar.
-
-        Sin ``kb`` el agente funciona en modo degradado y, como máximo, solicita
-        aprobación. ``quarantine`` sustituye al adaptador de contención simulado.
-        """
-        self.endpoint_sessions = []
-
-        def session_on_test_connection(bind):
-            session = Session(bind=bind, join_transaction_mode="create_savepoint")
-            self.endpoint_sessions.append(session)
-            return session
-
-        patchers = [
-            mock.patch.dict(os.environ, {"SENSOR_API_KEY": SENSOR_KEY}),
-            mock.patch.object(main, "Session", session_on_test_connection),
-            mock.patch.object(main, "get_engine", lambda: self.connection),
-            mock.patch.object(
-                main.OpenAIChatModel, "from_env", return_value=model, side_effect=config_error
-            ),
-            mock.patch.object(
-                main.CommandSigner, "from_env", return_value=make_signer(), side_effect=signer_error
-            ),
-            # Impide la contención real aunque el entorno defina MCP_DRY_RUN=false.
-            mock.patch.dict(os.environ, {"MCP_DRY_RUN": "true"}),
-            # Una fecha lejana excluye del límite horario las decisiones ya existentes.
-            mock.patch.object(
-                main,
-                "PostgreSQLPolicyEvaluator",
-                lambda session, **options: PostgreSQLPolicyEvaluator(
-                    session, clock=lambda: FUTURE, **options
-                ),
-            ),
-        ]
-        if quarantine is not None:
-            patchers.append(
-                mock.patch.object(main, "quarantine_executor_from_env", lambda: quarantine)
-            )
-        for patcher in patchers:
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        main.app.state.kb = kb
-        return TestClient(main.app, headers={"X-Sensor-Key": SENSOR_KEY})
-
-    def _count(self, model):
-        self.session.expire_all()
-        return self.session.scalar(
-            select(func.count())
-            .select_from(model)
-            .join(Alert, model.alert_id == Alert.alert_id)
-            .where(Alert.sensor_id == self.sensor_pk)
-        )
-
-    def _actions(self):
-        self.session.expire_all()
-        return self.session.scalars(
-            select(Action)
-            .join(PolicyDecision, Action.decision_id == PolicyDecision.decision_id)
-            .join(Alert, PolicyDecision.alert_id == Alert.alert_id)
-            .where(Alert.sensor_id == self.sensor_pk)
-        ).all()
-
-    def _post(self, client, target_ip):
-        source_ip = "172.31.0.66"
-        if self.session.scalar(select(Host.host_id).where(Host.ip_address == source_ip)) is None:
-            self._register_host(source_ip, "attacker")
-        return client.post(
-            "/alerts",
-            content=self._alert(
-                source_ip=source_ip,
-                target_ip=target_ip,
-            ).model_dump_json(),
-        )
-
-    def test_endpoint_processes_registered_host(self):
-        self._register_host("172.31.5.1", "cliente-api")
-        response = self._post(self._client(ScriptedModel(VALID_ANSWER)), "172.31.5.1")
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["analysis_status"], "completed")
-        self.assertEqual(body["decision_type"], "approval_required")
-        self.assertEqual(body["alert_status"], "pending_approval")
-        self.assertIsNone(body["action_status"])
-        self.assertEqual(self._count(AgentAnalysis), 1)
-        self.assertEqual(self._count(PolicyDecision), 1)
-        self.assertEqual(self._actions(), [])
-
-    # La contención apunta al destino de la alerta; debe apuntar al origen del ataque.
-    @unittest.expectedFailure
-    def test_autonomous_decision_is_contained(self):
-        self._register_host("172.31.5.7", "cliente-mcp")
-        client = self._client(ScriptedModel(VALID_ANSWER), kb=EMPTY_KB)
-        response = self._post(client, "172.31.5.7")
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["decision_type"], "autonomous")
-        self.assertEqual(body["action_status"], "executed")
-        self.assertEqual(body["alert_status"], "contained")
-        actions = self._actions()
-        self.assertEqual([action.status for action in actions], ["executed"])
-        self.assertIn("dry_run: quarantine_host(172.31.0.66", actions[0].result)
-
-    def test_failed_containment_keeps_decision_and_failed_action(self):
-        self._register_host("172.31.5.8", "cliente-fallo")
-        client = self._client(
-            ScriptedModel(VALID_ANSWER), kb=EMPTY_KB, quarantine=FailingQuarantine()
-        )
-        response = self._post(client, "172.31.5.8")
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual([action.status for action in self._actions()], ["failed"])
-        self.assertEqual(self._count(PolicyDecision), 1)
-        status = self.session.scalar(select(Alert.status).where(Alert.sensor_id == self.sensor_pk))
-        self.assertEqual(status, "approved")
-
-    def test_missing_mcp_keys_do_not_save_alert(self):
-        client = self._client(
-            ScriptedModel(VALID_ANSWER),
-            signer_error=FileNotFoundError("mcp-private-key.pem"),
-        )
-        self._register_host("172.31.5.9", "cliente-sin-claves")
-        response = self._post(client, "172.31.5.9")
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["detail"], "Contención MCP no disponible")
-        self.assertEqual(self._alerts_of_test_sensor(), 0)
-
-    def test_model_is_called_without_open_transaction(self):
-        self._register_host("172.31.5.2", "cliente-tx")
-        seen = []
-        model = ScriptedModel(
-            VALID_ANSWER,
-            before=lambda: seen.append(self.endpoint_sessions[0].in_transaction()),
-        )
-        self.assertEqual(self._post(self._client(model), "172.31.5.2").status_code, 200)
-        self.assertEqual(seen, [False])
-
-    def test_failed_analysis_can_be_retried_with_new_uuid(self):
-        self._register_host("172.31.5.3", "cliente-retry")
-        client = self._client(ScriptedModel("no es json", VALID_ANSWER))
-
-        failed = self._post(client, "172.31.5.3").json()
-        self.assertEqual(failed["analysis_status"], "failed")
-        self.assertEqual(failed["alert_status"], "received")
-
-        retried = self._post(client, "172.31.5.3").json()
-        self.assertEqual(retried["analysis_status"], "completed")
-        self.assertEqual(retried["alert_id"], failed["alert_id"])
-        self.assertEqual(retried["alert_status"], "pending_approval")
-        self.assertEqual(self._alerts_of_test_sensor(), 1)
-        self.assertEqual(self._count(AgentAnalysis), 2)
-        self.assertEqual(self._count(PolicyDecision), 1)
-
-    def test_decided_alert_is_not_analyzed_again(self):
-        self._register_host("172.31.5.4", "cliente-dup")
-        model = ScriptedModel(VALID_ANSWER, VALID_ANSWER)
-        client = self._client(model)
-        self.assertEqual(self._post(client, "172.31.5.4").status_code, 200)
-        self.assertEqual(self._post(client, "172.31.5.4").status_code, 409)
-        self.assertEqual(model.calls, 1)
-
-    def test_missing_configuration_does_not_save_alert(self):
-        self._register_host("172.31.5.5", "cliente-sin-modelo")
-        client = self._client(config_error=ValueError("Define AGENT_MODEL"))
-        response = self._post(client, "172.31.5.5")
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["detail"], "Agente no disponible")
-        self.assertEqual(self._alerts_of_test_sensor(), 0)
-
-    def test_alert_decided_by_another_request_returns_conflict(self):
-        self._register_host("172.31.5.6", "cliente-carrera")
-
-        def other_request_decides():
-            self.session.execute(
-                update(Alert).where(Alert.sensor_id == self.sensor_pk).values(status="logged")
-            )
-
-        client = self._client(ScriptedModel(VALID_ANSWER, before=other_request_decides))
-        self.assertEqual(self._post(client, "172.31.5.6").status_code, 409)
-        self.assertEqual(self._count(PolicyDecision), 0)
 
     def test_invalid_alert_status_transition_is_rejected(self):
         alert = self._alert()

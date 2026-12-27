@@ -232,11 +232,11 @@ imagen Docker.
 
 ## Integración final
 
-`POST /alerts` ejecuta la fase de contención solo cuando la decisión persistida
-es `autonomous`. En ese caso crea una acción firmada, la ejecuta con el
-adaptador seleccionado y confirma `approved -> contained` únicamente después
-de recibir un resultado exitoso. Si el adaptador falla, la acción queda
-`failed`, la alerta conserva `approved` y el endpoint responde `503`.
+El procesador de alertas (`app/alerts/processor.py`) ejecuta la contención solo cuando la
+decisión persistida es `autonomous`. En ese caso crea una acción firmada, la ejecuta con el
+adaptador seleccionado y confirma `approved -> contained` únicamente después de recibir un
+resultado exitoso. Si el adaptador falla, la acción queda `failed` y la alerta conserva
+`approved`.
 
 El servidor MCP se inicia con:
 

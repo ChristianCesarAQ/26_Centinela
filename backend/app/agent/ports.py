@@ -47,7 +47,7 @@ def utc_now() -> datetime:
 @dataclass(frozen=True)
 class AgentDependencies:
     retriever: ContextRetriever
-    model: AssessmentModel
+    model: AssessmentModel | None  # None: se decide solo con reglas
     policy: PolicyEvaluator
     inventory: HostInventory
     recorder: AnalysisRecorder
