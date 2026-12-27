@@ -1,4 +1,4 @@
-﻿FROM kalilinux/kali-rolling
+FROM kalilinux/kali-rolling
 
 RUN apt-get update && apt-get install -y --no-install-recommends nmap \
     && rm -rf /var/lib/apt/lists/*

@@ -5,17 +5,16 @@ registre, y su calidad depende de que la muestra represente el uso real de la re
 """
 
 import json
-import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from scapy.all import sniff
 
+from config import INTERFACE
 from features import FlowAggregator, WINDOW_SECONDS
 
 OUTPUT_PATH = Path(__file__).parent / "data" / "baseline.jsonl"
-INTERFACE = os.environ.get("SENSOR_INTERFACE", "br-vlancorp")
 
 
 class BaselineCollector:

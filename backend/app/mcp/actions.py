@@ -34,10 +34,6 @@ class ActionAuthorizationError(ValueError):
     """El estado de la decisión, la alerta o la acción no permite la operación."""
 
 
-class ActionReleaseError(RuntimeError):
-    """Una contención expirada no pudo revertirse."""
-
-
 def create_signed_action(
     session: Session,
     decision_id: int,

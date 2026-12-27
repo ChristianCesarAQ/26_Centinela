@@ -240,8 +240,8 @@ class EmbedderST:
             from transformers.utils import logging as hf_logging
 
             hf_logging.set_verbosity_error()
-        except Exception:
-            pass
+        except ImportError:
+            print("aviso: no se pudo ajustar el nivel de avisos de transformers", file=sys.stderr)
         t0 = time.perf_counter()
         self.modelo = SentenceTransformer(modelo, device="cpu")
         self.t_carga = time.perf_counter() - t0
@@ -323,7 +323,7 @@ def ranking_por_documento(metadatas: list[dict], distancias: list[float]) -> lis
     Cada documento toma la similitud de su mejor fragmento.
     """
     ranking, vistos = [], set()
-    for meta, dist in zip(metadatas, distancias):
+    for meta, dist in zip(metadatas, distancias, strict=True):
         if meta["doc"] in vistos:
             continue
         vistos.add(meta["doc"])

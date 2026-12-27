@@ -1,7 +1,7 @@
 """Esquema inicial.
 
 Revision ID: e8ba9f2a6f95
-Revises: 
+Revises:
 Create Date: 2026-11-03 17:02:58.368016
 
 """

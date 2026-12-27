@@ -22,12 +22,7 @@ log = logging.getLogger("app.mcp.worker")
 
 def run_once() -> int:
     """Ejecuta un ciclo de reversión y devuelve cuántas contenciones liberó."""
-    docker_client = None
-    if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() != "true":
-        import docker
-
-        docker_client = docker.from_env()
-    releaser = quarantine_executor_from_env(docker_client)
+    releaser = quarantine_executor_from_env()
     with Session(get_engine()) as session:
         with session.begin():
             return release_expired_actions(session, releaser)

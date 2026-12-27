@@ -7,7 +7,6 @@ una contención exigen además el rol de administrador y un token CSRF válido.
 from __future__ import annotations
 
 import logging
-import os
 from datetime import timezone
 from uuid import UUID
 
@@ -402,28 +401,6 @@ def get_alert(
     )
 
 
-def _build_quarantine_executor():
-    client = None
-    if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() != "true":
-        try:
-            import docker
-        except ImportError as error:
-            raise ValueError("El SDK de Docker no está instalado") from error
-        try:
-            client = docker.from_env()
-        except docker.errors.DockerException as error:
-            raise ValueError(
-                "Docker no está disponible para la contención MCP") from error
-    return quarantine_executor_from_env(client)
-
-
-def _build_executor(signer: CommandSigner) -> SignedCommandExecutor:
-    return SignedCommandExecutor(signer, _build_quarantine_executor())
-
-
-
-
-
 @router.post("/alerts/{alert_id}/approve", response_model=ReviewResponse)
 def approve_alert(
     alert_id: UUID,
@@ -467,8 +444,8 @@ def approve_alert(
                              body.comment, user.user_id)
         try:
             signer = CommandSigner.from_env()
-            executor = _build_executor(signer)
-        except (ValueError, OSError, ImportError) as error:
+            executor = SignedCommandExecutor(signer, quarantine_executor_from_env())
+        except (ValueError, OSError) as error:
             raise HTTPException(
                 status_code=503,
                 detail="Contención MCP no disponible",
@@ -600,8 +577,8 @@ def release_containment(
     try:
         with session.begin():
             try:
-                releaser = _build_quarantine_executor()
-            except (ValueError, OSError, ImportError) as error:
+                releaser = quarantine_executor_from_env()
+            except ValueError as error:
                 raise HTTPException(
                     status_code=503, detail="Contención MCP no disponible"
                 ) from error

@@ -77,12 +77,6 @@ def require_user(request: Request) -> AuthUser:
         )
 
 
-def require_admin(user: AuthUser = Depends(require_user)) -> AuthUser:
-    if user.role != "admin":
-        raise HTTPException(status_code=403, detail="Permisos insuficientes")
-    return user
-
-
 def require_csrf(request: Request, user: AuthUser = Depends(require_user)) -> AuthUser:
     """Exige, además de la sesión, un origen autorizado y el token CSRF asociado."""
     check_origin(request)

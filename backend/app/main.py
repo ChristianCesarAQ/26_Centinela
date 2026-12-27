@@ -1,11 +1,9 @@
 """Punto de entrada de la API: ciclo de vida, salud, ingesta de alertas y RAG."""
 
 import logging
-import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from uuid import uuid4
-
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -68,11 +66,9 @@ async def lifespan(app: FastAPI):
     # arranque: las rutas de consulta responden 503 y el agente analiza sin contexto,
     # con la confianza limitada. La causa queda en el registro, no en la respuesta.
     app.state.kb = None
-    app.state.rag_error = None
     try:
         app.state.kb = build_knowledge_base()
-    except Exception as e:
-        app.state.rag_error = f"{type(e).__name__}: {e}"
+    except Exception:
         log.exception("No se pudo iniciar la base de conocimiento (RAG)")
     yield
 
@@ -101,10 +97,10 @@ def readiness():
     try:
         with get_engine().connect() as connection:
             connection.execute(text("SELECT 1"))
-    except Exception:
-        log.exception("Fallo la conexión a la base de datos")
+    except Exception as error:
+        log.exception("Falló la conexión a la base de datos")
         raise HTTPException(
-            status_code=503, detail="Base de datos no disponible")
+            status_code=503, detail="Base de datos no disponible") from error
     return {"status": "ready"}
 
 
@@ -131,21 +127,6 @@ def _build_alert_agent(session: Session) -> AlertAgent:
             inventory=PerCallHostInventory(lambda: Session(get_engine())),
             recorder=PostgreSQLAnalysisRecorder(session),
         )
-    )
-
-
-def _build_mcp_executor(signer: CommandSigner) -> SignedCommandExecutor:
-    docker_client = None
-    if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() != "true":
-        import docker
-
-        try:
-            docker_client = docker.from_env()
-        except docker.errors.DockerException as error:
-            raise ValueError("Docker no está disponible para la contención MCP") from error
-    return SignedCommandExecutor(
-        signer,
-        quarantine_executor_from_env(docker_client),
     )
 
 
@@ -241,9 +222,9 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
                     Host.is_registered.is_(True),
                 )
             )
-    except SQLAlchemyError:
+    except SQLAlchemyError as error:
         log.exception("No se pudo consultar la lista de hosts protegidos")
-        raise HTTPException(status_code=503, detail="Inventario no disponible")
+        raise HTTPException(status_code=503, detail="Inventario no disponible") from error
     if target_host is None or target_host.is_protected:
         log.info(
             "Alerta suprimida: el destino no es un host registrado no protegido (%s)",
@@ -302,9 +283,9 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
             raise HTTPException(status_code=422, detail=str(error)) from error
         except HTTPException:
             raise
-        except SQLAlchemyError:
+        except SQLAlchemyError as error:
             log.exception("Error de persistencia al registrar alerta de score bajo")
-            raise HTTPException(status_code=503, detail="Persistencia no disponible")
+            raise HTTPException(status_code=503, detail="Persistencia no disponible") from error
 
     action_status = None
     try:
@@ -318,7 +299,7 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
             # decisión autónoma queda registrada sin medios para ejecutarla.
             try:
                 signer = CommandSigner.from_env()
-                executor = _build_mcp_executor(signer)
+                executor = SignedCommandExecutor(signer, quarantine_executor_from_env())
             except (ValueError, OSError) as error:
                 log.error("Configuración MCP inválida para procesar alerta: %s", error)
                 raise HTTPException(
@@ -364,9 +345,9 @@ def create_alert(alert: AnomalyAlert = Depends(_alert_from_body)):
         log.error("Acción de contención no autorizada: %s", error)
         raise HTTPException(
             status_code=409, detail="La decisión no admite una acción de contención") from error
-    except SQLAlchemyError:
+    except SQLAlchemyError as error:
         log.exception("Error de persistencia al procesar alerta")
-        raise HTTPException(status_code=503, detail="Persistencia no disponible")
+        raise HTTPException(status_code=503, detail="Persistencia no disponible") from error
 
 
 class RagQuery(BaseModel):

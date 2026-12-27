@@ -685,8 +685,7 @@ class PersistenceTests(unittest.TestCase):
         ]
         if quarantine is not None:
             patchers.append(mock.patch.object(
-                main, "_build_mcp_executor",
-                lambda signer: SignedCommandExecutor(signer, quarantine)))
+                main, "quarantine_executor_from_env", lambda: quarantine))
         for patcher in patchers:
             patcher.start()
             self.addCleanup(patcher.stop)

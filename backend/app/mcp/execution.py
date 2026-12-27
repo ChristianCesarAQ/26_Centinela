@@ -288,20 +288,26 @@ def _fixed_address(target_ip: str) -> dict[str, str]:
     return {key: target_ip}
 
 
-def quarantine_executor_from_env(docker_client):
+def _connect_docker():
+    # Importación diferida: la simulación no necesita el SDK ni acceso a Docker.
+    import docker
+
+    try:
+        return docker.from_env()
+    except docker.errors.DockerException as error:
+        raise ValueError("Docker no está disponible para la contención") from error
+
+
+def quarantine_executor_from_env(connect=_connect_docker) -> QuarantineExecutor:
     """Elige el adaptador según ``MCP_DRY_RUN``.
 
     La contención real exige el valor ``false`` explícito. Si la variable falta se
     simula, y cualquier otro valor es un error de configuración: una errata nunca debe
-    decidir si se modifica la red.
+    decidir si se modifica la red. ``connect`` solo se invoca para la contención real.
     """
     configured = os.environ.get("MCP_DRY_RUN", "true").strip().casefold()
     if configured == "true":
         return DryRunQuarantineExecutor()
     if configured != "false":
         raise ValueError("MCP_DRY_RUN debe ser exactamente true o false")
-    if docker_client is None:
-        raise ValueError(
-            "Docker client es obligatorio cuando MCP_DRY_RUN=false"
-        )
-    return DockerQuarantineExecutor(docker_client)
+    return DockerQuarantineExecutor(connect())

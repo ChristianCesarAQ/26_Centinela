@@ -82,16 +82,8 @@ def _pending_command(
 @mcp.tool(name="quarantine_host")
 def quarantine_host(decision_id: int, nonce: str, signature: str) -> dict[str, str]:
     """Ejecuta una cuarentena pendiente; el objetivo se obtiene de PostgreSQL."""
-    docker_client = None
-    if os.environ.get("MCP_DRY_RUN", "true").strip().casefold() != "true":
-        import docker
-
-        docker_client = docker.from_env()
-    signer = CommandSigner.from_env()
     executor = SignedCommandExecutor(
-        signer,
-        quarantine_executor_from_env(docker_client),
-    )
+        CommandSigner.from_env(), quarantine_executor_from_env())
     with Session(get_engine()) as session:
         with session.begin():
             signed = _pending_command(session, decision_id, nonce, signature)

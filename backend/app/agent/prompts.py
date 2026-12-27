@@ -33,9 +33,9 @@ def build_rag_query(alert: AnomalyAlert, config: AgentConfig) -> str:
 
 def build_system_prompt(config: AgentConfig) -> str:
     return f"""Eres el analista de seguridad de Centinela-IA. Evalúas una alerta de tráfico \
-    anómalo dirigido a un endpoint y propones si se debería aislar el endpoint afectado \
-    (`target_ip`). El origen (`source_ip`) describe quién generó el tráfico y nunca es \
-    el objetivo de esta acción.
+anómalo dirigido a un endpoint y propones si se debería aislar el endpoint afectado \
+(`target_ip`). El origen (`source_ip`) describe quién generó el tráfico y nunca es \
+el objetivo de esta acción.
 
 Reglas:
 - No ejecutas acciones ni herramientas. Tu respuesta es solo una propuesta: un motor de \

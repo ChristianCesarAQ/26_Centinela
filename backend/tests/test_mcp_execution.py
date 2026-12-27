@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from docker.errors import DockerException
 
 from types import SimpleNamespace
 
@@ -16,7 +17,7 @@ from app.mcp import (
     SignedCommandExecutor,
     quarantine_executor_from_env,
 )
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from tests.test_mcp_contracts import command
 
 
@@ -194,25 +195,30 @@ class MCPExecutionTests(unittest.TestCase):
 
     def test_dry_run_is_the_safe_default(self):
         with patch.dict("os.environ", {}, clear=True):
+            connect = Mock()
             self.assertIsInstance(
-                quarantine_executor_from_env(object()),
+                quarantine_executor_from_env(connect),
                 DryRunQuarantineExecutor,
             )
+        connect.assert_not_called()
 
     def test_real_executor_requires_explicit_opt_in(self):
         with patch.dict("os.environ", {"MCP_DRY_RUN": "false"}):
-            executor = quarantine_executor_from_env(object())
-        self.assertNotIsInstance(executor, DryRunQuarantineExecutor)
+            executor = quarantine_executor_from_env(object)
+        self.assertIsInstance(executor, DockerQuarantineExecutor)
 
     def test_invalid_dry_run_value_fails_closed(self):
         with patch.dict("os.environ", {"MCP_DRY_RUN": "yes"}):
             with self.assertRaises(ValueError):
-                quarantine_executor_from_env(object())
+                quarantine_executor_from_env(object)
 
-    def test_real_executor_requires_docker_client(self):
-        with patch.dict("os.environ", {"MCP_DRY_RUN": "false"}):
-            with self.assertRaises(ValueError):
-                quarantine_executor_from_env(None)
+    def test_unreachable_docker_is_reported_as_configuration_error(self):
+        with (
+            patch.dict("os.environ", {"MCP_DRY_RUN": "false"}),
+            patch("docker.from_env", side_effect=DockerException("sin conexión")),
+            self.assertRaisesRegex(ValueError, "Docker no está disponible"),
+        ):
+            quarantine_executor_from_env()
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import time
 from scapy.all import sniff
 
 from alert_client import AlertClient
+from config import INTERFACE
 from episodes import is_new_anomaly
 from features import FlowAggregator, WINDOW_SECONDS
 from model import score_vector
@@ -51,6 +52,6 @@ def handle_packet(packet):
 
 
 if __name__ == "__main__":
-    print("Sensor escuchando...")
+    print(f"Sensor escuchando en {INTERFACE}")
     aggregator.start()
-    sniff(iface="br-vlancorp", prn=handle_packet, store=False)
+    sniff(iface=INTERFACE, prn=handle_packet, store=False)

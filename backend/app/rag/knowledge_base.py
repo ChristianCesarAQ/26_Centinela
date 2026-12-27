@@ -21,7 +21,7 @@ import os
 import threading
 import time
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
@@ -65,8 +65,8 @@ class SentenceTransformerEmbedder:
             from transformers.utils import logging as hf_logging
 
             hf_logging.set_verbosity_error()
-        except Exception:
-            pass
+        except ImportError:
+            log.debug("transformers no permite ajustar el nivel de sus avisos")
         self.name = model_name
         self.model = SentenceTransformer(model_name, device="cpu")
         self.max_tokens = self.model.max_seq_length
@@ -111,9 +111,6 @@ class SearchResult:
     results: list[Hit]      # documentos que recibe el agente
     discarded: list[Hit]    # candidatos bajo el umbral; se exponen para el diagnóstico
     elapsed_ms: float
-
-    def to_dict(self) -> dict:
-        return asdict(self)
 
 
 def _round(x: float | None) -> float | None:
@@ -249,14 +246,14 @@ class KnowledgeBase:
             query_embeddings=[vector.tolist()], n_results=n, include=["distances", "metadatas"],
         )
         semantic, semantic_section = {}, {}
-        for meta, dist in zip(res["metadatas"][0], res["distances"][0]):
+        for meta, dist in zip(res["metadatas"][0], res["distances"][0], strict=True):
             doc = meta["doc_id"]
             if doc not in semantic:  # el primero es el mejor: ChromaDB ordena por cercanía
                 semantic[doc] = 1.0 - float(dist)
                 semantic_section[doc] = meta["section"]
 
         lexical, lexical_section = {}, {}
-        for fragment, score in zip(self.fragments, self.lexical.scores(query)):
+        for fragment, score in zip(self.fragments, self.lexical.scores(query), strict=True):
             if fragment.doc_id not in lexical or score > lexical[fragment.doc_id]:
                 lexical[fragment.doc_id] = float(score)
                 lexical_section[fragment.doc_id] = fragment.section
