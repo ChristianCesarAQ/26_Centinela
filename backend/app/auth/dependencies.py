@@ -24,7 +24,6 @@ class AuthUser:
     role: str
     session_id: UUID
     csrf_token: str
-    auth_method: str
 
 
 def _unauthorized() -> HTTPException:
@@ -72,7 +71,6 @@ def require_user(request: Request) -> AuthUser:
             role=user.role,
             session_id=row.session_id,
             csrf_token=row.csrf_token,
-            auth_method=row.auth_method,
         )
 
 

@@ -16,7 +16,6 @@ def _auth_user(role: str) -> AuthUser:
         role=role,
         session_id=uuid4(),
         csrf_token="expected-csrf-token",
-        auth_method="password",
     )
 
 

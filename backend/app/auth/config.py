@@ -36,15 +36,7 @@ class AuthSettings:
     session_ttl_hours: int
     allowed_origins: tuple[str, ...]
     allow_registration: bool
-    allow_google_registration: bool
     sensor_api_key: str | None
-    google_client_id: str | None
-    google_client_secret: str | None
-    google_redirect_uri: str | None
-
-    @property
-    def google_configured(self) -> bool:
-        return all((self.google_client_id, self.google_client_secret, self.google_redirect_uri))
 
 
 def load_settings() -> AuthSettings:
@@ -97,33 +89,6 @@ def load_settings() -> AuthSettings:
     if sensor_key is not None and len(sensor_key) < MIN_SENSOR_KEY_LENGTH:
         raise ValueError(f"SENSOR_API_KEY debe tener al menos {MIN_SENSOR_KEY_LENGTH} caracteres")
 
-    google_redirect_uri = _optional("GOOGLE_REDIRECT_URI")
-    if google_redirect_uri is not None:
-        try:
-            parsed_redirect_uri = urlsplit(google_redirect_uri)
-            redirect_host = parsed_redirect_uri.hostname
-            _ = parsed_redirect_uri.port
-        except ValueError as error:
-            raise ValueError("GOOGLE_REDIRECT_URI no es una URL válida") from error
-        local_http = parsed_redirect_uri.scheme == "http" and redirect_host in (
-            "localhost",
-            "127.0.0.1",
-            "::1",
-        )
-        if (
-            (parsed_redirect_uri.scheme != "https" and not local_http)
-            or not redirect_host
-            or parsed_redirect_uri.username is not None
-            or parsed_redirect_uri.password is not None
-            or parsed_redirect_uri.path != "/auth/google/callback"
-            or parsed_redirect_uri.query
-            or parsed_redirect_uri.fragment
-        ):
-            raise ValueError(
-                "GOOGLE_REDIRECT_URI debe usar HTTPS (HTTP solo en localhost) "
-                "y terminar exactamente en /auth/google/callback"
-            )
-
     cookie_secure = _flag("AUTH_COOKIE_SECURE", False)
     if not cookie_secure and any(
         urlsplit(origin).hostname not in ("localhost", "127.0.0.1", "::1") for origin in origins
@@ -135,9 +100,5 @@ def load_settings() -> AuthSettings:
         session_ttl_hours=ttl,
         allowed_origins=origins,
         allow_registration=_flag("AUTH_ALLOW_REGISTRATION", False),
-        allow_google_registration=_flag("AUTH_ALLOW_GOOGLE_REGISTRATION", False),
         sensor_api_key=sensor_key,
-        google_client_id=_optional("GOOGLE_CLIENT_ID"),
-        google_client_secret=_optional("GOOGLE_CLIENT_SECRET"),
-        google_redirect_uri=google_redirect_uri,
     )

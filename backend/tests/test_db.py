@@ -430,7 +430,7 @@ class PersistenceTests(unittest.TestCase):
         user = User(
             username="action-admin",
             email="action-admin@example.test",
-            password_hash=None,
+            password_hash="!",
             role="admin",
         )
         self.session.add(user)
