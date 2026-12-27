@@ -1,4 +1,4 @@
-"""Contratos y componentes del servidor MCP de contención."""
+"""Contención de hosts: contratos, firma, ejecución y ciclo de vida de las acciones."""
 
 from .contracts import ActionCommand, ActionCommandType, SignedActionCommand
 from .actions import (

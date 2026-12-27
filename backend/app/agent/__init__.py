@@ -1,4 +1,4 @@
-"""Orquestador LangGraph: de una alerta validada a una decisión del Policy Engine."""
+"""Orquestador LangGraph: convierte una alerta en una decisión del motor de políticas."""
 
 from .config import AgentConfig
 from .graph import AlertAgent, build_graph

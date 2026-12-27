@@ -1,4 +1,4 @@
-"""Modelos tipados del motor de políticas"""
+"""Modelos de entrada, configuración y salida del motor de políticas."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from enum import StrEnum
 
 
 class DecisionType(StrEnum):
+    """Grado de autorización que el motor concede a una propuesta."""
+
     AUTONOMOUS = "autonomous"
     APPROVAL_REQUIRED = "approval_required"
     LOG_ONLY = "log_only"
@@ -16,7 +18,11 @@ class DecisionType(StrEnum):
 
 @dataclass(frozen=True)
 class ActionProposal:
-    """Propuesta sin efectos secundarios; el motor solo la valida"""
+    """Solicitud de contención pendiente de evaluar.
+
+    ``host_exists`` y ``host_protected`` proceden del inventario y ``anomaly_score``, del
+    sensor. El modelo de lenguaje solo aporta la confianza y el TTL.
+    """
 
     action: str
     host_id: str
@@ -30,6 +36,12 @@ class ActionProposal:
 
 @dataclass(frozen=True)
 class PolicyConfig:
+    """Límites y umbrales de la política de contención.
+
+    ``protected_hosts`` complementa la protección marcada en el inventario: basta con
+    que una de las dos fuentes proteja al host para impedir su aislamiento.
+    """
+
     protected_hosts: frozenset[str] = field(
         default_factory=lambda: frozenset(
             {"gateway", "dns", "backend", "sensor"})

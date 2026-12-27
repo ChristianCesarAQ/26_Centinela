@@ -1,4 +1,9 @@
-"""Servidor MCP para ejecutar acciones ya autorizadas y persistidas"""
+"""Servidor MCP que expone la ejecución de contenciones previamente autorizadas.
+
+La herramienta recibe referencias (decisión, nonce y firma), nunca un objetivo. El
+comando se reconstruye desde PostgreSQL, de modo que un cliente no puede redirigir
+la contención hacia otro host.
+"""
 
 from __future__ import annotations
 
@@ -36,6 +41,10 @@ def _pending_command(
     nonce: str,
     signature: str,
 ) -> SignedActionCommand:
+    """Reconstruye, a partir de los datos persistidos, el comando que se firmó.
+
+    Cualquier diferencia con el original invalida la firma en la verificación.
+    """
     action = session.scalar(
         select(Action)
         .join(PolicyDecision, PolicyDecision.decision_id == Action.decision_id)

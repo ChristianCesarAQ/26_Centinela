@@ -1,4 +1,4 @@
-"""Firma y verificación ECDSA P-256 de comandos MCP"""
+"""Firma y verificación ECDSA P-256 de los comandos de contención."""
 
 from __future__ import annotations
 
@@ -16,11 +16,16 @@ from .contracts import ActionCommand, SignedActionCommand
 
 
 class InvalidCommandSignature(ValueError):
-    """La firma no coincide con el comando recibido."""
+    """La firma está mal formada o no corresponde al comando recibido."""
 
 
 class CommandSigner:
-    """Firma con ECDSA P-256 usando claves PEM externas"""
+    """Firma y verifica comandos con claves PEM externas al código.
+
+    Con la clave pública basta para verificar, lo que permite desplegar un verificador
+    sin capacidad de emitir comandos. Si solo se aporta la privada, la pública se deriva
+    de ella.
+    """
 
     def __init__(
         self,
@@ -81,6 +86,11 @@ class CommandSigner:
 
     @staticmethod
     def _payload(command: ActionCommand) -> bytes:
+        """Representación canónica del comando: mismos datos, mismos bytes.
+
+        El orden de las claves y los separadores son fijos porque la firma cubre bytes;
+        alterar este formato invalida las firmas ya emitidas.
+        """
         payload = json.dumps(
             command.model_dump(mode="json"),
             sort_keys=True,

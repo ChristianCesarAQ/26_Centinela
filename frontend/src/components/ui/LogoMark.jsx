@@ -1,4 +1,4 @@
-// Marca de Centinela-IA: un escudo con un punto de vigilancia al centro.
+// Isotipo de Centinela-IA. Es decorativo y se oculta a las tecnologías de asistencia.
 export function LogoMark({ className = "h-6 w-6" }) {
   return (
     <svg viewBox="0 0 32 32" className={className} fill="none" aria-hidden="true">

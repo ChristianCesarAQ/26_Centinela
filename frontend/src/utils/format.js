@@ -1,22 +1,22 @@
-// Puntaje 0.91 -> "0,91"; sin dato -> "—"
+// 0.91 -> "0,91"; sin valor -> "—"
 export function formatScore(score) {
   if (score == null) return "—";
   return score.toFixed(2).replace(".", ",");
 }
 
-// "a1b2c3d4-0000-4000-8000-000000000001" -> "a1b2c3d4". Los ids de ejemplo ("A-104") quedan igual.
+// Abrevia un UUID a su primer bloque. Los identificadores cortos no se modifican.
 export function formatAlertId(id) {
   return id.length > 12 ? id.slice(0, 8) : id;
 }
 
-// 1800 segundos -> "30:00"
+// 1800 -> "30:00"
 export function formatCountdown(totalSeconds) {
   const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
   const seconds = String(totalSeconds % 60).padStart(2, "0");
   return `${minutes}:${seconds}`;
 }
 
-// 1.4 -> "1,4", 2140 -> "2140"
+// 1.4 -> "1,4"; 2140 -> "2140"
 export function formatNumber(value) {
   return value.toLocaleString("es-ES", { maximumFractionDigits: 2, useGrouping: false });
 }

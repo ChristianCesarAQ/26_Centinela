@@ -8,8 +8,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
-# models/ no se versiona: el modelo se entrena aquí desde el baseline versionado
-# (data/baseline.jsonl), con la misma versión de scikit-learn que lo carga.
+# El modelo se entrena al construir la imagen, a partir de la línea base versionada. Así
+# se genera con la misma versión de scikit-learn que lo carga y no es necesario
+# distribuir un binario serializado.
 RUN python train_model.py
 
 ENV PYTHONUNBUFFERED=1

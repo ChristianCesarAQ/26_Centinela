@@ -1,4 +1,4 @@
-"""Pruebas de la entrada HTTP de alertas, sin base de datos ni modelo"""
+"""Pruebas de la ingesta HTTP de alertas, sin base de datos ni modelo."""
 
 import json
 import unittest
@@ -49,7 +49,7 @@ class AlertEndpointTests(unittest.TestCase):
         self.client = TestClient(main.app)
 
     def test_iso_dates_in_json_pass_the_contract(self):
-        # Llega hasta la base de datos, que en esta prueba no está disponible.
+        # Superar la validación conduce a la base de datos, aquí no disponible.
         response = self.client.post("/alerts", content=json.dumps(payload()))
         self.assertEqual(response.status_code, 503)
         self.get_engine.assert_called_once()

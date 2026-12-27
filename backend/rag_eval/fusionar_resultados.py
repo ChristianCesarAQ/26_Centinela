@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 """
-fusionar_resultados.py
-======================
 Evalúa la búsqueda híbrida (léxica + semántica) a partir del JSON que genera
 comparar_embeddings.py, sin volver a ejecutar los modelos.
 
@@ -28,9 +26,9 @@ import sys
 from math import comb
 from pathlib import Path
 
-# Combinaciones planteadas ANTES de ver los resultados (hipótesis principal)
-# y combinaciones exploratorias (se reportan, pero elegir la mejor entre muchas
-# infla el resultado).
+# Las combinaciones planteadas se fijaron antes de conocer los resultados y constituyen la
+# hipótesis principal. Las exploratorias se informan por transparencia, pero no deben
+# usarse para elegir: seleccionar la mejor entre muchas sobrestima su calidad.
 PLANTEADAS = [("lexico", "minilm-multi"), ("lexico", "e5-multi")]
 EXPLORATORIAS = [("minilm-multi", "e5-multi"), ("lexico", "minilm-multi", "e5-multi")]
 SEMANTICOS = ("minilm-multi", "e5-multi", "minilm-en")
@@ -58,7 +56,7 @@ def normalizar(ranking: list[dict]) -> dict[str, float]:
 
 
 def fusionar(rankings: list[list[dict]], metodo: str, k: int) -> tuple[list[str], bool]:
-    """Devuelve el orden fusionado de documentos y si hubo empate en el primer puesto."""
+    """Devuelve los documentos en orden fusionado e indica si hubo empate en cabeza."""
     docs = [r["doc"] for r in rankings[0]]
     normas = [normalizar(rk) for rk in rankings]
     combsum = {d: sum(n[d] for n in normas) / len(normas) for d in docs}
@@ -93,7 +91,7 @@ def evaluar(orden_por_consulta: dict[str, list[str]], consultas: list[dict]) -> 
 
 
 def mcnemar(a: set[str], b: set[str]) -> tuple[int, int, float]:
-    """Consultas que acierta A y no B (gana), al revés (pierde), y p exacto bilateral."""
+    """Prueba exacta de McNemar bilateral: aciertos exclusivos de A, de B y valor p."""
     gana, pierde = len(a - b), len(b - a)
     n = gana + pierde
     if n == 0:
@@ -103,8 +101,10 @@ def mcnemar(a: set[str], b: set[str]) -> tuple[int, int, float]:
 
 
 def umbral_hibrido(orden: dict[str, list[str]], ev: dict, consultas: list[dict], sem: dict) -> dict:
-    """Comprueba si la similitud SEMÁNTICA del primer documento fusionado separa
-    los aciertos de las consultas sin respuesta (para descartar contexto)."""
+    """Evalúa si un umbral semántico distingue los aciertos de las consultas sin respuesta.
+
+    De ello depende poder descartar el contexto cuando no existe un precedente.
+    """
     sim = {q: {r["doc"]: r["similitud"] for r in rk} for q, rk in sem.items()}
     aciertos = [sim[c["id"]][orden[c["id"]][0]] for c in consultas if c["id"] in ev["aciertos"]]
     negativas = [sim[c["id"]][orden[c["id"]][0]] for c in consultas if not c["relevantes"]]
@@ -145,7 +145,7 @@ def main() -> None:
                     "umbral": umbral_hibrido(orden, ev, consultas, rankings[semantico]) if semantico else None,
                 })
 
-    # ---- Consola (sin tildes: la consola de Windows muestra mal el UTF-8) ----
+    # La consola omite las tildes por compatibilidad con terminales sin UTF-8.
     print(f"Estrategia: {args.estrategia} | RRF k={args.k} | {len(pos)} consultas con respuesta\n")
     print(f"{'sistema':<38} {'metodo':<8} {'Hit@1':>6} {'Hit@3':>6} {'MRR':>5}  comparacion")
     for s, ev in individuales.items():

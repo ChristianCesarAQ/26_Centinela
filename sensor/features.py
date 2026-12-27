@@ -1,6 +1,8 @@
-"""
-Agrega por IP de origen los paquetes recibidos durante una ventana deslizante.
-Cada segundo emite los seis atributos calculados sobre los últimos 10 segundos
+"""Extracción de características de tráfico mediante ventanas deslizantes.
+
+Los paquetes se agrupan por IP de origen y, a cada paso, se emiten los atributos de la
+ventana. Los contadores se actualizan al entrar y salir cada paquete, de modo que
+el coste no depende de recorrer la ventana completa.
 """
 
 import threading
@@ -13,7 +15,11 @@ SLIDE_SECONDS = 1
 
 
 class FlowWindow:
-    """Mantiene las estadísticas de una IP origen dentro de una ventana móvil"""
+    """Estadísticas de una IP de origen, globales y desglosadas por destino.
+
+    Las globales alimentan al detector. El desglose aporta a cada alerta la evidencia
+    correspondiente al equipo afectado.
+    """
 
     def __init__(self):
         self._packets = deque()
@@ -41,9 +47,9 @@ class FlowWindow:
         if packet.haslayer(TCP):
             dst_port = packet[TCP].dport
             flags = packet[TCP].flags
-            # SYN sin ACK: intento de iniciar una conexión.
+            # 0x02 es SYN y 0x10 es ACK. SYN sin ACK solicita una conexión; ambos
+            # juntos indican que el destino la acepta.
             is_syn = bool(flags & 0x02 and not flags & 0x10)
-            # SYN con ACK: respuesta a un intento de conexión.
             is_synack = bool(flags & 0x02 and flags & 0x10)
 
         packet_size = len(packet)
@@ -69,7 +75,11 @@ class FlowWindow:
             self._target_synack[dst_ip] += is_synack
 
     def expire_before(self, cutoff):
-        """Retira paquetes anteriores al inicio de la ventana activa"""
+        """Descuenta los paquetes anteriores a ``cutoff``.
+
+        Las entradas que llegan a cero se eliminan: el número de claves es el recuento de
+        puertos y destinos distintos, y conservarlas lo falsearía.
+        """
         while self._packets and self._packets[0][0] < cutoff:
             _, packet_size, dst_ip, dst_port, is_syn, is_synack = (
                 self._packets.popleft()
@@ -105,10 +115,11 @@ class FlowWindow:
                 del self._target_ports[dst_ip]
 
     def to_vector(self):
+        """Devuelve los atributos globales que evalúa el detector."""
         mean_pkt_size = self.total_bytes / self.pkt_count if self.pkt_count else 0.0
 
-        # Si no hubo ningún SYN-ACK, se reporta el conteo de SYN tal cual,
-        # para no dividir entre cero (muchos SYN, casi ningún SYN-ACK)
+        # Sin SYN-ACK el cociente no está definido. Se usa el número de SYN, que equivale
+        # a suponer una única respuesta y crece con los intentos sin contestar.
         syn_ack_ratio = (
             self.syn_count /
             self.synack_count if self.synack_count else float(self.syn_count)
@@ -123,7 +134,7 @@ class FlowWindow:
         }
 
     def to_target_vectors(self):
-        """Devuelve evidencia separada por destino, manteniendo el score por origen."""
+        """Devuelve los mismos atributos calculados para cada destino por separado."""
         target_vectors = {}
         for dst_ip, pkt_count in self._target_packets.items():
             syn_count = self._target_syn[dst_ip]
@@ -145,8 +156,10 @@ class FlowWindow:
 
 
 class FlowAggregator:
-    """
-    Mantiene una ventana móvil por IP origen y emite sus vectores periódicamente
+    """Mantiene una ventana por IP de origen y publica sus atributos periódicamente.
+
+    La captura y la emisión se ejecutan en hilos distintos y comparten las ventanas bajo
+    un mismo bloqueo.
     """
 
     def __init__(
@@ -218,7 +231,10 @@ class FlowAggregator:
                     else:
                         del self._windows[src_ip]
 
+            # La notificación se realiza fuera del bloqueo para que la puntuación del
+            # modelo no detenga la captura de paquetes.
             for src_ip, vector, target_vectors in updates:
                 self.on_window_update(src_ip, vector, target_vectors)
         finally:
+            # Un error en el receptor no debe interrumpir los ciclos siguientes.
             self._schedule_flush()

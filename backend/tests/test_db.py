@@ -1,4 +1,4 @@
-"""Pruebas de persistencia. Requieren PostgreSQL con migraciones aplicadas."""
+"""Pruebas de persistencia; requieren PostgreSQL con las migraciones aplicadas."""
 
 import json
 import os
@@ -79,7 +79,7 @@ class HighConfidenceModel:
 
 
 class ScriptedModel:
-    """Devuelve cada respuesta en orden; una función se ejecuta antes de responder."""
+    """Modelo simulado que entrega respuestas en orden; las invocables se ejecutan antes."""
 
     def __init__(self, *answers, before=None):
         self.answers = list(answers)
@@ -99,7 +99,7 @@ VALID_ANSWER = json.dumps({
     "rationale": "Escaneo de puertos.",
 })
 
-# RAG disponible pero sin precedentes: la confianza no se limita.
+# RAG operativo y sin precedentes: a diferencia de un RAG caído, no limita la confianza.
 EMPTY_KB = SimpleNamespace(
     search=lambda query, top_k: SimpleNamespace(query=query, relevant=False, results=[]))
 
@@ -546,7 +546,7 @@ class PersistenceTests(unittest.TestCase):
         self.session.flush()
 
     def _agent(self):
-        # Reloj lejano: las decisiones reales de la base local no entran en la ventana.
+        # Una fecha lejana excluye del límite horario las decisiones ya existentes.
         clock = lambda: FUTURE
         return AlertAgent(AgentDependencies(
             retriever=NoContextRetriever(),
@@ -592,7 +592,7 @@ class PersistenceTests(unittest.TestCase):
         for index in range(4):
             self._register_host(f"172.31.8.{index + 1}", f"cliente-{index}")
         decisions = [
-            # Un agente nuevo por alerta, igual que POST /alerts.
+            # Cada alerta usa un agente nuevo, como hace POST /alerts.
             self._process(self._agent(), f"172.31.8.{index + 1}")[0].decision_type
             for index in range(4)
         ]
@@ -647,10 +647,10 @@ class PersistenceTests(unittest.TestCase):
 
     def _client(self, model=None, config_error=None, kb=None, signer_error=None,
                 quarantine=None):
-        """POST /alerts sobre la conexión de la prueba, que se revierte al terminar.
+        """Cliente HTTP que opera sobre la conexión de la prueba, revertida al terminar.
 
-        Sin `kb` no hay RAG y como mucho se pide aprobación. `quarantine` sustituye
-        al adaptador de contención, que por defecto es el simulado.
+        Sin ``kb`` el agente funciona en modo degradado y, como máximo, solicita
+        aprobación. ``quarantine`` sustituye al adaptador de contención simulado.
         """
         self.endpoint_sessions = []
 
@@ -667,9 +667,9 @@ class PersistenceTests(unittest.TestCase):
             mock.patch.object(
                 main.CommandSigner, "from_env",
                 return_value=make_signer(), side_effect=signer_error),
-            # Nunca Docker real, aunque el entorno pida MCP_DRY_RUN=false.
+            # Impide la contención real aunque el entorno defina MCP_DRY_RUN=false.
             mock.patch.dict(os.environ, {"MCP_DRY_RUN": "true"}),
-            # Reloj lejano: las decisiones reales de la base local no ocupan el cupo.
+            # Una fecha lejana excluye del límite horario las decisiones ya existentes.
             mock.patch.object(
                 main, "PostgreSQLPolicyEvaluator",
                 lambda session: PostgreSQLPolicyEvaluator(session, clock=lambda: FUTURE)),

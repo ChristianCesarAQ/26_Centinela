@@ -23,8 +23,8 @@ function DisabledButton({ children }) {
   );
 }
 
-// "state" viene de useAuthConfig(). Si el servidor no tiene credenciales de
-// Google, el botón queda deshabilitado y se explica por qué: no se finge que funciona.
+// Acceso con Google según el estado que devuelve useAuthConfig(). Si el proveedor no está
+// configurado, el botón se muestra deshabilitado junto con el motivo.
 export function GoogleAccess({ state }) {
   if (state.status === "loading") {
     return <DisabledButton>Comprobando acceso con Google…</DisabledButton>;
@@ -53,7 +53,8 @@ export function GoogleAccess({ state }) {
     );
   }
 
-  // Navegación completa (no fetch): Google redirige de vuelta al backend.
+  // Requiere una navegación completa: OAuth encadena redirecciones entre dominios que
+  // fetch no puede completar.
   return (
     <a href={apiClient.auth.googleLoginUrl()} className={`${buttonBase} hover:bg-surface-2`}>
       <GoogleLogo />

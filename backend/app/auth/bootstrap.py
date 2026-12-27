@@ -1,8 +1,8 @@
-"""Crea el primer administrador desde variables de entorno (idempotente).
+"""Crea el primer administrador a partir de variables de entorno.
 
-entrypoint.sh lo ejecuta tras las migraciones. Si ya existe un admin no hace
-nada. La contraseña nunca se imprime. Quita BOOTSTRAP_ADMIN_PASSWORD del .env
-después del primer arranque.
+Resuelve el acceso inicial sin credenciales por defecto. entrypoint.sh lo ejecuta en
+cada arranque y no tiene efecto si ya existe un administrador. Una vez creado, conviene
+retirar BOOTSTRAP_ADMIN_PASSWORD del entorno.
 """
 
 from __future__ import annotations

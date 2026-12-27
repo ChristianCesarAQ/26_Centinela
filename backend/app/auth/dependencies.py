@@ -1,4 +1,4 @@
-"""Dependencias de FastAPI: usuario, rol, CSRF y credencial del sensor."""
+"""Controles de acceso de la API: sesión, rol, CSRF y credencial del sensor."""
 
 from __future__ import annotations
 
@@ -33,7 +33,11 @@ def _unauthorized() -> HTTPException:
 
 
 def check_origin(request: Request) -> None:
-    """Un navegador siempre envía Origin en peticiones que modifican datos."""
+    """Rechaza peticiones emitidas por un sitio no autorizado.
+
+    Los navegadores incluyen ``Origin`` en las peticiones que modifican datos. Su
+    ausencia indica un cliente de otro tipo, ajeno a los ataques CSRF.
+    """
     origin = request.headers.get("origin")
     if origin is None:
         return
@@ -42,21 +46,24 @@ def check_origin(request: Request) -> None:
 
 
 def require_user(request: Request) -> AuthUser:
+    """Exige una sesión vigente de un usuario activo."""
     token = request.cookies.get(COOKIE_NAME)
     if not token:
         raise _unauthorized()
-    # Sesión propia y corta: las rutas operativas usan session.begin() y
-    # fallarían si compartieran una sesión que ya inició una transacción.
+    # Usa una sesión de base de datos propia: las rutas abren la suya con
+    # session.begin(), que falla si ya existe una transacción iniciada.
     with Session(get_engine()) as db, db.begin():
         row = find_active_session(db, token)
         if row is None:
             raise _unauthorized()
         user = db.get(User, row.user_id)
-        # El rol y el estado se leen en cada petición: desactivar un usuario
-        # o cambiarle el rol surte efecto de inmediato.
+        # El rol y el estado se consultan en cada petición para que revocar un permiso
+        # o desactivar una cuenta tenga efecto inmediato.
         if user is None or not user.is_active:
             raise _unauthorized()
         now = datetime.now(timezone.utc)
+        # Se actualiza como máximo cada cinco minutos: el panel consulta la API de forma
+        # periódica y una escritura por petición no aportaría información útil.
         if now - row.last_seen_at > timedelta(minutes=5):
             row.last_seen_at = now
         return AuthUser(
@@ -77,6 +84,7 @@ def require_admin(user: AuthUser = Depends(require_user)) -> AuthUser:
 
 
 def require_csrf(request: Request, user: AuthUser = Depends(require_user)) -> AuthUser:
+    """Exige, además de la sesión, un origen autorizado y el token CSRF asociado."""
     check_origin(request)
     sent = request.headers.get("x-csrf-token", "")
     if not hmac.compare_digest(sent.encode(), user.csrf_token.encode()):
@@ -91,7 +99,11 @@ def require_admin_csrf(user: AuthUser = Depends(require_csrf)) -> AuthUser:
 
 
 def require_sensor(x_sensor_key: str | None = Header(default=None)) -> None:
-    """Autenticación de servicio para POST /alerts (secreto compartido interno)."""
+    """Autentica al sensor mediante un secreto compartido.
+
+    Sin una clave válida configurada se rechazan todas las peticiones: la falta de
+    configuración nunca equivale a acceso libre.
+    """
     try:
         expected = load_settings().sensor_api_key
     except ValueError:

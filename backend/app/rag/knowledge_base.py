@@ -1,16 +1,15 @@
-"""Base de conocimiento de Centinela-IA: búsqueda híbrida semántica + léxica.
+"""Base de conocimiento con búsqueda híbrida, semántica y léxica.
 
-Flujo de una consulta (decidido con la evaluación de rag_eval/):
-  1. Se busca por fragmentos (secciones) en dos índices:
-       - semántico: Chroma con distancia coseno y el modelo multilingüe;
-       - léxico: TF-IDF sobre los mismos fragmentos.
-  2. Cada documento toma la similitud de su mejor fragmento en cada índice.
-  3. Los dos rankings de documentos se fusionan con RRF (ver fusion.py).
-  4. Se devuelven los top_k documentos COMPLETOS: se busca por secciones pequeñas,
-     pero el agente recibe el incidente o la política entera. Así, si la búsqueda
-     elige una sección equivocada de un documento correcto, el agente igual ve la
-     sección que importa.
-  5. Se descartan los documentos cuya similitud semántica no llega al umbral.
+La búsqueda semántica reconoce descripciones equivalentes; la léxica, términos técnicos
+exactos. Cada consulta sigue estos pasos:
+
+  1. Se comparan los fragmentos en ambos índices: ChromaDB con distancia coseno y TF-IDF.
+  2. Cada documento adopta la similitud de su mejor fragmento en cada índice.
+  3. Los dos rankings se combinan mediante RRF (ver fusion.py).
+  4. De los ``top_k`` primeros se excluyen los que no alcanzan el umbral semántico.
+
+Se busca por secciones, pero se devuelven documentos completos: el agente dispone del
+incidente íntegro aunque la coincidencia se produjera en una sección secundaria.
 """
 
 from __future__ import annotations
@@ -33,7 +32,8 @@ from .fusion import rrf_fuse
 from .lexical import TfidfIndex
 from .store import DocumentStore
 
-os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")  # antes de importar chromadb
+# ChromaDB lee esta variable al importarse, por lo que debe definirse antes.
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
 
 import chromadb  # noqa: E402
 from chromadb.config import Settings  # noqa: E402
@@ -41,23 +41,25 @@ from chromadb.errors import NotFoundError  # noqa: E402
 
 log = logging.getLogger(__name__)
 
-MAX_CANDIDATES = 200  # fragmentos que se piden a Chroma por consulta
-ADD_BATCH = 1000      # fragmentos por llamada a Chroma al indexar
+MAX_CANDIDATES = 200  # fragmentos solicitados a ChromaDB en cada consulta
+ADD_BATCH = 1000      # fragmentos enviados a ChromaDB en cada lote de indexación
 
 
 class Embedder(Protocol):
+    """Modelo de embeddings; ``max_tokens`` es None si no tiene límite conocido."""
+
     name: str
     max_tokens: int | None
 
     def encode(self, texts: list[str]) -> np.ndarray:
-        """Vectores normalizados, uno por texto."""
+        """Devuelve un vector normalizado por cada texto."""
 
     def count_tokens(self, text: str) -> int | None: ...
 
 
 class SentenceTransformerEmbedder:
     def __init__(self, model_name: str) -> None:
-        from sentence_transformers import SentenceTransformer  # import diferido: carga PyTorch
+        from sentence_transformers import SentenceTransformer  # diferido: carga PyTorch
 
         try:
             from transformers.utils import logging as hf_logging
@@ -70,7 +72,8 @@ class SentenceTransformerEmbedder:
         self.max_tokens = self.model.max_seq_length
 
     def encode(self, texts: list[str]) -> np.ndarray:
-        # prompt="" evita que el modelo aplique un prefijo configurado por defecto.
+        # prompt="" anula el prefijo que algunos modelos añaden por defecto y que
+        # alteraría los vectores respecto a la evaluación.
         return self.model.encode(
             list(texts), prompt="", batch_size=16, normalize_embeddings=True,
             convert_to_numpy=True, show_progress_bar=False,
@@ -85,6 +88,8 @@ class SentenceTransformerEmbedder:
 
 @dataclass
 class Hit:
+    """Documento recuperado, con las señales que explican su posición."""
+
     doc_id: str
     title: str
     kind: str
@@ -93,8 +98,8 @@ class Hit:
     rrf_score: float
     semantic_similarity: float | None
     lexical_similarity: float | None
-    semantic_section: str | None   # sección más parecida según el modelo
-    lexical_section: str | None    # sección con más palabras en común (None si no hay ninguna)
+    semantic_section: str | None   # sección más próxima en significado
+    lexical_section: str | None    # sección con más términos en común, si existe
     text: str                      # documento completo
 
 
@@ -102,9 +107,9 @@ class Hit:
 class SearchResult:
     query: str
     threshold: float
-    relevant: bool          # hay al menos un documento sobre el umbral
-    results: list[Hit]      # documentos que se le pasan al agente
-    discarded: list[Hit]    # top_k que no llegaron al umbral (para transparencia)
+    relevant: bool          # al menos un documento supera el umbral
+    results: list[Hit]      # documentos que recibe el agente
+    discarded: list[Hit]    # candidatos bajo el umbral; se exponen para el diagnóstico
     elapsed_ms: float
 
     def to_dict(self) -> dict:
@@ -116,6 +121,12 @@ def _round(x: float | None) -> float | None:
 
 
 class KnowledgeBase:
+    """Mantiene sincronizados el corpus en disco y los índices semántico y léxico.
+
+    Un bloqueo reentrante evita que una consulta observe un índice a medio reconstruir
+    mientras se modifica un documento.
+    """
+
     def __init__(self, config: RagConfig, embedder: Embedder | None = None, client=None) -> None:
         t0 = time.perf_counter()
         self.config = config
@@ -146,7 +157,6 @@ class KnowledgeBase:
         self.lexical = TfidfIndex([f.text for f in self.fragments])
         self.over_window = self._check_lengths()
 
-    # ---------------------------------------------------------------- índice
     @staticmethod
     def _make_client(config: RagConfig):
         settings = Settings(anonymized_telemetry=False)
@@ -156,12 +166,11 @@ class KnowledgeBase:
         return chromadb.PersistentClient(path=str(config.chroma_dir), settings=settings)
 
     def _fingerprint(self) -> str:
-        """Huella del contenido indexado: modelo + forma de fragmentar + fragmentos.
+        """Identifica el contenido indexado: modelo, fragmentación y fragmentos.
 
-        Si cambia cualquiera de los tres, el índice guardado ya no sirve. En
-        particular, consultar con un modelo distinto al que indexó no da error
-        (todos producen vectores de 384 dimensiones) pero devuelve resultados
-        sin sentido: la huella lo impide.
+        Permite detectar un índice persistido que ya no corresponde. El caso más grave es
+        el cambio de modelo: si ambos producen vectores de igual dimensión, la consulta no
+        falla, pero sus resultados carecen de sentido.
         """
         payload = json.dumps(
             {"model": self.embedder.name, "chunker": CHUNKER_VERSION,
@@ -171,7 +180,7 @@ class KnowledgeBase:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
     def _sync_collection(self, force: bool = False):
-        """Reutiliza el índice guardado si coincide la huella; si no, lo reconstruye."""
+        """Reutiliza el índice persistido solo si su huella y su tamaño coinciden."""
         name = self.config.collection
         try:
             collection = self.client.get_collection(name, embedding_function=None)
@@ -190,7 +199,7 @@ class KnowledgeBase:
 
         collection = self.client.create_collection(
             name,
-            embedding_function=None,  # los vectores los calcula este módulo, no Chroma
+            embedding_function=None,  # los vectores se calculan aquí, no en ChromaDB
             configuration={"hnsw": {"space": "cosine"}},  # distancia = 1 - similitud coseno
             metadata={"fingerprint": self.fingerprint, "model": self.embedder.name, "chunker": CHUNKER_VERSION},
         )
@@ -208,12 +217,12 @@ class KnowledgeBase:
     def _metadata(self, fragment: Fragment) -> dict:
         doc = self.documents[fragment.doc_id]
         meta = {"doc_id": fragment.doc_id, "section": fragment.section, "kind": doc.kind, "title": doc.title}
-        if doc.date:  # Chroma no acepta None en los metadatos
+        if doc.date:  # ChromaDB no admite None en los metadatos
             meta["date"] = doc.date
         return meta
 
     def _check_lengths(self) -> list[dict]:
-        """Fragmentos más largos que la ventana del modelo: su final no influye en la búsqueda."""
+        """Detecta fragmentos cuyo final queda fuera de la ventana y no influye en la búsqueda."""
         if not self.embedder.max_tokens:
             return []
         over = []
@@ -228,13 +237,12 @@ class KnowledgeBase:
             )
         return over
 
-    # ---------------------------------------------------------------- búsqueda
     def rank(self, query: str) -> list[Hit]:
+        """Ordena todos los documentos por relevancia, sin aplicar el umbral."""
         with self._lock:
             return self._rank(query)
 
     def _rank(self, query: str) -> list[Hit]:
-        """Ranking híbrido de TODOS los documentos para la consulta."""
         vector = self.embedder.encode([query])[0]
         n = min(self.collection.count(), MAX_CANDIDATES)
         res = self.collection.query(
@@ -243,7 +251,7 @@ class KnowledgeBase:
         semantic, semantic_section = {}, {}
         for meta, dist in zip(res["metadatas"][0], res["distances"][0]):
             doc = meta["doc_id"]
-            if doc not in semantic:  # Chroma devuelve del más parecido al menos parecido
+            if doc not in semantic:  # el primero es el mejor: ChromaDB ordena por cercanía
                 semantic[doc] = 1.0 - float(dist)
                 semantic_section[doc] = meta["section"]
 
@@ -269,7 +277,11 @@ class KnowledgeBase:
         return hits
 
     def search(self, query: str, top_k: int | None = None) -> SearchResult:
-        """Los top_k documentos para el agente, separando los que no llegan al umbral."""
+        """Devuelve los documentos más relevantes, separando los que no alcanzan el umbral.
+
+        El umbral se aplica a la similitud semántica porque la puntuación RRF solo refleja
+        posiciones: siempre hay un primer resultado, aunque ninguno sea pertinente.
+        """
         t0 = time.perf_counter()
         keep, drop = [], []
         for hit in self.rank(query)[: top_k or self.config.top_k]:
@@ -341,7 +353,10 @@ class KnowledgeBase:
             self._load_corpus(force_reindex=True)
 
     def _commit(self, rollback) -> None:
-        """Reindexa tras el cambio; si falla, lo deshace en disco y recarga el estado anterior."""
+        """Reconstruye los índices tras un cambio y lo revierte si no es posible.
+
+        Garantiza que el disco y los índices describan siempre el mismo corpus.
+        """
         try:
             self._load_corpus()
         except Exception:

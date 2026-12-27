@@ -1,4 +1,4 @@
-"""Adaptadores de inventario estático y persistido de hosts."""
+"""Adaptadores del inventario de hosts, en memoria y sobre PostgreSQL."""
 
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ from app.db.models import Host
 
 
 class StaticHostInventory:
-    """Traduce la IP de la alerta al nombre que usa el Policy Engine
+    """Inventario en memoria, útil para pruebas y demostraciones.
 
-    Una IP que no está en el inventario se informa como inexistente, así que el
-    Policy Engine rechaza la propuesta. Los hosts protegidos (gateway, dns,
-    backend, sensor) deben figurar con su IP para que la lista protegida aplique.
+    Una IP desconocida se informa como inexistente y el motor de políticas rechaza la
+    propuesta. Los hosts protegidos deben figurar con el nombre que emplea la política;
+    de lo contrario, su lista de protección no los reconocería.
     """
 
     def __init__(
@@ -43,7 +43,7 @@ class StaticHostInventory:
 
 
 class PostgreSQLHostInventory:
-    """Resuelve hosts desde la tabla hosts con la sesión recibida."""
+    """Resuelve hosts registrados mediante la sesión que recibe."""
 
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -53,7 +53,8 @@ class PostgreSQLHostInventory:
         host = self._session.scalar(
             select(Host).where(Host.ip_address == normalized_ip)
         )
-        # save_alert crea el host al verlo: estar en la tabla no prueba que exista.
+        # save_alert inserta cualquier IP que observa, por lo que figurar en la tabla no
+        # acredita al host. Solo el inventario puede marcarlo como registrado.
         if host is None or not host.is_registered:
             return HostInfo(ip=normalized_ip, exists=False)
         return HostInfo(
@@ -66,7 +67,10 @@ class PostgreSQLHostInventory:
 
 
 class PerCallHostInventory:
-    """Abre una sesión por consulta para no retener una conexión durante el modelo."""
+    """Abre una sesión por consulta y la cierra antes de invocar al modelo.
+
+    Evita retener una conexión de base de datos durante la llamada externa.
+    """
 
     def __init__(self, session_factory: Callable[[], Session]) -> None:
         self._session_factory = session_factory

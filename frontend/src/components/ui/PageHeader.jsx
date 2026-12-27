@@ -1,4 +1,3 @@
-// Título y descripción que abren cada sección.
 export function PageHeader({ title, description }) {
   return (
     <header className="mb-5">

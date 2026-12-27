@@ -1,3 +1,9 @@
+"""Operaciones de persistencia sobre alertas, hosts y decisiones.
+
+Ninguna función confirma la transacción; el llamador define qué operaciones forman
+una unidad atómica.
+"""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -24,7 +30,7 @@ from .models import (
 
 
 class UnknownSensorError(LookupError):
-    """El sensor no está registrado (o está inactivo)."""
+    """El sensor no figura en el inventario o está inactivo."""
 
 
 class UnknownAlertError(LookupError):
@@ -32,9 +38,11 @@ class UnknownAlertError(LookupError):
 
 
 class InvalidAlertTransition(ValueError):
-    """La alerta no puede pasar al estado solicitado."""
+    """La transición solicitada no está permitida desde el estado actual."""
 
 
+# Máquina de estados de la alerta: estado actual -> estados alcanzables. Un conjunto
+# vacío identifica un estado final.
 ALERT_TRANSITIONS = {
     "received": {"pending_approval", "approved", "rejected", "logged"},
     "pending_approval": {"approved", "rejected"},
@@ -47,6 +55,10 @@ ALERT_TRANSITIONS = {
 
 
 def upsert_host(session: Session, ip: str, seen_at) -> int:
+    """Registra la actividad de una IP y devuelve su identificador.
+
+    ``last_seen`` nunca retrocede, aunque las alertas lleguen desordenadas.
+    """
     stmt = pg_insert(Host).values(ip_address=ip, first_seen=seen_at, last_seen=seen_at)
     stmt = stmt.on_conflict_do_update(
         index_elements=["ip_address"],
@@ -56,6 +68,7 @@ def upsert_host(session: Session, ip: str, seen_at) -> int:
 
 
 def recent_autonomous_decision_times(session: Session, since: datetime) -> list[datetime]:
+    """Fechas de las decisiones autónomas que computan para el límite horario."""
     return list(session.scalars(
         select(PolicyDecision.evaluated_at).where(
             PolicyDecision.decision_type == "autonomous",
@@ -65,7 +78,12 @@ def recent_autonomous_decision_times(session: Session, since: datetime) -> list[
 
 
 def find_retryable_alert_id(session: Session, alert: AnomalyAlert) -> UUID | None:
-    """Alerta de la misma ventana cuyo análisis falló y sigue sin decisión."""
+    """Busca una alerta equivalente que pueda volver a analizarse.
+
+    Equivale la que comparte sensor, origen, destino y ventana. Solo es reintentable si
+    un análisis falló y continúa en ``received``, es decir, sin una decisión que
+    pudiera duplicarse.
+    """
     failed_analysis = select(AgentAnalysis.analysis_id).where(
         AgentAnalysis.alert_id == Alert.alert_id,
         AgentAnalysis.status == "failed",
@@ -87,9 +105,10 @@ def find_retryable_alert_id(session: Session, alert: AnomalyAlert) -> UUID | Non
 
 
 def save_alert(session: Session, alert: AnomalyAlert) -> bool:
-    """Guarda la alerta y sus características. Devuelve False si ya existía.
+    """Persiste la alerta con sus métricas; devuelve False si ya estaba registrada.
 
-    No hace commit: úsala dentro de `with session.begin():`.
+    La detección de duplicados recae en las restricciones de unicidad y no en una
+    consulta previa, por lo que es segura ante envíos simultáneos.
     """
     sensor_id = session.scalar(
         select(Sensor.sensor_id).where(
@@ -114,7 +133,7 @@ def save_alert(session: Session, alert: AnomalyAlert) -> bool:
             anomaly_score=alert.anomaly_score,
             status="received",
         )
-        .on_conflict_do_nothing()  # mismo alert_id o misma ventana sensor+host
+        .on_conflict_do_nothing()  # mismo UUID, o mismo sensor, origen, destino y ventana
         .returning(Alert.alert_id)
     ).scalar_one_or_none()
 
@@ -144,7 +163,11 @@ def transition_alert(
     reason: str | None = None,
     changed_by: int | None = None,
 ) -> str:
-    """Cambia el estado de una alerta y registra la transición atómicamente."""
+    """Cambia el estado de una alerta y añade la transición a su historial.
+
+    Bloquea la fila para que dos procesos no apliquen transiciones incompatibles sobre
+    el mismo estado de partida.
+    """
     if new_status not in ALERT_TRANSITIONS:
         raise InvalidAlertTransition(f"Estado desconocido: {new_status}")
 

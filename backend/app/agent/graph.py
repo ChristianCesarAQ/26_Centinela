@@ -1,4 +1,4 @@
-"""Grafo LangGraph que procesa una alerta validada hasta la decisión de política
+"""Grafo LangGraph que conduce una alerta hasta la decisión de política.
 
     recibir_alerta ──(inválida / sin inventario)──────────────┐
           │                                                   │
@@ -12,8 +12,10 @@
           │                                                   │
     registrar_resultado ◄─────────────────────────────────────┘
 
-El grafo no ejecuta acciones: termina en la decisión del Policy Engine. La
-única arista que sale de generar_propuesta va a evaluar_politica.
+El grafo no ejecuta acciones: termina en la decisión del motor de políticas. La
+propia topología impone la salvaguarda, porque la única salida de generar_propuesta
+es evaluar_politica. Todos los caminos concluyen en registrar_resultado, de modo que
+los análisis fallidos también dejan constancia.
 """
 
 from __future__ import annotations
@@ -59,7 +61,7 @@ def build_graph(nodes: AlertNodes):
 
 
 def _continue_to(next_node: str) -> Callable[[AgentState], str]:
-    """Un nodo que fija el estado termina el flujo antes de generar una propuesta."""
+    """Desvía al registro final en cuanto un nodo fija un estado terminal."""
 
     def route(state: AgentState) -> str:
         return RECORD if state.get("status") is not None else next_node
@@ -68,7 +70,7 @@ def _continue_to(next_node: str) -> Callable[[AgentState], str]:
 
 
 class AlertAgent:
-    """Punto de entrada: analiza una alerta y devuelve lo que quedó registrado."""
+    """Fachada del grafo: analiza una alerta y devuelve el resultado registrado."""
 
     def __init__(self, deps: AgentDependencies, config: AgentConfig | None = None) -> None:
         self.deps = deps
@@ -87,8 +89,9 @@ class AlertAgent:
 
 
 def _check_degraded_cap(deps: AgentDependencies, config: AgentConfig) -> None:
-    # Si se baja high_confidence_min del Policy Engine sin ajustar el tope, una
-    # alerta analizada sin contexto del RAG podría aislarse de forma autónoma.
+    # Reducir high_confidence_min sin ajustar este tope permitiría aislar de forma
+    # autónoma un host analizado sin contexto. Se detecta al construir el agente, antes
+    # de procesar la primera alerta.
     policy_config = getattr(deps.policy, "config", None)
     if (
         isinstance(policy_config, PolicyConfig)

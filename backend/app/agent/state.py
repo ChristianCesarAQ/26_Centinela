@@ -1,4 +1,4 @@
-"""Estado tipado que recorre el grafo"""
+"""Estado compartido por los nodos del grafo."""
 
 from __future__ import annotations
 
@@ -14,19 +14,19 @@ from .models import AnalysisRecord, AnalysisStatus, HostInfo, LLMAssessment, Ret
 
 
 class AgentState(TypedDict, total=False):
-    # Lo fija AlertAgent.analyze antes de iniciar el grafo.
+    # Entrada: la establece AlertAgent.analyze.
     analysis_id: UUID
     started_at: datetime
-    raw_alert: object  # AnomalyAlert, JSON o dict; recibir_alerta lo valida
+    raw_alert: object  # sin validar: AnomalyAlert, JSON o diccionario
 
-    # Lo agrega cada nodo.
+    # Resultados parciales: cada nodo incorpora los suyos.
     alert: AnomalyAlert
-    host: HostInfo  # endpoint afectado
+    host: HostInfo  # equipo afectado
     context: RetrievedContext
     rag_available: bool
     assessment: LLMAssessment
     proposal: ActionProposal
     decision: PolicyDecision
-    status: AnalysisStatus  # si un nodo la fija antes de evaluar_politica, el flujo termina
-    errors: Annotated[list[str], operator.add]
+    status: AnalysisStatus  # su presencia pone fin al análisis
+    errors: Annotated[list[str], operator.add]  # se acumulan; los demás campos se reemplazan
     record: AnalysisRecord

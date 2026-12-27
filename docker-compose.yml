@@ -1,5 +1,6 @@
 services:
-  # Las IPs de vlan-corp son fijas porque backend/inventory.json las registra.
+  # Las direcciones de vlan-corp son estáticas porque el inventario identifica a cada host
+  # por su IP. Cualquier cambio debe reflejarse en backend/inventory.json.
   client-a:
     image: alpine:3.19
     container_name: client-a
@@ -36,16 +37,17 @@ services:
     build: ./backend
     container_name: backend
     environment:
-      - HF_HUB_OFFLINE=1           # el modelo viene dentro de la imagen: nada se descarga en ejecución
+      - HF_HUB_OFFLINE=1           # el modelo forma parte de la imagen; no se permiten descargas
       - TRANSFORMERS_OFFLINE=1
-      - ANONYMIZED_TELEMETRY=False # Chroma sin telemetría
+      - ANONYMIZED_TELEMETRY=False # desactiva la telemetría de ChromaDB
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
       - POSTGRES_DB=${POSTGRES_DB:-centinela}
       - POSTGRES_USER=${POSTGRES_USER:-centinela}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD antes de iniciar PostgreSQL}
-      # Sin valor: se copian del shell o de .env solo si están definidas.
-      # Una OPENAI_BASE_URL vacía haría que el SDK la use como URL.
+      # Las variables sin valor solo se transmiten si están definidas en el entorno o en
+      # .env. Asignarles una cadena vacía no es equivalente: el SDK de OpenAI
+      # interpretaría una OPENAI_BASE_URL vacía como la dirección del servidor.
       - AGENT_MODEL
       - AGENT_TEMPERATURE
       - AGENT_TIMEOUT_S
@@ -73,9 +75,9 @@ services:
       postgres:
         condition: service_healthy
     volumes:
-      - chroma-data:/app/chroma_data   # índice vectorial persistente entre reinicios
-      - knowledge-data:/app/knowledge  # documentos editables desde la API
-      - ./secrets:/run/secrets:ro      # claves PEM MCP, nunca se versionan
+      - chroma-data:/app/chroma_data   # conserva el índice vectorial entre reinicios
+      - knowledge-data:/app/knowledge  # documentos administrados desde la API
+      - ./secrets:/run/secrets:ro      # claves de firma, excluidas del repositorio
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "8000:8000"
@@ -105,7 +107,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      backend: # aplica las migraciones; antes no existe la tabla actions
+      backend: # aplica las migraciones de las que depende este servicio
         condition: service_healthy
     volumes:
       - ./secrets:/run/secrets:ro
@@ -116,11 +118,11 @@ services:
       vlan-mgmt: {}
       vlan-quarantine: {}
 
-  # Paso único de instalación: genera las claves PEM de MCP en ./secrets.
+  # Tarea de instalación que genera en ./secrets el par de claves de firma:
   #   docker compose run --rm mcp-keygen
   mcp-keygen:
     build: ./backend
-    profiles: [ "setup" ] # solo se ejecuta al pedirlo explícitamente
+    profiles: [ "setup" ] # excluido del arranque normal
     command: python -m app.mcp.keygen /keys
     network_mode: none
     volumes:
@@ -152,14 +154,14 @@ services:
       - SENSOR_ID=${SENSOR_ID:-sensor-lab}
       - SENSOR_API_KEY
     cap_add:
-      #privileged
+      # Capacidades mínimas para capturar paquetes, sin recurrir al modo privileged.
       - NET_ADMIN
       - NET_RAW
 
   attacker:
     build: ./attacker
     container_name: attacker
-    profiles: [ "attack" ] # ataque solo cuando se active el perfil
+    profiles: [ "attack" ] # excluido del arranque normal
     networks:
       vlan-corp:
         ipv4_address: 172.30.0.66
@@ -173,8 +175,8 @@ services:
       - vlan-mgmt
 
 networks:
-  # name fija el nombre real en Docker: sin él Compose antepone el del proyecto y
-  # DockerQuarantineExecutor (backend/app/mcp/execution.py) no encuentra las redes.
+  # El nombre se fija de forma explícita porque Compose antepone el del proyecto, y
+  # DockerQuarantineExecutor (backend/app/mcp/execution.py) localiza las redes por nombre.
   vlan-corp:
     name: vlan-corp
     driver: bridge
@@ -186,13 +188,13 @@ networks:
           gateway: 172.30.0.1
   vlan-quarantine:
     name: vlan-quarantine
-    # macvlan privado: el kernel impide que los hosts aislados se vean entre sí o
-    # alcancen a mcp-worker. En un bridge, enable_icc=false depende de iptables y
-    # no tiene efecto en todos los motores (en OrbStack, por ejemplo).
+    # En modo private, el kernel impide la comunicación entre los hosts aislados y con
+    # mcp-worker. Se descartó un bridge con enable_icc=false porque depende de iptables y
+    # no es efectivo en todos los motores; en OrbStack, por ejemplo, no aísla.
     driver: macvlan
     driver_opts:
       macvlan_mode: private
-    internal: true # un host en cuarentena tampoco debe salir a Internet
+    internal: true # impide también la salida a Internet
   vlan-mgmt:
     driver: bridge
 

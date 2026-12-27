@@ -1,12 +1,13 @@
-"""Nodos del grafo de análisis de alertas
+"""Nodos del grafo de análisis de alertas.
 
-Cada nodo devuelve solo los campos que agrega al estado. Los errores
-esperables (alerta inválida, RAG caído, modelo que falla o responde algo
-malformado) no lanzan excepciones: fijan un estado `failed` o `invalid_input`
-y el grafo salta directo a registrar el resultado, sin propuesta.
+Cada nodo devuelve únicamente los campos que incorpora al estado. Los fallos
+previsibles no se propagan como excepciones: fijan un estado terminal (``failed`` o
+``invalid_input``) que conduce al registro del resultado sin generar una propuesta.
+La indisponibilidad del RAG es la excepción, pues el análisis continúa con la
+confianza limitada.
 
-Los mensajes de error guardan solo el tipo de la excepción: el mensaje de un
-SDK puede incluir datos de la petición o de las credenciales.
+De los errores externos solo se conserva el tipo, porque el mensaje de un SDK puede
+contener datos de la petición o credenciales.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ log = logging.getLogger(__name__)
 
 
 class InvalidAssessment(ValueError):
-    """La respuesta del modelo no cumple el contrato LLMAssessment."""
+    """La respuesta del modelo incumple el contrato o cita fuentes inexistentes."""
 
 
 class AlertNodes:
@@ -46,8 +47,8 @@ class AlertNodes:
         self.config = config
         self.system_prompt = build_system_prompt(config)
 
-    # ------------------------------------------------------------ recibir_alerta
     def receive_alert(self, state: AgentState) -> dict:
+        """Valida la alerta e identifica en el inventario el equipo afectado."""
         raw = state.get("raw_alert")
         try:
             alert = parse_alert(raw)
@@ -70,8 +71,8 @@ class AlertNodes:
             return _failed("El inventario devolvió un host que no corresponde a la alerta", alert=alert)
         return {"alert": alert, "host": host}
 
-    # ------------------------------------------------------------- consultar_rag
     def retrieve_context(self, state: AgentState) -> dict:
+        """Recupera incidentes y políticas relacionados; su ausencia no es terminal."""
         alert = state["alert"]
         query = build_rag_query(alert, self.config)
         try:
@@ -79,7 +80,7 @@ class AlertNodes:
             if not isinstance(context, RetrievedContext):
                 raise TypeError("El RAG devolvió un resultado sin el tipo esperado")
         except Exception as error:
-            # Se sigue sin contexto; generar_propuesta limita la confianza.
+            # El análisis continúa sin contexto; generate_proposal limita la confianza.
             log.warning("RAG no disponible para %s: %s", alert.alert_id, type(error).__name__)
             return {
                 "context": RetrievedContext(query=query, relevant=False),
@@ -88,8 +89,8 @@ class AlertNodes:
             }
         return {"context": context, "rag_available": True}
 
-    # ------------------------------------------------------------------ analizar
     def analyze(self, state: AgentState) -> dict:
+        """Solicita la valoración al modelo y descarta cualquier respuesta no conforme."""
         alert, context = state["alert"], state["context"]
         user_prompt = build_user_prompt(alert, context, state["rag_available"], self.config)
         try:
@@ -105,6 +106,11 @@ class AlertNodes:
         return {"assessment": assessment}
 
     def parse_assessment(self, raw: object, context: RetrievedContext) -> LLMAssessment:
+        """Valida la respuesta y comprueba que los precedentes citados existen.
+
+        Una cita ajena al contexto recuperado invalida la respuesta completa: si la
+        evidencia es inventada, la confianza que la acompaña tampoco es fiable.
+        """
         if not isinstance(raw, str):
             raise InvalidAssessment(f"se esperaba texto y llegó {type(raw).__name__}")
         if len(raw) > self.config.max_response_chars:
@@ -120,15 +126,16 @@ class AlertNodes:
                 "cita precedentes que el RAG no devolvió: " + ", ".join(invented))
         return assessment
 
-    # --------------------------------------------------------- generar_propuesta
     def generate_proposal(self, state: AgentState) -> dict:
+        """Combina la valoración del modelo con datos de fuentes confiables."""
         alert = state["alert"]
         host = state["host"]
         assessment = state["assessment"]
         confidence = assessment.confidence
         if not state["rag_available"]:
             confidence = min(confidence, self.config.degraded_confidence_cap)
-        # El modelo solo aporta confianza y TTL; el resto sale de fuentes confiables.
+        # El contrato fija la acción y el modelo solo gradúa la confianza y el TTL. El
+        # objetivo y su protección proceden del inventario; el score, de la alerta.
         proposal = ActionProposal(
             action=assessment.action,
             host_id=host.name or alert.target_ip,
@@ -141,8 +148,8 @@ class AlertNodes:
         )
         return {"proposal": proposal}
 
-    # ---------------------------------------------------------- evaluar_politica
     def evaluate_policy(self, state: AgentState) -> dict:
+        """Somete la propuesta al motor de políticas; sin su decisión no hay acción."""
         try:
             decision = self.deps.policy.evaluate(state["proposal"])
         except Exception as error:
@@ -152,10 +159,10 @@ class AlertNodes:
             return _failed("El Policy Engine devolvió una decisión sin el tipo esperado")
         return {"decision": decision, "status": AnalysisStatus.COMPLETED}
 
-    # ------------------------------------------------------- registrar_resultado
     def record_result(self, state: AgentState) -> dict:
-        # Si el registro falla la excepción se propaga: un resultado que no quedó
-        # en la bitácora no debe usarse para actuar.
+        """Persiste el resultado, sea cual sea el camino que siguió el análisis."""
+        # A diferencia de los demás nodos, aquí el error se propaga: una decisión que no
+        # quedó registrada no puede auditarse y, por tanto, no debe ejecutarse.
         record = build_record(state, self.deps.clock())
         self.deps.recorder.record(record)
         log.info(
@@ -167,9 +174,10 @@ class AlertNodes:
 
 
 def parse_alert(raw: object) -> AnomalyAlert:
+    """Normaliza las representaciones admitidas de una alerta validando siempre el contrato."""
     if isinstance(raw, AnomalyAlert):
-        # Se vuelve a validar: una instancia creada con model_construct() no pasó
-        # por los validadores del contrato.
+        # El tipo no acredita la validación: model_construct() crea instancias sin
+        # ejecutar los validadores.
         return AnomalyAlert.model_validate(raw.model_dump())
     if isinstance(raw, (str, bytes, bytearray)):
         return AnomalyAlert.model_validate_json(raw)
@@ -179,6 +187,11 @@ def parse_alert(raw: object) -> AnomalyAlert:
 
 
 def build_record(state: AgentState, finished_at: datetime) -> AnalysisRecord:
+    """Consolida el estado final, que puede estar incompleto si el análisis se detuvo.
+
+    Un análisis sin decisión se registra siempre como fallido, aunque su estado indique
+    lo contrario.
+    """
     errors = list(state.get("errors", []))
     status = state.get("status")
     decision = state.get("decision")
@@ -221,7 +234,7 @@ def build_record(state: AgentState, finished_at: datetime) -> AnalysisRecord:
 
 
 def validation_summary(error: ValidationError, limit: int = 5) -> str:
-    """Campos y motivos, sin los valores recibidos."""
+    """Resume los campos inválidos sin reproducir los valores recibidos."""
     parts = [
         f"{'.'.join(str(part) for part in item['loc']) or 'raíz'}: {item['msg']}"
         for item in error.errors(include_url=False, include_input=False)[:limit]

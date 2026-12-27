@@ -1,4 +1,4 @@
-"""Pruebas de configuración de conexión sin requerir un servidor PostgreSQL"""
+"""Pruebas de la configuración de conexión, sin un servidor PostgreSQL."""
 
 import os
 import unittest

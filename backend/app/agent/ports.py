@@ -1,8 +1,8 @@
-"""Puertos del orquestador: lo único que el grafo sabe de los demás módulos
+"""Puertos del orquestador: todo lo que el grafo conoce del exterior.
 
-Cada dependencia externa se recibe con una de estas interfaces. Las
-implementaciones actuales viven en adapters/; cuando exista PostgreSQL basta
-con escribir otro adaptador que cumpla la misma interfaz.
+Las dependencias se inyectan a través de estas interfaces y se implementan en
+``adapters/``. Así, el proveedor del modelo, la base de datos o el RAG pueden
+sustituirse, también por simulaciones en las pruebas, sin modificar el grafo.
 """
 
 from __future__ import annotations
@@ -19,12 +19,12 @@ from .models import AnalysisRecord, HostInfo, RetrievedContext
 
 class ContextRetriever(Protocol):
     def retrieve(self, query: str) -> RetrievedContext:
-        """Incidentes y políticas relacionados con la consulta."""
+        """Recupera incidentes y políticas relacionados con la consulta."""
 
 
 class AssessmentModel(Protocol):
     def complete(self, system_prompt: str, user_prompt: str) -> str:
-        """Texto sin procesar del modelo; el grafo lo valida, no el adaptador."""
+        """Devuelve el texto literal del modelo; validarlo corresponde al grafo."""
 
 
 class PolicyEvaluator(Protocol):
@@ -33,7 +33,7 @@ class PolicyEvaluator(Protocol):
 
 class HostInventory(Protocol):
     def resolve(self, ip: str) -> HostInfo:
-        """Nombre canónico y existencia del host según una fuente confiable."""
+        """Identifica el host según una fuente ajena al modelo y a la alerta."""
 
 
 class AnalysisRecorder(Protocol):

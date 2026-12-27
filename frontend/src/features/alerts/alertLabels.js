@@ -1,6 +1,3 @@
-// Las clases se escriben completas porque Tailwind solo genera las que
-// encuentra tal cual en el código.
-
 export const ALERT_STATUS = {
   received: { label: "Recibida", tone: "muted" },
   pending_approval: { label: "Requiere aprobación", tone: "warn" },
@@ -12,7 +9,8 @@ export const ALERT_STATUS = {
   reverted: { label: "Revertida", tone: "ok" },
 };
 
-// Un estado que no conozcamos se muestra tal cual, en vez de romper la pantalla.
+// Un estado desconocido se muestra sin traducir, para tolerar versiones más recientes del
+// backend.
 export function statusInfo(status) {
   return ALERT_STATUS[status] ?? { label: status, tone: "muted" };
 }
@@ -24,14 +22,15 @@ export const DECISION_LABELS = {
   rejected: "Vetada por la política",
 };
 
-// Color de la barra de puntaje según la banda (utils/scoring.js)
+// Tailwind solo genera las clases que aparecen completas en el código; no deben componerse
+// de forma dinámica.
 export const BAND_BAR_CLASS = {
   log: "bg-muted",
   confirm: "bg-warn",
   auto: "bg-danger",
 };
 
-// Claves que emite sensor/features.py
+// Las claves deben coincidir con los atributos que emite sensor/features.py.
 export const FEATURE_LABELS = {
   dst_ports_distinct: { label: "Puertos destino distintos" },
   dst_ips_distinct: { label: "IPs destino distintas" },

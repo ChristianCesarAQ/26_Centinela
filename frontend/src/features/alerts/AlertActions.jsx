@@ -35,7 +35,7 @@ export function AlertActions({ alert, busy, onApprove, onReject, onKeep, onRever
   }
 
   if (alert.status === "contained") {
-    // Tras "Mantener" el backend deja containment_expires_at en null.
+    // Sin fecha de expiración, la contención se mantiene hasta su liberación manual.
     const hasAutoRevert = Boolean(alert.containment_expires_at);
     return (
       <div className={rowClass}>

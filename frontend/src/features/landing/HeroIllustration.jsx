@@ -1,5 +1,5 @@
-// Esquema ilustrativo: un equipo anómalo sale de vlan-corp hacia vlan-quarantine.
-// Es decorativo (no usa datos reales). La pulsación respeta "reducir movimiento".
+// Representa el traslado de un equipo anómalo de vlan-corp a vlan-quarantine. Los valores
+// son ilustrativos y la animación respeta la preferencia de movimiento reducido.
 const nodes = [
   { id: "a", x: 65, y: 115, label: "client-a" },
   { id: "b", x: 235, y: 115, label: "backend" },
@@ -24,7 +24,7 @@ export function HeroIllustration() {
         vlan-quarantine
       </text>
 
-      {/* Enlaces desde el sensor (centro) */}
+      {/* Enlaces desde el sensor */}
       <g stroke="rgba(255,255,255,0.25)" strokeWidth="1.5">
         {nodes.map((node) => (
           <line key={node.id} x1="150" y1="185" x2={node.x} y2={node.y} />

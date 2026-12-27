@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiClient } from "../api/apiClient";
 
-// Pregunta al backend qué métodos de acceso están disponibles (GET /auth/config).
+// Métodos de acceso habilitados en el servidor (GET /auth/config).
 // status: "loading" | "ready" | "error"
 export function useAuthConfig() {
   const [state, setState] = useState({ status: "loading", config: null });

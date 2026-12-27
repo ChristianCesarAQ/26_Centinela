@@ -1,4 +1,4 @@
-"""persistir expiracion y liberacion manual de acciones"""
+"""Persiste la fecha de expiración de cada contención."""
 
 from typing import Sequence, Union
 
@@ -17,6 +17,8 @@ def upgrade() -> None:
         "actions",
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
     )
+    # Las contenciones activas reciben la expiración que ya les correspondía. Sin este
+    # paso quedarían sin fecha y el proceso de TTL nunca las liberaría.
     op.execute(
         """
         UPDATE actions AS action

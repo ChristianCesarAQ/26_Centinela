@@ -1,4 +1,4 @@
-"""Pruebas de la administración del conocimiento (altas, ediciones, bajas y API).
+"""Pruebas de la administración de la base de conocimiento y de su API.
 
 Uso, desde la carpeta backend/:
     python -m unittest discover -s tests -v
@@ -28,7 +28,7 @@ def setUpModule():
 
 
 class FlakyEmbedder(FakeEmbedder):
-    """Falla las próximas `fail_times` veces que se le pide codificar."""
+    """Embedder que falla en las próximas ``fail_times`` codificaciones."""
 
     def __init__(self):
         super().__init__()
@@ -132,7 +132,7 @@ class KnowledgeApiTests(TempDirTest):
         self.addCleanup(main.app.dependency_overrides.clear)
 
     def authenticated(self):
-        # Las rutas solo usan estas dependencias como filtro, no su valor.
+        # Las rutas usan estas dependencias como control de acceso e ignoran su valor.
         main.app.dependency_overrides[require_user] = lambda: None
         main.app.dependency_overrides[require_admin_csrf] = lambda: None
         return TestClient(main.app)

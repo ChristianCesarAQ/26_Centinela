@@ -1,7 +1,7 @@
-"""Rutas HTTP para consultar el estado operativo y revisar incidentes.
-adapta las operaciones persistidas de PostgreSQL y MCP a
-endpoints administrativos, aplicando paginación, autorización provisional,
-transiciones válidas y respuestas consistentes para el panel y otros clientes.
+"""API operativa: consulta de incidentes, revisión humana y control de contenciones.
+
+Todas las rutas requieren una sesión activa. Las que autorizan, rechazan o modifican
+una contención exigen además el rol de administrador y un token CSRF válido.
 """
 
 from __future__ import annotations
@@ -274,6 +274,8 @@ def list_alerts(
         filters.append(Alert.host_id == host_id)
     if sensor_id:
         filters.append(Alert.sensor_id == sensor_id)
+    # Sin origen no se distingue al emisor del equipo afectado, un dato que el panel
+    # necesita. Solo ocurre en registros previos a la columna source_ip.
     filters.append(Alert.source_ip.is_not(None))
     condition = and_(*filters)
     total = session.scalar(
@@ -432,8 +434,8 @@ def approve_alert(
     session: Session = Depends(get_session),
 ):
     try:
-        # Review and status transition are committed before invoking MCP so a
-        # failed containment remains auditable and can be diagnosed or retried.
+        # La revisión se confirma en su propia transacción, antes de la contención: si
+        # esta falla, se conserva quién aprobó, cuándo y con qué comentario.
         with session.begin():
             alert = session.scalar(select(Alert).where(
                 Alert.alert_id == alert_id).with_for_update())
@@ -474,8 +476,8 @@ def approve_alert(
                 detail="Contención MCP no disponible",
             ) from error
         with session.begin():
-            # The signed command is created only after the persisted review is
-            # approved; create_signed_action enforces that authorization again.
+            # create_signed_action no confía en esta ruta: vuelve a exigir una revisión
+            # aprobada y persistida antes de firmar.
             _, command = create_signed_action(
                 session, decision.decision_id, signer, allow_reviewed=True)
             execution_error = None

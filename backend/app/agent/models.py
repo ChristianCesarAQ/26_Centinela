@@ -1,7 +1,7 @@
-"""Modelos tipados del orquestador de alertas
+"""Modelos que delimitan qué información puede entrar y salir del orquestador.
 
-Todo lo que entra al grafo desde fuera (alerta, contexto, inventario, respuesta
-del modelo) se convierte en uno de estos modelos antes de usarse.
+Los datos externos (contexto, inventario y respuesta del modelo) se validan contra
+estos contratos antes de influir en una decisión.
 """
 
 from __future__ import annotations
@@ -20,13 +20,13 @@ DocId = Annotated[str, Field(min_length=1, max_length=128)]
 
 
 class AnalysisStatus(StrEnum):
-    COMPLETED = "completed"          # la propuesta pasó por el Policy Engine
-    FAILED = "failed"                # error del modelo, del inventario o de la política: no hay decisión
+    COMPLETED = "completed"          # el motor de políticas emitió una decisión
+    FAILED = "failed"                # falló una dependencia y no existe decisión
     INVALID_INPUT = "invalid_input"  # la alerta no cumple el contrato AnomalyAlert
 
 
 class ContextDocument(BaseModel):
-    """Documento del RAG que recibe el modelo"""
+    """Documento de la base de conocimiento que se incluye en el prompt."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -47,22 +47,23 @@ class RetrievedContext(BaseModel):
 
 
 class HostInfo(BaseModel):
-    """Resultado del inventario confiable; nunca proviene del modelo"""
+    """Identidad del host según el inventario; el modelo no puede influir en ella."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     ip: str
     host_id: int | None = None
-    name: str | None = None  # nombre canónico que entiende el Policy Engine
+    name: str | None = None  # nombre canónico que contrasta el motor de políticas
     exists: bool
     is_protected: bool = False
 
 
 class LLMAssessment(BaseModel):
-    """Única salida aceptada del modelo
+    """Única respuesta admisible del modelo de lenguaje.
 
-    El modelo solo opina sobre la confianza, el TTL y la justificación. El host,
-    el score y la reversibilidad se toman de la alerta y del inventario.
+    Su influencia se limita a la confianza, el TTL, la justificación y los precedentes
+    citados. El host, el score y la reversibilidad proceden de fuentes confiables, por
+    lo que una respuesta manipulada no puede redirigir la contención.
     """
 
     model_config = ConfigDict(
@@ -70,16 +71,17 @@ class LLMAssessment(BaseModel):
 
     action: Literal["quarantine_host"]
     confidence: Confidence
-    ttl_min: int | None = Field(default=None, ge=1)  # el máximo lo valida el Policy Engine
+    ttl_min: int | None = Field(default=None, ge=1)  # el máximo lo impone el motor de políticas
     rationale: str = Field(min_length=1, max_length=2000)
     precedent_ids: tuple[DocId, ...] = Field(default=(), max_length=10)
 
 
 class AnalysisRecord(BaseModel):
-    """Resultado de un análisis para la bitácora
+    """Resultado de un análisis, con la evidencia necesaria para auditarlo.
 
-    Es el contrato con la futura tabla de PostgreSQL: campos planos y sin
-    secretos. Los errores solo guardan el tipo de excepción, no su mensaje.
+    Conserva por separado la confianza que emitió el modelo y la que recibió el motor
+    de políticas, para poder explicar cualquier ajuste. No contiene secretos: de las
+    excepciones externas solo se guarda el tipo, nunca el mensaje.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -95,8 +97,8 @@ class AnalysisRecord(BaseModel):
     rag_available: bool = False
     context_doc_ids: tuple[str, ...] = ()
     action: str | None = None
-    confidence: float | None = None  # la que recibió el Policy Engine
-    model_confidence: float | None = None  # la que dio el modelo, antes de topes
+    confidence: float | None = None  # la que evaluó el motor de políticas
+    model_confidence: float | None = None  # la que emitió el modelo, sin límites aplicados
     proposed_ttl_min: int | None = None
     rationale: str | None = None
     precedent_ids: tuple[str, ...] = ()

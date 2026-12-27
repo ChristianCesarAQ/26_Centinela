@@ -1,4 +1,4 @@
-"""Contratos de alertas emitidas por el detector de anomalias"""
+"""Contrato de las alertas que emite el detector de anomalías."""
 
 from .models import AnomalyAlert, FlowFeatures
 

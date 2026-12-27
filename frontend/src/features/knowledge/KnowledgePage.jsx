@@ -128,7 +128,7 @@ export function KnowledgePage() {
       )}
 
       <div className="grid gap-4 md:grid-cols-[320px_1fr]">
-        {/* Lista de documentos */}
+        {/* Listado de documentos */}
         <Card className="overflow-hidden self-start">
           {kb.loading ? (
             <div className="p-4 text-sm text-muted">Cargando documentos...</div>
@@ -161,7 +161,7 @@ export function KnowledgePage() {
           )}
         </Card>
 
-        {/* Detalle o Formulario de creación/edición */}
+        {/* Detalle o formulario, según el modo */}
         <Card className="p-4">
           {mode === "create" || mode === "edit" ? (
             <form onSubmit={handleSubmit} className="space-y-3.5">

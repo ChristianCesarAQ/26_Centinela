@@ -1,9 +1,11 @@
+"""Entorno de Alembic: usa la misma configuración de conexión que la aplicación."""
+
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-import app.db.models  # noqa: F401  (registra las tablas)
+import app.db.models  # noqa: F401  (registra las tablas en Base.metadata)
 from app.db.base import Base
 from app.db.database import database_url
 
@@ -11,6 +13,7 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+# ConfigParser interpreta "%" como interpolación, y la URL puede contenerlo.
 config.set_main_option("sqlalchemy.url", database_url().replace("%", "%%"))
 target_metadata = Base.metadata
 

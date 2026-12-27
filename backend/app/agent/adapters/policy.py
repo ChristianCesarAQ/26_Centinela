@@ -1,4 +1,4 @@
-"""Adaptador del Policy Engine con el límite horario persistido"""
+"""Adaptador del motor de políticas con el límite horario respaldado por PostgreSQL."""
 
 from __future__ import annotations
 
@@ -13,16 +13,17 @@ from app.policy import ActionProposal, PolicyConfig, PolicyDecision, PolicyEngin
 
 from ..ports import utc_now
 
-_AUTONOMOUS_LIMIT_LOCK = 7_301_001  # clave de pg_advisory_xact_lock
+# Identificador arbitrario del bloqueo consultivo; debe ser único en la base de datos.
+_AUTONOMOUS_LIMIT_LOCK = 7_301_001
 
 
 class PostgreSQLPolicyEvaluator:
-    """Calcula el límite horario con las decisiones autónomas ya guardadas
+    """Aplica el límite horario a partir de las decisiones autónomas persistidas.
 
-    Cada decisión autónoma cuenta desde que se registra, aunque todavía no se
-    haya ejecutado. El bloqueo dura hasta el commit del resultado, así dos
-    alertas simultáneas no pueden ocupar el mismo cupo; se toma aquí, después
-    de la llamada al modelo, para no serializar los análisis.
+    Una decisión consume cupo desde que se registra, aunque su contención falle. El
+    bloqueo consultivo se mantiene hasta el final de la transacción e impide que dos
+    alertas simultáneas ocupen la misma plaza. Se adquiere después de consultar al
+    modelo para que los análisis puedan ejecutarse en paralelo.
     """
 
     def __init__(

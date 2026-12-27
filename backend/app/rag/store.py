@@ -1,4 +1,8 @@
-"""Altas, ediciones y bajas de documentos en la carpeta de conocimiento."""
+"""Escritura segura de documentos en la carpeta de conocimiento.
+
+``replace`` y ``remove`` devuelven el contenido previo para que el llamador pueda
+restaurarlo si falla la indexación.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +28,7 @@ class DocumentNotFound(Exception):
 
 
 class LastDocument(Exception):
-    pass
+    """Eliminarlo dejaría el corpus vacío, y sin documentos el RAG no puede iniciarse."""
 
 
 def clean_text(text: str) -> str:
@@ -41,7 +45,8 @@ class DocumentStore:
         self.folder = folder
 
     def _path(self, doc_id: str) -> Path:
-        # El id pasa a ser nombre de archivo, por eso se limita a caracteres seguros.
+        # El identificador forma parte de la ruta: restringir los caracteres impide
+        # acceder a archivos fuera de la carpeta.
         if not DOC_ID_PATTERN.fullmatch(doc_id):
             raise InvalidDocument(
                 "El identificador admite letras, números, guion y guion bajo (máximo 64)"
@@ -56,7 +61,7 @@ class DocumentStore:
         self._write(path, data)
 
     def replace(self, doc_id: str, text: str) -> bytes:
-        """Devuelve el contenido anterior para poder deshacer."""
+        """Sustituye un documento existente y devuelve su contenido previo."""
         path = self._path(doc_id)
         data = clean_text(text).encode("utf-8")
         if not path.exists():
@@ -66,7 +71,7 @@ class DocumentStore:
         return previous
 
     def remove(self, doc_id: str) -> bytes:
-        """Devuelve el contenido anterior para poder deshacer."""
+        """Elimina un documento y devuelve su contenido previo."""
         path = self._path(doc_id)
         if not path.exists():
             raise DocumentNotFound(doc_id)
@@ -77,6 +82,7 @@ class DocumentStore:
         return previous
 
     def restore(self, doc_id: str, previous: bytes | None) -> None:
+        """Repone el contenido previo; None indica que el documento no existía."""
         path = self._path(doc_id)
         if previous is None:
             path.unlink(missing_ok=True)
@@ -84,7 +90,8 @@ class DocumentStore:
             self._write(path, previous)
 
     def _write(self, path: Path, data: bytes) -> None:
-        # Se escribe en un temporal y se reemplaza, para no dejar un archivo a medias.
+        # os.replace es atómico: un lector ve el documento anterior o el nuevo, nunca un
+        # contenido parcial. El temporal debe residir en el mismo sistema de archivos.
         self.folder.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.folder, suffix=".tmp")
         try:

@@ -8,7 +8,8 @@ const BAND_TEXT = {
   auto: "contención automática",
 };
 
-// Solo dibuja las bandas y la marca; la decisión real la toma el backend.
+// Sitúa el score en las bandas de la política. Es orientativo: la decisión considera
+// también la confianza del análisis, la protección del host y el límite horario.
 export function ScoreScale({ score }) {
   const { confirm, auto } = SCORE_THRESHOLDS;
   const position = Math.min(1, Math.max(0, score)) * 100;

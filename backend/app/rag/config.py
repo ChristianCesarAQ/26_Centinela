@@ -1,7 +1,7 @@
-"""Configuración del RAG.
+"""Parámetros del RAG.
 
-Los valores por defecto son los que eligió la evaluación de rag_eval/ y se pueden
-cambiar con variables de entorno sin tocar el código.
+Los valores por defecto proceden de la evaluación documentada en rag_eval/ y pueden
+ajustarse mediante variables de entorno.
 """
 
 from __future__ import annotations
@@ -11,12 +11,11 @@ from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 
-# /app dentro del contenedor; backend/ cuando se ejecuta en local.
+# Equivale a /app en el contenedor y a backend/ en una ejecución local.
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
-# Elegido en rag_eval/ (informe eval_20261014_035241): multilingüe, Hit@1 0,58 solo
-# y 0,67 en búsqueda híbrida, con umbral utilizable. El Dockerfile usa el mismo
-# nombre para descargarlo al construir la imagen.
+# Modelo multilingüe seleccionado en rag_eval/. Debe coincidir con RAG_MODEL en el
+# Dockerfile, que lo incorpora a la imagen: en ejecución no se permite descargarlo.
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
 
@@ -24,12 +23,12 @@ DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 class RagConfig:
     model_name: str = DEFAULT_MODEL
     knowledge_dir: Path = BACKEND_DIR / "knowledge"
-    # None = índice en memoria (pruebas y evaluación); si no, carpeta persistente.
+    # Con None el índice reside en memoria, como en las pruebas y la evaluación.
     chroma_dir: Path | None = BACKEND_DIR / "chroma_data"
     collection: str = "conocimiento"
-    top_k: int = 3          # documentos que recibe el agente
-    rrf_k: int = 60         # constante estándar de Reciprocal Rank Fusion
-    threshold: float = 0.36  # similitud semántica mínima (provisional, ver README)
+    top_k: int = 3           # máximo de documentos que recibe el agente
+    rrf_k: int = 60          # valor habitual de Reciprocal Rank Fusion
+    threshold: float = 0.36  # similitud mínima; calibrada con una muestra reducida (ver README)
 
     def __post_init__(self) -> None:
         if not isinstance(self.model_name, str) or not self.model_name.strip():

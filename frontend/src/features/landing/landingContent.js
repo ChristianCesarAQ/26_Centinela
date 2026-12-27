@@ -1,4 +1,4 @@
-// Contenido de la landing: describe capacidades que ya existen en el sistema.
+// Textos de la portada. Solo deben describir capacidades implementadas.
 
 export const FLOW_STEPS = [
   {

@@ -1,4 +1,8 @@
-"""Flujo OIDC de Google con código de autorización, PKCE y tokens verificados"""
+"""Cliente OpenID Connect de Google: código de autorización con PKCE.
+
+Solo se acepta una identidad cuyo token esté firmado por Google, se haya emitido para
+esta aplicación, corresponda al intento en curso y contenga un correo verificado.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +25,7 @@ SCOPES = "openid email profile"
 
 
 class GoogleOAuthError(Exception):
-    """Error seguro para registros; no contiene tokens ni secretos del proveedor."""
+    """Fallo identificado por un código propio, sin tokens ni secretos en el mensaje."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -30,6 +34,8 @@ class GoogleOAuthError(Exception):
 
 @dataclass(frozen=True)
 class GoogleIdentity:
+    """Identidad verificada; ``subject`` es el identificador estable de la cuenta."""
+
     subject: str
     email: str
 
@@ -63,6 +69,11 @@ def exchange_code_for_identity(
     code_verifier: str,
     expected_nonce: str,
 ) -> GoogleIdentity:
+    """Canjea el código por un token de identidad y devuelve la identidad verificada.
+
+    ``expected_nonce`` vincula el token con el intento de acceso y descarta tokens
+    válidos obtenidos en otra sesión.
+    """
     client_id, client_secret, redirect_uri = _google_credentials(settings)
     try:
         response = requests.post(
@@ -102,6 +113,8 @@ def exchange_code_for_identity(
             audience=client_id,
         )
     except (GoogleAuthError, ValueError) as error:
+        # La causa se deduce del mensaje y solo sirve para el diagnóstico: cualquiera
+        # que sea, el acceso se deniega.
         message = str(error).casefold()
         if isinstance(error, TransportError) or "could not fetch certificates" in message:
             code = "google_signing_certificates_unavailable"

@@ -1,4 +1,4 @@
-"""RAG de Centinela-IA: recupera incidentes previos y políticas internas para el agente."""
+"""Recuperación de incidentes previos y políticas internas para el agente."""
 
 from .config import RagConfig
 from .knowledge_base import Hit, KnowledgeBase, SearchResult

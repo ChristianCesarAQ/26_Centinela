@@ -1,4 +1,4 @@
-"""Configuración del orquestador"""
+"""Parámetros del orquestador, derivados de la política de contención."""
 
 from __future__ import annotations
 
@@ -12,15 +12,19 @@ _POLICY = PolicyConfig()
 
 @dataclass(frozen=True)
 class AgentConfig:
-    # Sin RAG el modelo no puede comparar con incidentes previos (política,
-    # punto 7): la confianza se limita para que como mucho pida aprobación.
+    """Límites que el agente aplica antes de consultar al motor de políticas."""
+
+    # Sin RAG el modelo carece de precedentes con los que contrastar la alerta. El tope
+    # queda por debajo de la confianza alta para que ningún análisis degradado pueda
+    # derivar en un aislamiento autónomo (política de contención, punto 7).
     degraded_confidence_cap: float = round(_POLICY.high_confidence_min - 0.01, 4)
-    # Solo para describir el score en la consulta al RAG ("alto", "medio", "bajo").
+    # Solo gradúan el score en la consulta al RAG ("alto", "medio" o "bajo").
     high_score_min: float = _POLICY.high_score_min
     medium_score_min: float = _POLICY.medium_score_min
-    max_ttl_min: int = _POLICY.max_ttl_min  # solo se informa al modelo; lo valida el Policy Engine
-    max_document_chars: int = 4000   # texto de cada documento que se envía al modelo
-    max_response_chars: int = 8000   # respuestas más largas se rechazan sin parsear
+    # Se comunica al modelo como referencia; quien lo hace cumplir es el motor de políticas.
+    max_ttl_min: int = _POLICY.max_ttl_min
+    max_document_chars: int = 4000   # por documento de contexto
+    max_response_chars: int = 8000   # una respuesta mayor se rechaza sin interpretarla
 
     def __post_init__(self) -> None:
         for name in ("degraded_confidence_cap", "high_score_min", "medium_score_min"):
@@ -41,7 +45,7 @@ class AgentConfig:
 
     @classmethod
     def for_policy(cls, policy: PolicyConfig, **overrides) -> "AgentConfig":
-        """Configuración alineada con los umbrales de un PolicyConfig concreto."""
+        """Deriva los límites de una política concreta para que ambos no diverjan."""
         values = {
             "degraded_confidence_cap": max(0.0, round(policy.high_confidence_min - 0.01, 4)),
             "high_score_min": policy.high_score_min,

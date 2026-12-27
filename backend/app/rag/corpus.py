@@ -1,8 +1,8 @@
-"""Carga del corpus (backend/knowledge/*.txt) y fragmentación por secciones.
+"""Carga del corpus y división de los documentos en fragmentos indexables.
 
-Cada bloque separado por una línea en blanco es una sección. Las secciones que
-superan la ventana del embedder se dividen en partes tokenizadas y conservan el
-título del documento para no perder contexto.
+Cada bloque separado por una línea en blanco constituye una sección. Los fragmentos
+incluyen el título del documento, sin el cual una sección aislada pierde su contexto, y
+los que exceden la ventana del modelo se dividen para que ningún texto quede sin indexar.
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-# Cambiar la forma de fragmentar obliga a reindexar: esta versión forma parte de
-# la huella del índice.
+# Forma parte de la huella del índice. Debe cambiarse al modificar la fragmentación para
+# que los índices persistidos se reconstruyan.
 CHUNKER_VERSION = "secciones-token-v2"
 
 
@@ -26,7 +26,7 @@ class Document:
     id: str             # nombre del archivo sin .txt (p. ej. "Incidente_001")
     title: str          # primera línea del archivo
     kind: str           # "incidente", "politica" o "documento"
-    text: str           # texto completo: es lo que recibe el agente
+    text: str           # contenido íntegro, tal como lo recibe el agente
     date: str | None = None
 
 
@@ -39,7 +39,7 @@ class Fragment:
 
 
 def _plain(text: str) -> str:
-    """Mayúsculas sin tildes, para comparar títulos."""
+    """Normaliza a mayúsculas sin tildes para comparar títulos."""
     t = unicodedata.normalize("NFKD", text.upper())
     return "".join(ch for ch in t if not unicodedata.combining(ch))
 
@@ -54,13 +54,13 @@ def _kind(title: str) -> str:
 
 
 def load_documents(folder: Path) -> list[Document]:
-    """Lee todos los .txt de la carpeta, ordenados por nombre."""
+    """Carga los documentos en orden alfabético, para que el índice sea reproducible."""
     if not folder.is_dir():
         raise FileNotFoundError(f"No existe la carpeta de conocimiento: {folder}")
     documents = []
     for path in sorted(folder.glob("*.txt")):
         try:
-            # utf-8-sig acepta archivos con o sin BOM (el Bloc de notas lo agrega).
+            # utf-8-sig admite archivos con y sin BOM, que añaden algunos editores.
             text = path.read_text(encoding="utf-8-sig")
         except UnicodeDecodeError as e:
             raise ValueError(f"{path.name} no está guardado en UTF-8") from e
@@ -68,7 +68,7 @@ def load_documents(folder: Path) -> list[Document]:
         if not text:
             log.warning("%s está vacío: se omite", path.name)
             continue
-        if "Ã" in text:  # una tilde guardada dos veces se ve como "Ã³"
+        if "Ã" in text:  # indicio de UTF-8 codificado dos veces ("Ã³" en lugar de "ó")
             log.warning("%s parece tener tildes corruptas; revisa su codificación", path.name)
         title = text.splitlines()[0].strip()
         date = re.search(r"^Fecha:\s*(.+)$", text, flags=re.MULTILINE)
@@ -87,6 +87,10 @@ def _split_text_by_tokens(
     count_tokens: Callable[[str], int | None],
     prefix: str = "",
 ) -> list[str]:
+    """Agrupa palabras hasta el límite de tokens y repite ``prefix`` en cada parte.
+
+    Una sola palabra que exceda el límite se conserva entera, aunque lo supere.
+    """
     words = text.split()
     chunks: list[str] = []
     current: list[str] = []
@@ -113,6 +117,7 @@ def split_sections(
     max_tokens: int | None = None,
     count_tokens: Callable[[str], int | None] | None = None,
 ) -> list[Fragment]:
+    """Divide un documento en secciones que respetan la ventana del modelo."""
     blocks = [b.strip() for b in re.split(r"\n\s*\n", doc.text) if b.strip()]
     fragments = []
     for i, block in enumerate(blocks):

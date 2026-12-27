@@ -1,4 +1,4 @@
-"""Pruebas del RAG con embeddings simulados (no descargan modelos).
+"""Pruebas del RAG con embeddings simulados, sin descargar modelos.
 
 Uso, desde la carpeta backend/:
     python -m unittest discover -s tests -v
@@ -48,16 +48,16 @@ Una copia de seguridad genera mucho tráfico hacia un único destino y no debe a
 
 
 def setUpModule():
-    logging.getLogger("app").setLevel(logging.CRITICAL)  # sin ruido: incluye el error simulado
+    logging.getLogger("app").setLevel(logging.CRITICAL)  # los errores simulados son intencionados
 
 
 class FakeEmbedder:
-    """Vectores deterministas por trigramas de caracteres, normalizados."""
+    """Embedder determinista basado en trigramas de caracteres."""
 
     def __init__(self, name="fake-embedder", max_tokens=None):
         self.name = name
         self.max_tokens = max_tokens
-        self.encoded = 0  # cuántos textos se codificaron (para saber si reindexó)
+        self.encoded = 0  # textos codificados; revela si hubo reindexación
 
     def encode(self, texts):
         self.encoded += len(texts)
@@ -95,7 +95,7 @@ class TempDirTest(unittest.TestCase):
         return RagConfig(knowledge_dir=self.knowledge, chroma_dir=self.chroma, **kw)
 
     def restart(self):
-        """Simula reiniciar el contenedor: Chroma vuelve a leer el disco."""
+        """Simula un reinicio del contenedor y obliga a releer el índice del disco."""
         SharedSystemClient.clear_system_cache()
 
 
@@ -221,7 +221,7 @@ class KnowledgeBaseTests(TempDirTest):
         self.assertTrue(other_model.reindexed)
 
     def test_rebuilds_collection_left_by_prueba_chroma(self):
-        # prueba_chroma.py creaba "conocimiento" con el modelo por defecto y sin huella.
+        # Una colección sin huella, creada por otra herramienta, no puede reutilizarse.
         client = chromadb.PersistentClient(path=str(self.chroma), settings=Settings(anonymized_telemetry=False))
         old = client.get_or_create_collection(name="conocimiento")
         old.add(ids=["Incidente_001"], embeddings=[[0.1] * 384], documents=["viejo"], metadatas=[{"documento": "x"}])

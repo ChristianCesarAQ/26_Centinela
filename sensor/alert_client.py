@@ -1,3 +1,10 @@
+"""Entrega asíncrona de alertas al backend.
+
+La captura de paquetes no puede esperar a la red, por lo que las alertas se encolan y un
+hilo independiente las envía. La cola reside en memoria: las alertas pendientes se
+pierden si el sensor se detiene o si se agotan los reintentos.
+"""
+
 import json
 import os
 import queue
@@ -13,7 +20,8 @@ from features import WINDOW_SECONDS
 DEFAULT_BACKEND_URL = "http://localhost:8000"
 DEFAULT_SENSOR_ID = "sensor-lab"
 
-# El backend analiza con el LLM dentro de la petición (hasta ~60 s).
+# El backend responde una vez terminado el análisis. El margen cubre los dos intentos de
+# 30 s que, por defecto, dedica a consultar al modelo.
 REQUEST_TIMEOUT_S = 90
 MAX_ATTEMPTS = 4
 BACKOFF_BASE_S = 2
@@ -25,6 +33,8 @@ def _log(message):
 
 
 class AlertClient:
+    """Cola de envío con reintentos y espera exponencial."""
+
     def __init__(self, backend_url=None, sensor_id=None, api_key=None):
         base = backend_url or os.environ.get("BACKEND_URL") or DEFAULT_BACKEND_URL
         self._url = base.rstrip("/") + "/alerts"
@@ -38,7 +48,7 @@ class AlertClient:
         threading.Thread(target=self._run, daemon=True).start()
 
     def send(self, src_ip, target_ip, vector, score):
-        """Encola la alerta y vuelve enseguida, sin bloquear al agregador."""
+        """Encola la alerta sin bloquear; con la cola llena se descarta y se notifica."""
         payload = self._build_payload(src_ip, target_ip, vector, score)
         try:
             self._queue.put_nowait(payload)
@@ -72,8 +82,8 @@ class AlertClient:
             self._deliver(self._queue.get())
 
     def _deliver(self, payload):
-        # Mismo cuerpo en cada intento: así el backend reconoce el reenvío
-        # (mismo alert_id y misma ventana) y no lo cuenta como alerta nueva.
+        # El cuerpo se serializa una sola vez para que todos los intentos compartan
+        # identificador y ventana, y el backend pueda reconocerlos como la misma alerta.
         body = json.dumps(payload).encode("utf-8")
         source_ip = payload["source_ip"]
         target_ip = payload["target_ip"]
@@ -97,6 +107,11 @@ class AlertClient:
         )
 
     def _post(self, body):
+        """Realiza un intento y clasifica el resultado.
+
+        Solo se reintentan los errores del servidor y de conexión; un 4xx indica que la
+        alerta fue rechazada y repetirla produciría la misma respuesta.
+        """
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["X-Sensor-Key"] = self._api_key

@@ -1,5 +1,7 @@
-""" Contratos tipados para comandos autorizados de contención
-    
+"""Contratos de los comandos de contención que se firman y se ejecutan.
+
+Los modelos son estrictos, inmutables y rechazan campos desconocidos: lo que se
+verifica es exactamente lo que se firmó.
 """
 
 from __future__ import annotations
@@ -17,7 +19,11 @@ class ActionCommandType(StrEnum):
 
 
 class ActionCommand(BaseModel):
-    """Comando mínimo que MCP puede ejecutar después de una autorización"""
+    """Orden de contención autorizada, con vigencia limitada e identificador único.
+
+    ``nonce`` vincula el comando con una única acción persistida; ``issued_at`` y
+    ``expires_at`` acotan el periodo en que puede ejecutarse.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
@@ -57,7 +63,7 @@ class ActionCommand(BaseModel):
 
 
 class SignedActionCommand(BaseModel):
-    """Comando serializado con la firma que MCP debe verificar"""
+    """Comando acompañado de su firma ECDSA en Base64 URL-safe sin relleno."""
 
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 

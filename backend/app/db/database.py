@@ -1,3 +1,5 @@
+"""Conexión a PostgreSQL configurada a través del entorno."""
+
 import os
 from functools import lru_cache
 from urllib.parse import quote
@@ -7,6 +9,11 @@ from sqlalchemy.engine import Engine
 
 
 def database_url() -> str:
+    """Obtiene la URL de conexión; ``DATABASE_URL`` prevalece sobre ``POSTGRES_*``.
+
+    Usuario, contraseña y base de datos se codifican porque pueden contener caracteres
+    reservados en una URL.
+    """
     url = os.environ.get("DATABASE_URL")
     if url:
         return url
@@ -27,4 +34,5 @@ def database_url() -> str:
 
 @lru_cache
 def get_engine() -> Engine:
+    """Motor único por proceso, para que todas las sesiones compartan las conexiones."""
     return create_engine(database_url(), pool_pre_ping=True)

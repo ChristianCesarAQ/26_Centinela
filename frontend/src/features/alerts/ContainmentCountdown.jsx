@@ -15,7 +15,7 @@ export function ContainmentCountdown({ expiresAt }) {
           </b>
         </>
       ) : (
-        // En 00:00 el backend revierte; el siguiente polling trae la alerta actualizada.
+        // La reversión la ejecuta el backend; el panel la refleja en la siguiente consulta.
         "Revirtiendo contención…"
       )}
     </span>

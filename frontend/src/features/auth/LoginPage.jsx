@@ -29,7 +29,7 @@ export function LoginPage() {
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Si ya hay sesión, no tiene sentido ver el login.
+  // Con una sesión activa se continúa hacia la ruta solicitada originalmente.
   const destination = location.state?.from?.pathname ?? "/panel";
   if (status === "authenticated") {
     return <Navigate to={destination} replace />;
@@ -44,7 +44,7 @@ export function LoginPage() {
     setError(null);
     try {
       await login(email, password);
-      // Al cambiar el estado a "authenticated", el <Navigate> de arriba redirige.
+      // La redirección la realiza <Navigate> cuando cambia el estado de la sesión.
     } catch (err) {
       setError(
         err instanceof ApiError

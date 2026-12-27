@@ -1,3 +1,11 @@
+"""Modelo relacional de Centinela-IA.
+
+Las restricciones de integridad se declaran también en la base de datos, de modo que
+se cumplen aunque los datos no se escriban a través de la API. Las claves foráneas usan
+``RESTRICT`` para impedir que se elimine la evidencia de un incidente; la excepción son
+las marcas de lectura, que carecen de valor probatorio.
+"""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -21,7 +29,7 @@ class User(Base):
     user_id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True)
     email: Mapped[str] = mapped_column(String(255), unique=True)
-    # NULL: usuario que solo ingresa con Google (sin contraseña local).
+    # NULL en las cuentas que solo acceden mediante un proveedor externo.
     password_hash: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
@@ -50,7 +58,8 @@ class Host(Base):
     ip_address: Mapped[str] = mapped_column(INET, unique=True)
     hostname: Mapped[str | None] = mapped_column(String(255), unique=True)
     is_protected: Mapped[bool] = mapped_column(Boolean, server_default=false())
-    # Solo seed.py lo activa; save_alert crea hosts sin registrar al verlos en una alerta.
+    # Distingue los hosts del inventario de las IP observadas en alguna alerta. Solo
+    # db/seed.py lo activa, y es condición necesaria para poder aislar un host.
     is_registered: Mapped[bool] = mapped_column(
         Boolean, server_default=false())
     first_seen: Mapped[datetime] = mapped_column(TZ)
@@ -97,7 +106,7 @@ class Alert(Base):
 
 
 class AlertStatusHistory(Base):
-    """Historial append-only de las transiciones de una alerta"""
+    """Historial de estados de una alerta; la aplicación solo añade filas."""
 
     __tablename__ = "alert_status_history"
     history_id: Mapped[int] = mapped_column(primary_key=True)
@@ -115,6 +124,8 @@ class AlertStatusHistory(Base):
 
 
 class AlertRead(Base):
+    """Marca de lectura individual: cada usuario conserva sus alertas pendientes."""
+
     __tablename__ = "alert_reads"
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True)
@@ -143,7 +154,7 @@ class AlertFeatures(Base):
 
 
 class AgentAnalysis(Base):
-    """Resultado completo del orquestador, incluidos fallos sin decisión."""
+    """Resultado íntegro de un análisis, incluidos los que no alcanzaron una decisión."""
 
     __tablename__ = "agent_analyses"
     analysis_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -180,11 +191,11 @@ class AgentAnalysis(Base):
 
 
 class PolicyDecision(Base):
-    """Propuesta del agente + resultado del motor de políticas.
+    """Propuesta del agente junto con la resolución del motor de políticas.
 
-    Sin CHECK sobre action/confidence/ttl: el motor puede rechazar justamente
-    propuestas inválidas y esas decisiones 'rejected' también deben guardarse.
-    target_host_id es NULL si el host propuesto no existe en el inventario.
+    La acción, la confianza y el TTL no tienen restricciones CHECK de forma deliberada:
+    una propuesta inválida se rechaza, y ese rechazo también debe quedar registrado.
+    ``target_host_id`` es NULL cuando el host no figura en el inventario.
     """
     __tablename__ = "policy_decisions"
     decision_id: Mapped[int] = mapped_column(primary_key=True)
@@ -232,7 +243,11 @@ class DecisionReview(Base):
 
 
 class Action(Base):
-    """Acción de contención. Los campos de firma quedan NULL hasta que exista el servidor MCP."""
+    """Contención derivada de una decisión, con el comando firmado que la autoriza.
+
+    La unicidad de ``command_nonce`` impide asociar un mismo comando a dos acciones.
+    ``expires_at`` es NULL si no hay una liberación automática pendiente.
+    """
     __tablename__ = "actions"
     action_id: Mapped[int] = mapped_column(primary_key=True)
     decision_id: Mapped[int] = mapped_column(
@@ -257,6 +272,11 @@ class Action(Base):
 
 
 class AuditEvent(Base):
+    """Registro de auditoría de las operaciones relevantes para la seguridad.
+
+    Las columnas ``details_*`` están reservadas: ningún componente las escribe.
+    """
+
     __tablename__ = "audit_events"
     audit_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int | None] = mapped_column(
@@ -265,7 +285,7 @@ class AuditEvent(Base):
     entity_type: Mapped[str] = mapped_column(String(32))
     entity_id: Mapped[str] = mapped_column(String(64))
     details_ciphertext: Mapped[bytes | None] = mapped_column(
-        LargeBinary)  # AES-256-GCM (futuro)
+        LargeBinary)
     details_nonce: Mapped[bytes | None] = mapped_column(LargeBinary)
     occurred_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
     __table_args__ = (
@@ -276,9 +296,10 @@ class AuditEvent(Base):
 
 
 class ExternalIdentity(Base):
-    """Cuenta de un proveedor externo (Google) vinculada a un usuario local.
+    """Cuenta de un proveedor externo vinculada a un usuario local.
 
-    La identidad se reconoce por (provider, subject), nunca por el correo.
+    La identidad es el par (``provider``, ``subject``). El correo es informativo: puede
+    cambiar o reasignarse y no sirve para acreditar a una persona.
     """
     __tablename__ = "external_identities"
     identity_id: Mapped[int] = mapped_column(primary_key=True)
@@ -298,7 +319,11 @@ class ExternalIdentity(Base):
 
 
 class AuthSession(Base):
-    """Sesión del navegador. Solo se guarda el hash SHA-256 del token."""
+    """Sesión de navegador.
+
+    Solo se almacena el hash del token, de modo que una lectura de la tabla no permite
+    suplantar sesiones activas.
+    """
     __tablename__ = "auth_sessions"
     session_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
@@ -319,7 +344,7 @@ class AuthSession(Base):
 
 
 class OAuthLoginAttempt(Base):
-    """Estado, nonce y verificador PKCE temporales del flujo OAuth"""
+    """Datos efímeros de un inicio de sesión OAuth, eliminados al primer uso."""
     __tablename__ = "oauth_login_attempts"
     state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     nonce: Mapped[str] = mapped_column(String(64))
