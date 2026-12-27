@@ -18,6 +18,7 @@ from chromadb.config import Settings
 from fastapi.testclient import TestClient
 
 from app import main
+from app.auth.dependencies import require_user
 from app.rag.config import RagConfig
 from app.rag.corpus import load_documents, split_sections
 from app.rag.fusion import rrf_fuse
@@ -232,17 +233,22 @@ class KnowledgeBaseTests(TempDirTest):
         self.assertEqual(kb.collection.count(), len(kb.fragments))
         self.assertEqual(kb.search("copia de seguridad de madrugada").results[0].doc_id, "politica_respaldos")
 
-    def test_fragments_longer_than_window_are_reported(self):
-        kb = KnowledgeBase(self.config(), embedder=FakeEmbedder(max_tokens=8))
-        self.assertFalse(kb.over_window)
-        self.assertGreater(len(kb.fragments), 4)
-        self.assertTrue(
-            all(
-                fragment.section.startswith(("DESCRIPCIÓN", "ACCIÓN TOMADA", "LECCIÓN"))
-                for fragment in kb.fragments
-                if "parte" in fragment.section
-            )
-        )
+    def test_long_sections_are_split_to_fit_the_window(self):
+        embedder = FakeEmbedder(max_tokens=8)
+        kb = KnowledgeBase(self.config(), embedder=embedder)
+        self.assertEqual(kb.over_window, [])
+        self.assertTrue(any("(parte " in fragment.section for fragment in kb.fragments))
+        for fragment in kb.fragments:
+            with self.subTest(fragment=fragment.id):
+                self.assertLessEqual(embedder.count_tokens(fragment.text), 8)
+
+    def test_fragments_that_cannot_fit_the_window_are_reported(self):
+        # El título se repite en cada fragmento: con dos tokens de ventana, añadir una
+        # sola palabra del contenido ya la excede y dividir más no lo resuelve.
+        kb = KnowledgeBase(self.config(), embedder=FakeEmbedder(max_tokens=2))
+        reported = {item["fragment"]: item["tokens"] for item in kb.over_window}
+        self.assertEqual(reported["Incidente_010#1.0"], 3)
+        self.assertEqual(kb.status()["fragments_over_window"], kb.over_window)
 
     def test_long_sections_are_split_without_losing_document_context(self):
         kb = KnowledgeBase(self.config(), embedder=FakeEmbedder(max_tokens=8))
@@ -262,6 +268,19 @@ class KnowledgeBaseTests(TempDirTest):
 
 
 class ApiTests(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        main.app.dependency_overrides[require_user] = lambda: None
+        self.addCleanup(main.app.dependency_overrides.pop, require_user, None)
+
+    def test_queries_require_a_session(self):
+        main.app.dependency_overrides.pop(require_user)
+        with mock.patch.object(main, "build_knowledge_base", return_value=mock.Mock()):
+            with TestClient(main.app) as client:
+                self.assertEqual(client.get("/rag/status").status_code, 401)
+                self.assertEqual(
+                    client.post("/rag/query", json={"text": "escaneo"}).status_code, 401)
+
     def test_endpoints(self):
         kb = KnowledgeBase(self.config(threshold=0.0), embedder=FakeEmbedder())
         with mock.patch.object(main, "build_knowledge_base", return_value=kb):
