@@ -70,7 +70,8 @@ El panel queda disponible en http://localhost:5173. La contraseña inicial es el
 `BOOTSTRAP_ADMIN_PASSWORD` en `.env`.
 
 Para que el agente analice las alertas hay que definir en `.env` `AGENT_MODEL` y
-`OPENAI_API_KEY`, y repetir `docker compose up -d`. La contención se simula mientras
+`OPENAI_API_KEY`, y repetir `docker compose up -d`. Sin un modelo, las alertas se registran
+igualmente y esperan la revisión de un administrador. La contención se simula mientras
 `MCP_DRY_RUN` sea `true`. El resto de opciones se describe en
 [docs/configuracion.md](docs/configuracion.md).
 

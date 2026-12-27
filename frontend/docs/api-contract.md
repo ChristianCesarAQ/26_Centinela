@@ -25,6 +25,7 @@
 | POST | `/alerts/{id}/read` | Marca una alerta como leída para el usuario actual (idempotente; requiere CSRF) | `204 No Content` |
 | POST | `/alerts/{id}/approve` | Aprueba la contención propuesta | `Alert` |
 | POST | `/alerts/{id}/reject` | Rechaza la propuesta | `Alert` |
+| POST | `/alerts/{id}/retry` | Repite un análisis fallido (administrador; requiere CSRF) | `202`, `{"alert_id", "alert_status"}` |
 | POST | `/alerts/{id}/keep` | Confirma una contención y cancela la reversión automática | `Alert` |
 | POST | `/alerts/{id}/revert` | Revierte la contención ahora | `Alert` |
 | GET | `/knowledge/documents` | Documentos que consulta el agente (solo lectura) | `KnowledgeDocument[]` |
@@ -103,7 +104,7 @@ transición a normal o inactividad de una ventana.
 - En la respuesta HTTP sin adaptar, `host_id` es el ID numérico y la decisión contiene
   `action_host_id` / `action_host_name`. El frontend adapta esos valores a `host_ref`,
   nombres de host y los campos anteriores.
-- `status`: `"pending_approval"` | `"contained"` | `"log_only"` | `"rejected"` | `"reverted"`.
+- `status`: `"received"` (en cola de análisis) | `"analysis_failed"` | `"pending_approval"` | `"contained"` | `"log_only"` | `"rejected"` | `"reverted"`.
 - `features`: los 6 atributos medidos para el tráfico dirigido al equipo afectado
   (`sensor/features.py`). La interfaz decide qué etiqueta mostrar para cada clave.
 - `retrieved_context`: `null` si el RAG no encontró nada relevante.

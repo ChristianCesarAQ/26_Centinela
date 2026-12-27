@@ -23,8 +23,8 @@ Son las que incluye `.env.example`.
 | `BOOTSTRAP_ADMIN_EMAIL` | Primer arranque | Correo del primer administrador. Se ignora si ya existe uno |
 | `BOOTSTRAP_ADMIN_PASSWORD` | Primer arranque | Su contraseña. Conviene borrarla de `.env` una vez creada la cuenta |
 | `SENSOR_API_KEY` | Para recibir alertas | Credencial compartida entre el sensor y la API; mínimo 32 caracteres. Sin ella, la API rechaza las alertas |
-| `AGENT_MODEL` | Para analizar alertas | Nombre exacto del modelo de lenguaje |
-| `OPENAI_API_KEY` | Para analizar alertas | Credencial del proveedor. Un servidor local compatible puede aceptar cualquier texto |
+| `AGENT_MODEL` | Para el análisis con IA | Nombre exacto del modelo de lenguaje. Sin él, las alertas se resuelven con reglas y requieren revisión humana |
+| `OPENAI_API_KEY` | Para el análisis con IA | Credencial del proveedor. Un servidor local compatible puede aceptar cualquier texto |
 | `MCP_DRY_RUN` | No | `true` (por defecto) simula la contención; `false` cambia de red los contenedores |
 
 ## Opciones avanzadas
@@ -40,8 +40,8 @@ No es necesario definirlas. Para usar una, añádela a `.env`.
 | `AGENT_TIMEOUT_S` | `30` | Segundos de espera por intento |
 | `AGENT_MAX_RETRIES` | `1` | Reintentos si la llamada falla |
 
-El sensor espera 90 segundos la respuesta de la API. `AGENT_TIMEOUT_S` multiplicado por el
-número total de intentos debe quedar por debajo de ese margen.
+Si la consulta sigue fallando, la alerta permanece en cola y se repite más tarde, hasta cinco
+veces. Después queda como «Análisis fallido» y puede reintentarse desde el panel.
 
 ### Contención
 
