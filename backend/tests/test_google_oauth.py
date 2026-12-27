@@ -2,12 +2,10 @@ import base64
 import hashlib
 import os
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from http.cookies import SimpleCookie
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
-
-from google.auth.exceptions import TransportError
 
 from app.auth.config import load_settings
 from app.auth.google_oauth import (
@@ -24,6 +22,7 @@ from app.auth.routes import (
     google_login,
 )
 from app.auth.sessions import hash_token
+from google.auth.exceptions import TransportError
 
 
 def google_settings():
@@ -41,8 +40,7 @@ class GoogleOAuthTests(unittest.TestCase):
         response = _google_redirect(google_settings(), failed=False)
 
         self.assertEqual(response.status_code, 303)
-        self.assertEqual(
-            response.headers["location"], "http://localhost:5173/panel")
+        self.assertEqual(response.headers["location"], "http://localhost:5173/panel")
 
     def test_google_failure_redirects_to_login_with_supported_error(self):
         response = _google_redirect(google_settings(), failed=True)
@@ -76,12 +74,13 @@ class GoogleOAuthTests(unittest.TestCase):
 
     def test_authorization_url_uses_state_nonce_and_pkce_s256(self):
         verifier = "a" * 64
-        url = build_authorization_url(
-            google_settings(), "state-value", "nonce-value", verifier)
+        url = build_authorization_url(google_settings(), "state-value", "nonce-value", verifier)
         params = parse_qs(urlparse(url).query)
-        expected_challenge = base64.urlsafe_b64encode(
-            hashlib.sha256(verifier.encode("ascii")).digest()
-        ).rstrip(b"=").decode("ascii")
+        expected_challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+            .rstrip(b"=")
+            .decode("ascii")
+        )
 
         self.assertEqual(params["state"], ["state-value"])
         self.assertEqual(params["nonce"], ["nonce-value"])
@@ -129,15 +128,16 @@ class GoogleOAuthTests(unittest.TestCase):
         }
 
         identity = exchange_code_for_identity(
-            google_settings(), "one-time-code", "verifier", "expected-nonce")
+            google_settings(), "one-time-code", "verifier", "expected-nonce"
+        )
 
         self.assertEqual(identity.subject, "google-subject")
         self.assertEqual(identity.email, "user@example.com")
         post.assert_called_once()
-        self.assertEqual(
-            post.call_args.kwargs["data"]["code_verifier"], "verifier")
+        self.assertEqual(post.call_args.kwargs["data"]["code_verifier"], "verifier")
         verify.assert_called_once_with(
-            "signed-token", google_request.return_value, audience="client-id")
+            "signed-token", google_request.return_value, audience="client-id"
+        )
 
     @mock.patch("app.auth.google_oauth.GoogleRequest")
     @mock.patch("app.auth.google_oauth.id_token.verify_oauth2_token")
@@ -154,7 +154,8 @@ class GoogleOAuthTests(unittest.TestCase):
 
         with self.assertRaisesRegex(GoogleOAuthError, "nonce_mismatch"):
             exchange_code_for_identity(
-                google_settings(), "one-time-code", "verifier", "expected-nonce")
+                google_settings(), "one-time-code", "verifier", "expected-nonce"
+            )
 
     @mock.patch("app.auth.google_oauth.GoogleRequest")
     @mock.patch("app.auth.google_oauth.id_token.verify_oauth2_token")
@@ -171,7 +172,8 @@ class GoogleOAuthTests(unittest.TestCase):
 
         with self.assertRaisesRegex(GoogleOAuthError, "unverified_identity"):
             exchange_code_for_identity(
-                google_settings(), "one-time-code", "verifier", "expected-nonce")
+                google_settings(), "one-time-code", "verifier", "expected-nonce"
+            )
 
     @mock.patch("app.auth.google_oauth.GoogleRequest")
     @mock.patch("app.auth.google_oauth.id_token.verify_oauth2_token")
@@ -183,10 +185,10 @@ class GoogleOAuthTests(unittest.TestCase):
         post.return_value.is_redirect = False
         verify.side_effect = ValueError("Token audience does not match")
 
-        with self.assertRaisesRegex(
-            GoogleOAuthError, "invalid_id_token_audience"):
+        with self.assertRaisesRegex(GoogleOAuthError, "invalid_id_token_audience"):
             exchange_code_for_identity(
-                google_settings(), "one-time-code", "verifier", "expected-nonce")
+                google_settings(), "one-time-code", "verifier", "expected-nonce"
+            )
 
     @mock.patch("app.auth.google_oauth.GoogleRequest")
     @mock.patch("app.auth.google_oauth.id_token.verify_oauth2_token")
@@ -198,10 +200,10 @@ class GoogleOAuthTests(unittest.TestCase):
         post.return_value.is_redirect = False
         verify.side_effect = TransportError("Could not fetch certificates at URL")
 
-        with self.assertRaisesRegex(
-            GoogleOAuthError, "google_signing_certificates_unavailable"):
+        with self.assertRaisesRegex(GoogleOAuthError, "google_signing_certificates_unavailable"):
             exchange_code_for_identity(
-                google_settings(), "one-time-code", "verifier", "expected-nonce")
+                google_settings(), "one-time-code", "verifier", "expected-nonce"
+            )
 
     @mock.patch("app.auth.google_oauth.GoogleRequest")
     @mock.patch("app.auth.google_oauth.id_token.verify_oauth2_token")
@@ -213,37 +215,35 @@ class GoogleOAuthTests(unittest.TestCase):
         post.return_value.is_redirect = False
         verify.side_effect = ValueError("Could not verify token signature.")
 
-        with self.assertRaisesRegex(
-            GoogleOAuthError, "invalid_id_token_signature"):
+        with self.assertRaisesRegex(GoogleOAuthError, "invalid_id_token_signature"):
             exchange_code_for_identity(
-                google_settings(), "one-time-code", "verifier", "expected-nonce")
+                google_settings(), "one-time-code", "verifier", "expected-nonce"
+            )
 
     def test_google_registration_creates_only_an_analyst_identity(self):
         db = mock.Mock()
         db.scalar.side_effect = [None, None]
         db.flush.side_effect = lambda: setattr(db.add.call_args.args[0], "user_id", 17)
 
-        user = _google_user(
-            db, GoogleIdentity("google-subject", "user@example.com"), True)
+        user = _google_user(db, GoogleIdentity("google-subject", "user@example.com"), True)
 
         self.assertEqual(user.user_id, 17)
         self.assertEqual(user.role, "analyst")
         self.assertIsNone(user.password_hash)
         added = [call.args[0] for call in db.add.call_args_list]
-        self.assertTrue(any(
-            getattr(row, "provider", None) == "google"
-            and row.subject == "google-subject"
-            for row in added
-        ))
+        self.assertTrue(
+            any(
+                getattr(row, "provider", None) == "google" and row.subject == "google-subject"
+                for row in added
+            )
+        )
 
     def test_google_registration_is_off_by_default(self):
         db = mock.Mock()
         db.scalar.side_effect = [None, None]
 
-        with self.assertRaisesRegex(
-            GoogleOAuthError, "google_registration_disabled"):
-            _google_user(
-                db, GoogleIdentity("google-subject", "user@example.com"), False)
+        with self.assertRaisesRegex(GoogleOAuthError, "google_registration_disabled"):
+            _google_user(db, GoogleIdentity("google-subject", "user@example.com"), False)
         db.add.assert_not_called()
 
     def test_existing_email_is_not_silently_linked(self):
@@ -251,8 +251,7 @@ class GoogleOAuthTests(unittest.TestCase):
         db.scalar.side_effect = [None, 42]
 
         with self.assertRaisesRegex(GoogleOAuthError, "identity_link_required"):
-            _google_user(
-                db, GoogleIdentity("google-subject", "user@example.com"), True)
+            _google_user(db, GoogleIdentity("google-subject", "user@example.com"), True)
         db.add.assert_not_called()
 
     @mock.patch("app.auth.routes.get_engine")
@@ -261,7 +260,7 @@ class GoogleOAuthTests(unittest.TestCase):
         attempt = mock.Mock(
             nonce="nonce-value",
             code_verifier="verifier",
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
         )
         session = session_type.return_value
         session.__enter__.return_value = session
@@ -272,8 +271,7 @@ class GoogleOAuthTests(unittest.TestCase):
             _consume_google_attempt("state-value", "state-value"),
             ("nonce-value", "verifier"),
         )
-        self.assertIsNone(
-            _consume_google_attempt("state-value", "state-value"))
+        self.assertIsNone(_consume_google_attempt("state-value", "state-value"))
         self.assertEqual(session.delete.call_count, 1)
 
 

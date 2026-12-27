@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
-
 from app.db.repository import recent_autonomous_decision_times
 from app.policy import ActionProposal, PolicyConfig, PolicyDecision, PolicyEngine
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from ..ports import utc_now
 

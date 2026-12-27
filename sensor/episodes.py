@@ -9,7 +9,5 @@ def is_new_anomaly(previous, label, now, inactivity_seconds):
     hasta entonces no se emiten más alertas.
     """
     return label == "ANOMALÍA" and (
-        previous is None
-        or previous[0] != "ANOMALÍA"
-        or now - previous[1] >= inactivity_seconds
+        previous is None or previous[0] != "ANOMALÍA" or now - previous[1] >= inactivity_seconds
     )

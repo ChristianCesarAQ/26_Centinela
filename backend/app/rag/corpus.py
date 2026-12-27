@@ -10,8 +10,8 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from dataclasses import dataclass
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -23,18 +23,18 @@ CHUNKER_VERSION = "secciones-token-v2"
 
 @dataclass(frozen=True)
 class Document:
-    id: str             # nombre del archivo sin .txt (p. ej. "Incidente_001")
-    title: str          # primera línea del archivo
-    kind: str           # "incidente", "politica" o "documento"
-    text: str           # contenido íntegro, tal como lo recibe el agente
+    id: str  # nombre del archivo sin .txt (p. ej. "Incidente_001")
+    title: str  # primera línea del archivo
+    kind: str  # "incidente", "politica" o "documento"
+    text: str  # contenido íntegro, tal como lo recibe el agente
     date: str | None = None
 
 
 @dataclass(frozen=True)
 class Fragment:
-    id: str             # "<documento>#<n>"
+    id: str  # "<documento>#<n>"
     doc_id: str
-    section: str        # "encabezado", "DESCRIPCIÓN", "2. HOSTS PROTEGIDOS ...", etc.
+    section: str  # "encabezado", "DESCRIPCIÓN", "2. HOSTS PROTEGIDOS ...", etc.
     text: str
 
 
@@ -72,10 +72,15 @@ def load_documents(folder: Path) -> list[Document]:
             log.warning("%s parece tener tildes corruptas; revisa su codificación", path.name)
         title = text.splitlines()[0].strip()
         date = re.search(r"^Fecha:\s*(.+)$", text, flags=re.MULTILINE)
-        documents.append(Document(
-            id=path.stem, title=title, kind=_kind(title), text=text,
-            date=date.group(1).strip() if date else None,
-        ))
+        documents.append(
+            Document(
+                id=path.stem,
+                title=title,
+                kind=_kind(title),
+                text=text,
+                date=date.group(1).strip() if date else None,
+            )
+        )
     if not documents:
         raise ValueError(f"No hay documentos .txt con contenido en {folder}")
     return documents
@@ -133,11 +138,7 @@ def split_sections(
             part_section = section
             if len(parts) > 1:
                 part_section = f"{section} (parte {part_index + 1}/{len(parts)})"
-            fragment_id = (
-                f"{doc.id}#{i}"
-                if len(parts) == 1
-                else f"{doc.id}#{i}.{part_index}"
-            )
+            fragment_id = f"{doc.id}#{i}" if len(parts) == 1 else f"{doc.id}#{i}.{part_index}"
             fragments.append(
                 Fragment(
                     fragment_id,

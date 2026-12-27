@@ -10,9 +10,8 @@ import logging
 import os
 import time
 
-from sqlalchemy.orm import Session
-
 from app.db.database import get_engine
+from sqlalchemy.orm import Session
 
 from .actions import release_expired_actions
 from .execution import quarantine_executor_from_env

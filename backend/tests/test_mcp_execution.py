@@ -1,13 +1,9 @@
 """Pruebas de la ejecución de comandos y de la cuarentena, sin Docker."""
 
 import unittest
-from datetime import datetime, timedelta, timezone
-
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from docker.errors import DockerException
-
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from app.mcp import (
     ActionExecutionError,
@@ -17,7 +13,9 @@ from app.mcp import (
     SignedCommandExecutor,
     quarantine_executor_from_env,
 )
-from unittest.mock import Mock, patch
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from docker.errors import DockerException
 from tests.test_mcp_contracts import command
 
 
@@ -36,8 +34,7 @@ class FakeNetwork:
             raise RuntimeError("fallo simulado")
         self.calls.append(("connect", kwargs))
         if not self.ignore_connect:
-            self.attached[self.name] = {
-                "IPAddress": kwargs.get("ipv4_address", "172.20.0.5")}
+            self.attached[self.name] = {"IPAddress": kwargs.get("ipv4_address", "172.20.0.5")}
 
     def disconnect(self, container):
         if self.name not in self.attached:
@@ -47,14 +44,21 @@ class FakeNetwork:
 
 
 class FakeDocker:
-    def __init__(self, container_network, quarantine_fails=False,
-                 corporate_fails=False, quarantine_ignored=False):
+    def __init__(
+        self,
+        container_network,
+        quarantine_fails=False,
+        corporate_fails=False,
+        quarantine_ignored=False,
+    ):
         self.attached = dict(container_network)
-        self.corporate = FakeNetwork(
-            "vlan-corp", self.attached, fail_connect=corporate_fails)
+        self.corporate = FakeNetwork("vlan-corp", self.attached, fail_connect=corporate_fails)
         self.quarantine = FakeNetwork(
-            "vlan-quarantine", self.attached, fail_connect=quarantine_fails,
-            ignore_connect=quarantine_ignored)
+            "vlan-quarantine",
+            self.attached,
+            fail_connect=quarantine_fails,
+            ignore_connect=quarantine_ignored,
+        )
         networks = {"vlan-corp": self.corporate, "vlan-quarantine": self.quarantine}
         container = SimpleNamespace(id="abc123", attrs={})
 
@@ -65,7 +69,8 @@ class FakeDocker:
         reload()
         self.networks = SimpleNamespace(get=networks.__getitem__)
         self.containers = SimpleNamespace(
-            list=lambda: [container], get=lambda container_id: container)
+            list=lambda: [container], get=lambda container_id: container
+        )
 
 
 class DockerQuarantineExecutorTests(unittest.TestCase):
@@ -74,36 +79,37 @@ class DockerQuarantineExecutorTests(unittest.TestCase):
     def test_release_reconnects_with_inventory_ip(self):
         client = FakeDocker({"vlan-quarantine": {"IPAddress": "172.20.0.5"}})
         DockerQuarantineExecutor(client).release_host("172.30.0.12", "abc123")
-        self.assertEqual(
-            client.corporate.calls, [("connect", {"ipv4_address": "172.30.0.12"})])
+        self.assertEqual(client.corporate.calls, [("connect", {"ipv4_address": "172.30.0.12"})])
 
     def test_release_is_idempotent_when_host_is_already_in_corporate_network(self):
         client = FakeDocker({"vlan-corp": {"IPAddress": "172.30.0.12"}})
-        result = DockerQuarantineExecutor(client).release_host(
-            "172.30.0.12", "abc123")
+        result = DockerQuarantineExecutor(client).release_host("172.30.0.12", "abc123")
         self.assertIn("released=true", result)
         self.assertEqual(client.corporate.calls, [])
         self.assertEqual(client.quarantine.calls, [])
 
     def test_release_detaches_quarantine_if_both_networks_are_attached(self):
-        client = FakeDocker({
-            "vlan-corp": {"IPAddress": "172.30.0.12"},
-            "vlan-quarantine": {"IPAddress": "172.20.0.5"},
-        })
-        DockerQuarantineExecutor(client).release_host(
-            "172.30.0.12", "abc123")
+        client = FakeDocker(
+            {
+                "vlan-corp": {"IPAddress": "172.30.0.12"},
+                "vlan-quarantine": {"IPAddress": "172.20.0.5"},
+            }
+        )
+        DockerQuarantineExecutor(client).release_host("172.30.0.12", "abc123")
         self.assertEqual(client.quarantine.calls, [("disconnect", {})])
         self.assertEqual(client.corporate.calls, [])
 
     def test_failed_quarantine_restores_inventory_ip(self):
-        client = FakeDocker(
-            {"vlan-corp": {"IPAddress": "172.30.0.12"}}, quarantine_fails=True)
+        client = FakeDocker({"vlan-corp": {"IPAddress": "172.30.0.12"}}, quarantine_fails=True)
         with self.assertRaises(ActionExecutionError):
             DockerQuarantineExecutor(client).quarantine_host("172.30.0.12", 30)
-        self.assertEqual(client.corporate.calls, [
-            ("disconnect", {}),
-            ("connect", {"ipv4_address": "172.30.0.12"}),
-        ])
+        self.assertEqual(
+            client.corporate.calls,
+            [
+                ("disconnect", {}),
+                ("connect", {"ipv4_address": "172.30.0.12"}),
+            ],
+        )
         self.assertEqual(client.attached, {"vlan-corp": {"IPAddress": "172.30.0.12"}})
 
     def test_quarantine_leaves_host_only_in_quarantine(self):
@@ -113,8 +119,7 @@ class DockerQuarantineExecutorTests(unittest.TestCase):
         self.assertEqual(set(client.attached), {"vlan-quarantine"})
 
     def test_quarantine_not_applied_by_docker_is_an_error(self):
-        client = FakeDocker(
-            {"vlan-corp": {"IPAddress": "172.30.0.12"}}, quarantine_ignored=True)
+        client = FakeDocker({"vlan-corp": {"IPAddress": "172.30.0.12"}}, quarantine_ignored=True)
         with self.assertRaises(ActionExecutionError):
             DockerQuarantineExecutor(client).quarantine_host("172.30.0.12", 30)
         self.assertEqual(client.attached, {"vlan-corp": {"IPAddress": "172.30.0.12"}})
@@ -130,8 +135,7 @@ class DockerQuarantineExecutorTests(unittest.TestCase):
         self.assertEqual(client.attached, networks)
 
     def test_failed_release_keeps_host_in_quarantine(self):
-        client = FakeDocker(
-            {"vlan-quarantine": {"IPAddress": "172.20.0.5"}}, corporate_fails=True)
+        client = FakeDocker({"vlan-quarantine": {"IPAddress": "172.20.0.5"}}, corporate_fails=True)
         with self.assertRaises(ActionExecutionError):
             DockerQuarantineExecutor(client).release_host("172.30.0.12", "abc123")
         self.assertEqual(set(client.attached), {"vlan-quarantine"})
@@ -151,13 +155,15 @@ class MCPExecutionTests(unittest.TestCase):
             serialization.NoEncryption(),
         )
         self.signer = CommandSigner(private_key_pem=private_pem)
-        self.now = datetime(2026, 11, 5, 12, 0, tzinfo=timezone.utc)
+        self.now = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
     def test_valid_signed_command_uses_only_allowed_adapter(self):
-        signed = self.signer.sign(command(
-            issued_at=self.now - timedelta(minutes=1),
-            expires_at=self.now + timedelta(minutes=29),
-        ))
+        signed = self.signer.sign(
+            command(
+                issued_at=self.now - timedelta(minutes=1),
+                expires_at=self.now + timedelta(minutes=29),
+            )
+        )
         result = SignedCommandExecutor(
             self.signer,
             DryRunQuarantineExecutor(),
@@ -170,10 +176,12 @@ class MCPExecutionTests(unittest.TestCase):
         self.assertIn("release_host", result)
 
     def test_expired_command_is_rejected_before_execution(self):
-        signed = self.signer.sign(command(
-            issued_at=self.now - timedelta(minutes=31),
-            expires_at=self.now - timedelta(minutes=1),
-        ))
+        signed = self.signer.sign(
+            command(
+                issued_at=self.now - timedelta(minutes=31),
+                expires_at=self.now - timedelta(minutes=1),
+            )
+        )
         with self.assertRaises(ActionExecutionError):
             SignedCommandExecutor(
                 self.signer,
@@ -182,10 +190,12 @@ class MCPExecutionTests(unittest.TestCase):
             ).execute(signed)
 
     def test_future_command_is_rejected(self):
-        signed = self.signer.sign(command(
-            issued_at=self.now + timedelta(minutes=1),
-            expires_at=self.now + timedelta(minutes=31),
-        ))
+        signed = self.signer.sign(
+            command(
+                issued_at=self.now + timedelta(minutes=1),
+                expires_at=self.now + timedelta(minutes=31),
+            )
+        )
         with self.assertRaises(ActionExecutionError):
             SignedCommandExecutor(
                 self.signer,

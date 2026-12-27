@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -35,7 +35,7 @@ from app.agent.graph import EVALUATE, GENERATE
 from app.alerts import AnomalyAlert
 from app.policy import DecisionType, PolicyConfig, PolicyEngine
 
-NOW = datetime(2026, 11, 2, 17, 0, 30, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 2, 17, 0, 30, tzinfo=UTC)
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 AGENT_DIR = BACKEND_DIR / "app" / "agent"
 
@@ -46,8 +46,8 @@ INCIDENT = ContextDocument(
     rank=1,
     semantic_similarity=0.83,
     text="Un escaneo contactó 152 puertos distintos de client-b con paquetes "
-         "SYN sin respuesta. Se aisló el endpoint afectado en vlan-quarantine "
-         "durante 30 minutos.",
+    "SYN sin respuesta. Se aisló el endpoint afectado en vlan-quarantine "
+    "durante 30 minutos.",
 )
 POLICY = ContextDocument(
     doc_id="politica_contencion",
@@ -74,9 +74,9 @@ def alert_payload(**overrides):
         "sensor_id": "sensor-lab",
         "source_ip": "172.19.0.6",
         "target_ip": "172.19.0.7",
-        "observed_at": datetime(2026, 11, 2, 17, 0, 5, tzinfo=timezone.utc),
-        "window_start": datetime(2026, 11, 2, 17, 0, tzinfo=timezone.utc),
-        "window_end": datetime(2026, 11, 2, 17, 0, 10, tzinfo=timezone.utc),
+        "observed_at": datetime(2026, 11, 2, 17, 0, 5, tzinfo=UTC),
+        "window_start": datetime(2026, 11, 2, 17, 0, tzinfo=UTC),
+        "window_end": datetime(2026, 11, 2, 17, 0, 10, tzinfo=UTC),
         "features": {
             "dst_ports_distinct": 121,
             "dst_ips_distinct": 1,
@@ -120,7 +120,9 @@ class FakeRetriever:
             raise self.error
         if self.result is not _DEFAULT:
             return self.result
-        return RetrievedContext(query=query, relevant=bool(self.documents), documents=self.documents)
+        return RetrievedContext(
+            query=query, relevant=bool(self.documents), documents=self.documents
+        )
 
 
 class FakeModel:
@@ -172,8 +174,9 @@ class FailingRecorder:
 
 
 class AgentTestCase(unittest.TestCase):
-    def make_agent(self, retriever=None, model=None, policy=None, inventory=None,
-                   recorder=None, config=None):
+    def make_agent(
+        self, retriever=None, model=None, policy=None, inventory=None, recorder=None, config=None
+    ):
         self.retriever = retriever or FakeRetriever()
         self.model = model or FakeModel()
         self.policy = policy or SpyPolicy()
@@ -258,12 +261,12 @@ class FlowTests(AgentTestCase):
         self.assertEqual(record.finished_at, NOW)
 
     def test_record_links_action_to_the_target_host(self):
-        inventory = FakeInventory(results={
-            "172.19.0.6": HostInfo(
-                ip="172.19.0.6", host_id=6, name="attacker", exists=True),
-            "172.19.0.7": HostInfo(
-                ip="172.19.0.7", host_id=7, name="client-b", exists=True),
-        })
+        inventory = FakeInventory(
+            results={
+                "172.19.0.6": HostInfo(ip="172.19.0.6", host_id=6, name="attacker", exists=True),
+                "172.19.0.7": HostInfo(ip="172.19.0.7", host_id=7, name="client-b", exists=True),
+            }
+        )
         record = self.run_alert(inventory=inventory)
         self.assertEqual(record.target_host_id, 7)
 
@@ -276,8 +279,10 @@ class FlowTests(AgentTestCase):
         self.assertIn("inventario", record.decision_reason)
 
     def test_model_confidence_maps_to_policy_levels(self):
-        for confidence, expected in ((0.7, DecisionType.APPROVAL_REQUIRED),
-                                     (0.2, DecisionType.LOG_ONLY)):
+        for confidence, expected in (
+            (0.7, DecisionType.APPROVAL_REQUIRED),
+            (0.2, DecisionType.LOG_ONLY),
+        ):
             with self.subTest(confidence=confidence):
                 record = self.run_alert(model=FakeModel(model_answer(confidence=confidence)))
                 self.assertEqual(record.status, AnalysisStatus.COMPLETED)
@@ -390,9 +395,7 @@ class InputTests(AgentTestCase):
             "JSON inválido": "{no es json",
             "tipo no admitido": 42,
             "sin alerta": None,
-            "instancia sin validar": valid_alert().model_copy(
-                update={"target_ip": "backend"}
-            ),
+            "instancia sin validar": valid_alert().model_copy(update={"target_ip": "backend"}),
         }
         for name, raw in cases.items():
             with self.subTest(case=name):
@@ -477,8 +480,11 @@ class IsolationTests(unittest.TestCase):
             "print(','.join(m for m in ('mcp', 'docker', 'chromadb', 'openai') if m in sys.modules))"
         )
         result = subprocess.run(
-            [sys.executable, "-c", code], cwd=BACKEND_DIR,
-            capture_output=True, text=True, check=True,
+            [sys.executable, "-c", code],
+            cwd=BACKEND_DIR,
+            capture_output=True,
+            text=True,
+            check=True,
         )
         self.assertEqual(result.stdout.strip(), "")
 
@@ -520,17 +526,29 @@ class AdapterTests(unittest.TestCase):
 
     def test_knowledge_base_retriever_passes_only_relevant_documents(self):
         def hit(doc_id, rank):
-            return SimpleNamespace(doc_id=doc_id, title=doc_id, kind="incidente", rank=rank,
-                                   semantic_similarity=0.5, text=f"texto {doc_id}")
+            return SimpleNamespace(
+                doc_id=doc_id,
+                title=doc_id,
+                kind="incidente",
+                rank=rank,
+                semantic_similarity=0.5,
+                text=f"texto {doc_id}",
+            )
 
         calls = []
 
         def search(query, top_k):
             calls.append((query, top_k))
-            return SimpleNamespace(query=query, relevant=True, results=[hit("Incidente_001", 1)],
-                                   discarded=[hit("Incidente_004", 2)])
+            return SimpleNamespace(
+                query=query,
+                relevant=True,
+                results=[hit("Incidente_001", 1)],
+                discarded=[hit("Incidente_004", 2)],
+            )
 
-        context = KnowledgeBaseRetriever(SimpleNamespace(search=search), top_k=3).retrieve("escaneo")
+        context = KnowledgeBaseRetriever(SimpleNamespace(search=search), top_k=3).retrieve(
+            "escaneo"
+        )
         self.assertEqual(calls, [("escaneo", 3)])
         self.assertEqual([doc.doc_id for doc in context.documents], ["Incidente_001"])
 
@@ -543,8 +561,9 @@ class AdapterTests(unittest.TestCase):
 
     def test_static_inventory(self):
         inventory = StaticHostInventory({"172.19.0.6": " client-b "})
-        self.assertEqual(inventory.resolve("172.19.0.6"),
-                         HostInfo(ip="172.19.0.6", name="client-b", exists=True))
+        self.assertEqual(
+            inventory.resolve("172.19.0.6"), HostInfo(ip="172.19.0.6", name="client-b", exists=True)
+        )
         self.assertFalse(inventory.resolve("172.19.0.99").exists)
         for hosts in ({"backend": "backend"}, {"172.19.0.6": " "}):
             with self.subTest(hosts=hosts):

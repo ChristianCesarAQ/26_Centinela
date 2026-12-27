@@ -66,9 +66,7 @@ def build_user_prompt(
 ) -> str:
     alert_json = alert.model_dump_json(indent=2, exclude={"alert_id"})
     if not rag_available:
-        context_text = (
-            "El RAG no está disponible: no hay incidentes ni políticas para comparar."
-        )
+        context_text = "El RAG no está disponible: no hay incidentes ni políticas para comparar."
     elif not context.documents:
         context_text = "No se encontraron precedentes relevantes para esta alerta."
     else:

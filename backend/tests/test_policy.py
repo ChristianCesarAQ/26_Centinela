@@ -1,7 +1,7 @@
 """Pruebas del motor de políticas."""
 
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.policy import (
     ActionProposal,
@@ -10,8 +10,7 @@ from app.policy import (
     PolicyEngine,
 )
 
-
-NOW = datetime(2026, 10, 15, 19, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 15, 19, 0, tzinfo=UTC)
 
 
 def proposal(**overrides):
@@ -59,15 +58,13 @@ class PolicyEngineTests(unittest.TestCase):
 
     def test_autonomous_limit_requires_approval(self):
         previous = [NOW - timedelta(minutes=10 + index) for index in range(3)]
-        result = self.engine(
-            autonomous_action_times=previous).evaluate(proposal())
+        result = self.engine(autonomous_action_times=previous).evaluate(proposal())
         self.assertEqual(result.decision.type, DecisionType.APPROVAL_REQUIRED)
         self.assertIn("límite", result.decision.reason)
 
     def test_old_actions_do_not_count(self):
         previous = [NOW - timedelta(hours=2)]
-        result = self.engine(
-            autonomous_action_times=previous).evaluate(proposal())
+        result = self.engine(autonomous_action_times=previous).evaluate(proposal())
         self.assertEqual(result.decision.type, DecisionType.AUTONOMOUS)
 
     def test_action_limit_is_recorded_after_execution(self):

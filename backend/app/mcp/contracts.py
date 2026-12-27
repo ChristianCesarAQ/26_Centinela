@@ -43,8 +43,7 @@ class ActionCommand(BaseModel):
         try:
             return str(ip_address(value))
         except ValueError as error:
-            raise ValueError(
-                "target_ip debe ser una dirección IP válida") from error
+            raise ValueError("target_ip debe ser una dirección IP válida") from error
 
     @field_validator("nonce")
     @classmethod

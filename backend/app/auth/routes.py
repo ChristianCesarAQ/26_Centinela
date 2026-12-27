@@ -6,15 +6,8 @@ import hmac
 import logging
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
-
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from app.db.database import get_engine
 from app.db.models import (
@@ -24,6 +17,12 @@ from app.db.models import (
     OAuthLoginAttempt,
     User,
 )
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from .config import COOKIE_NAME, LOCKOUT_MINUTES, MAX_FAILED_LOGINS, load_settings
 from .dependencies import AuthUser, check_origin, require_csrf, require_user
@@ -85,8 +84,7 @@ class AuthConfig(BaseModel):
 
 
 def _user_info(user: User) -> UserInfo:
-    return UserInfo(user_id=user.user_id, email=user.email,
-                    username=user.username, role=user.role)
+    return UserInfo(user_id=user.user_id, email=user.email, username=user.username, role=user.role)
 
 
 def _set_cookie(response: Response, token: str) -> None:
@@ -94,10 +92,13 @@ def _set_cookie(response: Response, token: str) -> None:
     # SameSite=Lax permite volver desde Google mediante navegación y, a la vez, impide
     # que otros sitios envíen la cookie en peticiones que modifican datos.
     response.set_cookie(
-        COOKIE_NAME, token,
+        COOKIE_NAME,
+        token,
         max_age=settings.session_ttl_hours * 3600,
-        httponly=True, secure=settings.cookie_secure,
-        samesite="lax", path="/",
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
     )
 
 
@@ -133,10 +134,7 @@ def _google_redirect(
         }
         if error_code not in public_errors:
             error_code = "google_failed"
-        destination = (
-            f"{settings.allowed_origins[0]}/login?"
-            f"{urlencode({'error': error_code})}"
-        )
+        destination = f"{settings.allowed_origins[0]}/login?{urlencode({'error': error_code})}"
     response = RedirectResponse(destination, status_code=303)
     response.delete_cookie(
         GOOGLE_STATE_COOKIE,
@@ -162,12 +160,11 @@ def _consume_google_attempt(
     if (
         not state
         or not cookie_state
-        or not hmac.compare_digest(
-            state.encode("utf-8"), cookie_state.encode("utf-8"))
+        or not hmac.compare_digest(state.encode("utf-8"), cookie_state.encode("utf-8"))
     ):
         return None
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with Session(get_engine()) as db, db.begin():
         attempt = db.scalar(
             select(OAuthLoginAttempt)
@@ -195,7 +192,7 @@ def _google_user(
     controle esa dirección en Google tomara posesión de la cuenta local. Las cuentas
     nuevas reciben siempre el rol ``analyst``.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     external = db.scalar(
         select(ExternalIdentity).where(
             ExternalIdentity.provider == "google",
@@ -216,8 +213,7 @@ def _google_user(
         if not allow_registration:
             raise GoogleOAuthError("google_registration_disabled")
         local_part = identity.email.split("@", maxsplit=1)[0]
-        username_prefix = (
-            re.sub(r"[^A-Za-z0-9._-]", "", local_part)[:48] or "google")
+        username_prefix = re.sub(r"[^A-Za-z0-9._-]", "", local_part)[:48] or "google"
         username = f"{username_prefix}-{secrets.token_hex(6)}"
         user = User(
             username=username,
@@ -228,21 +224,25 @@ def _google_user(
         )
         db.add(user)
         db.flush()
-        db.add(ExternalIdentity(
-            user_id=user.user_id,
-            provider="google",
-            subject=identity.subject,
-            email=identity.email,
-            last_login_at=now,
-        ))
+        db.add(
+            ExternalIdentity(
+                user_id=user.user_id,
+                provider="google",
+                subject=identity.subject,
+                email=identity.email,
+                last_login_at=now,
+            )
+        )
         event_type = "auth_google_registered"
 
-    db.add(AuditEvent(
-        user_id=user.user_id,
-        event_type=event_type,
-        entity_type="user",
-        entity_id=str(user.user_id),
-    ))
+    db.add(
+        AuditEvent(
+            user_id=user.user_id,
+            event_type=event_type,
+            entity_type="user",
+            entity_id=str(user.user_id),
+        )
+    )
     return user
 
 
@@ -250,22 +250,22 @@ def _google_user(
 def google_login():
     settings = load_settings()
     if not settings.google_configured:
-        raise HTTPException(
-            status_code=503, detail="El inicio con Google no está configurado")
+        raise HTTPException(status_code=503, detail="El inicio con Google no está configurado")
 
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     code_verifier = secrets.token_urlsafe(64)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with Session(get_engine()) as db, db.begin():
-        db.execute(delete(OAuthLoginAttempt).where(
-            OAuthLoginAttempt.expires_at <= now))
-        db.add(OAuthLoginAttempt(
-            state_hash=hash_token(state),
-            nonce=nonce,
-            code_verifier=code_verifier,
-            expires_at=now + timedelta(seconds=GOOGLE_ATTEMPT_TTL_SECONDS),
-        ))
+        db.execute(delete(OAuthLoginAttempt).where(OAuthLoginAttempt.expires_at <= now))
+        db.add(
+            OAuthLoginAttempt(
+                state_hash=hash_token(state),
+                nonce=nonce,
+                code_verifier=code_verifier,
+                expires_at=now + timedelta(seconds=GOOGLE_ATTEMPT_TTL_SECONDS),
+            )
+        )
 
     response = RedirectResponse(
         build_authorization_url(settings, state, nonce, code_verifier),
@@ -305,18 +305,15 @@ def google_callback(
 
     nonce, code_verifier = attempt
     try:
-        identity = exchange_code_for_identity(
-            settings, code, code_verifier, nonce)
+        identity = exchange_code_for_identity(settings, code, code_verifier, nonce)
     except GoogleOAuthError as oauth_error:
         log.warning("Google OAuth callback failed: %s", oauth_error.code)
         return _google_redirect(settings, failed=True)
 
     try:
         with Session(get_engine()) as db, db.begin():
-            user = _google_user(
-                db, identity, settings.allow_google_registration)
-            token, _ = create_session(
-                db, user, "google", settings.session_ttl_hours)
+            user = _google_user(db, identity, settings.allow_google_registration)
+            token, _ = create_session(db, user, "google", settings.session_ttl_hours)
     except GoogleOAuthError as oauth_error:
         log.warning("Google OAuth account rejected: %s", oauth_error.code)
         public_error = {
@@ -324,8 +321,7 @@ def google_callback(
             "google_registration_disabled": "google_registration_disabled",
             "account_inactive": "google_inactive",
         }.get(oauth_error.code, "google_failed")
-        return _google_redirect(
-            settings, failed=True, error_code=public_error)
+        return _google_redirect(settings, failed=True, error_code=public_error)
     except IntegrityError:
         log.warning("Google OAuth account creation conflicted with existing data")
         return _google_redirect(settings, failed=True)
@@ -348,17 +344,15 @@ def login(body: LoginRequest, request: Request, response: Response):
     check_origin(request)
     settings = load_settings()
     email = body.email.strip().casefold()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     failed = False
     with Session(get_engine()) as db:
         with db.begin():
-            user = db.scalar(
-                select(User).where(User.email == email).with_for_update())
+            user = db.scalar(select(User).where(User.email == email).with_for_update())
             locked = bool(user and user.locked_until and user.locked_until > now)
             # La verificación se realiza en todos los casos para que el tiempo de
             # respuesta no delate si la cuenta existe o está bloqueada.
-            password_ok = verify_password(
-                user.password_hash if user else None, body.password)
+            password_ok = verify_password(user.password_hash if user else None, body.password)
             if user is None or locked or not user.is_active or not password_ok:
                 failed = True
                 if user is not None and not locked:
@@ -366,23 +360,29 @@ def login(body: LoginRequest, request: Request, response: Response):
                     if user.failed_login_count >= MAX_FAILED_LOGINS:
                         user.locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
                         user.failed_login_count = 0
-                db.add(AuditEvent(
-                    user_id=user.user_id if user else None,
-                    event_type="auth_login_failed",
-                    entity_type="user",
-                    entity_id=str(user.user_id) if user else "unknown",
-                ))
+                db.add(
+                    AuditEvent(
+                        user_id=user.user_id if user else None,
+                        event_type="auth_login_failed",
+                        entity_type="user",
+                        entity_id=str(user.user_id) if user else "unknown",
+                    )
+                )
             else:
                 user.failed_login_count = 0
                 user.locked_until = None
                 user.last_login_at = now
                 if needs_rehash(user.password_hash):
                     user.password_hash = hash_password(body.password)
-                token, row = create_session(
-                    db, user, "password", settings.session_ttl_hours)
-                db.add(AuditEvent(
-                    user_id=user.user_id, event_type="auth_login",
-                    entity_type="user", entity_id=str(user.user_id)))
+                token, row = create_session(db, user, "password", settings.session_ttl_hours)
+                db.add(
+                    AuditEvent(
+                        user_id=user.user_id,
+                        event_type="auth_login",
+                        entity_type="user",
+                        entity_id=str(user.user_id),
+                    )
+                )
                 info = SessionInfo(user=_user_info(user), csrf_token=row.csrf_token)
     # El error se lanza una vez confirmada la transacción; dentro de ella se revertirían
     # el contador de intentos y el evento de auditoría.
@@ -396,8 +396,9 @@ def login(body: LoginRequest, request: Request, response: Response):
 def me(user: AuthUser = Depends(require_user)):
     """Restablece la sesión tras recargar la página, incluido el token CSRF."""
     return SessionInfo(
-        user=UserInfo(user_id=user.user_id, email=user.email,
-                      username=user.username, role=user.role),
+        user=UserInfo(
+            user_id=user.user_id, email=user.email, username=user.username, role=user.role
+        ),
         csrf_token=user.csrf_token,
     )
 
@@ -408,12 +409,17 @@ def logout(response: Response, user: AuthUser = Depends(require_csrf)):
         row = db.get(AuthSession, user.session_id)
         if row is not None:
             revoke_session(db, row)
-        db.add(AuditEvent(
-            user_id=user.user_id, event_type="auth_logout",
-            entity_type="user", entity_id=str(user.user_id)))
+        db.add(
+            AuditEvent(
+                user_id=user.user_id,
+                event_type="auth_logout",
+                entity_type="user",
+                entity_id=str(user.user_id),
+            )
+        )
     response.delete_cookie(
-        COOKIE_NAME, path="/", httponly=True,
-        secure=load_settings().cookie_secure, samesite="lax")
+        COOKIE_NAME, path="/", httponly=True, secure=load_settings().cookie_secure, samesite="lax"
+    )
 
 
 @router.post("/register", response_model=UserInfo, status_code=201)
@@ -434,15 +440,25 @@ def register(body: RegisterRequest, request: Request):
         raise HTTPException(status_code=422, detail=str(error)) from error
     try:
         with Session(get_engine()) as db, db.begin():
-            user = User(username=body.username, email=email,
-                        password_hash=hash_password(body.password), role="analyst")
+            user = User(
+                username=body.username,
+                email=email,
+                password_hash=hash_password(body.password),
+                role="analyst",
+            )
             db.add(user)
             db.flush()
-            db.add(AuditEvent(
-                user_id=user.user_id, event_type="user_registered",
-                entity_type="user", entity_id=str(user.user_id)))
+            db.add(
+                AuditEvent(
+                    user_id=user.user_id,
+                    event_type="user_registered",
+                    entity_type="user",
+                    entity_id=str(user.user_id),
+                )
+            )
             info = _user_info(user)
     except IntegrityError as error:
         raise HTTPException(
-            status_code=409, detail="No se pudo crear la cuenta con esos datos") from error
+            status_code=409, detail="No se pudo crear la cuenta con esos datos"
+        ) from error
     return info

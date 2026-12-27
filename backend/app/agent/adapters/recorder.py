@@ -86,11 +86,13 @@ class PostgreSQLAnalysisRecorder:
         self._session.add(decision)
         self._session.flush()
         analysis.decision_id = decision.decision_id
-        self._session.add(AuditEvent(
-            event_type="policy_decision_recorded",
-            entity_type="alert",
-            entity_id=str(record.alert_id),
-        ))
+        self._session.add(
+            AuditEvent(
+                event_type="policy_decision_recorded",
+                entity_type="alert",
+                entity_id=str(record.alert_id),
+            )
+        )
         target_status = {
             "autonomous": "approved",
             "approval_required": "pending_approval",

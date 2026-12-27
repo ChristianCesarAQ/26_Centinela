@@ -8,12 +8,11 @@ import logging
 import unittest
 from unittest import mock
 
-from fastapi.testclient import TestClient
-
 from app import main
 from app.auth.dependencies import require_admin_csrf, require_user
 from app.rag.knowledge_base import KnowledgeBase
 from app.rag.store import DocumentExists, DocumentNotFound, InvalidDocument, LastDocument
+from fastapi.testclient import TestClient
 from test_rag import INCIDENT, FakeEmbedder, TempDirTest
 
 NEW_DOC = """INCIDENTE Incidente_020
@@ -185,7 +184,9 @@ class KnowledgeApiTests(TempDirTest):
 
     def test_last_document_returns_409(self):
         with self.authenticated() as client:
-            self.assertEqual(client.delete("/knowledge/documents/politica_respaldos").status_code, 204)
+            self.assertEqual(
+                client.delete("/knowledge/documents/politica_respaldos").status_code, 204
+            )
             self.assertEqual(client.delete("/knowledge/documents/Incidente_010").status_code, 409)
 
     def test_reindex_returns_status(self):

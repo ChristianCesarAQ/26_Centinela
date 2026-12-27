@@ -23,8 +23,8 @@ class AgentConfig:
     medium_score_min: float = _POLICY.medium_score_min
     # Se comunica al modelo como referencia; quien lo hace cumplir es el motor de políticas.
     max_ttl_min: int = _POLICY.max_ttl_min
-    max_document_chars: int = 4000   # por documento de contexto
-    max_response_chars: int = 8000   # una respuesta mayor se rechaza sin interpretarla
+    max_document_chars: int = 4000  # por documento de contexto
+    max_response_chars: int = 8000  # una respuesta mayor se rechaza sin interpretarla
 
     def __post_init__(self) -> None:
         for name in ("degraded_confidence_cap", "high_score_min", "medium_score_min"):
@@ -44,7 +44,7 @@ class AgentConfig:
                 raise ValueError(f"{name} debe ser un entero mayor que cero")
 
     @classmethod
-    def for_policy(cls, policy: PolicyConfig, **overrides) -> "AgentConfig":
+    def for_policy(cls, policy: PolicyConfig, **overrides) -> AgentConfig:
         """Deriva los límites de una política concreta para que ambos no diverjan."""
         values = {
             "degraded_confidence_cap": max(0.0, round(policy.high_confidence_min - 0.01, 4)),

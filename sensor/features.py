@@ -8,6 +8,7 @@ el coste no depende de recorrer la ventana completa.
 import threading
 import time
 from collections import Counter, defaultdict, deque
+
 from scapy.all import IP, TCP
 
 WINDOW_SECONDS = 10
@@ -53,9 +54,7 @@ class FlowWindow:
             is_synack = bool(flags & 0x02 and flags & 0x10)
 
         packet_size = len(packet)
-        self._packets.append(
-            (timestamp, packet_size, dst_ip, dst_port, is_syn, is_synack)
-        )
+        self._packets.append((timestamp, packet_size, dst_ip, dst_port, is_syn, is_synack))
         self.pkt_count += 1
         self.total_bytes += packet_size
 
@@ -81,9 +80,7 @@ class FlowWindow:
         puertos y destinos distintos, y conservarlas lo falsearía.
         """
         while self._packets and self._packets[0][0] < cutoff:
-            _, packet_size, dst_ip, dst_port, is_syn, is_synack = (
-                self._packets.popleft()
-            )
+            _, packet_size, dst_ip, dst_port, is_syn, is_synack = self._packets.popleft()
             self.pkt_count -= 1
             self.total_bytes -= packet_size
             self.syn_count -= is_syn
@@ -121,8 +118,7 @@ class FlowWindow:
         # Sin SYN-ACK el cociente no está definido. Se usa el número de SYN, que equivale
         # a suponer una única respuesta y crece con los intentos sin contestar.
         syn_ack_ratio = (
-            self.syn_count /
-            self.synack_count if self.synack_count else float(self.syn_count)
+            self.syn_count / self.synack_count if self.synack_count else float(self.syn_count)
         )
         return {
             "dst_ports_distinct": len(self._dst_ports),
@@ -139,18 +135,14 @@ class FlowWindow:
         for dst_ip, pkt_count in self._target_packets.items():
             syn_count = self._target_syn[dst_ip]
             synack_count = self._target_synack[dst_ip]
-            syn_ack_ratio = (
-                syn_count / synack_count if synack_count else float(syn_count)
-            )
+            syn_ack_ratio = syn_count / synack_count if synack_count else float(syn_count)
             target_vectors[dst_ip] = {
                 "dst_ports_distinct": len(self._target_ports[dst_ip]),
                 "dst_ips_distinct": 1,
                 "syn_count": syn_count,
                 "syn_ack_ratio": round(syn_ack_ratio, 3),
                 "pkt_count": pkt_count,
-                "mean_pkt_size": round(
-                    self._target_bytes[dst_ip] / pkt_count, 2
-                ),
+                "mean_pkt_size": round(self._target_bytes[dst_ip] / pkt_count, 2),
             }
         return target_vectors
 
@@ -171,9 +163,7 @@ class FlowAggregator:
         if window_seconds <= 0:
             raise ValueError("window_seconds debe ser mayor que cero")
         if slide_seconds <= 0 or slide_seconds > window_seconds:
-            raise ValueError(
-                "slide_seconds debe ser mayor que cero y no superar window_seconds"
-            )
+            raise ValueError("slide_seconds debe ser mayor que cero y no superar window_seconds")
 
         self.window_seconds = window_seconds
         self.slide_seconds = slide_seconds
@@ -225,9 +215,7 @@ class FlowAggregator:
                 for src_ip, window in list(self._windows.items()):
                     window.expire_before(cutoff)
                     if window.pkt_count:
-                        updates.append(
-                            (src_ip, window.to_vector(), window.to_target_vectors())
-                        )
+                        updates.append((src_ip, window.to_vector(), window.to_target_vectors()))
                     else:
                         del self._windows[src_ip]
 

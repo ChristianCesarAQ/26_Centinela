@@ -37,11 +37,15 @@ def main() -> int:
     queries = json.loads(args.queries.read_text(encoding="utf-8-sig"))["consultas"]
     unknown = {d for q in queries for d in q["relevantes"]} - set(kb.documents)
     if unknown:
-        print(f"ERROR: las consultas esperan documentos que no estan en el corpus: {sorted(unknown)}")
+        print(
+            f"ERROR: las consultas esperan documentos que no estan en el corpus: {sorted(unknown)}"
+        )
         return 2
 
-    print(f"Modelo: {kb.embedder.name} | {len(kb.documents)} documentos, {len(kb.fragments)} fragmentos"
-          f" | umbral {config.threshold}\n")
+    print(
+        f"Modelo: {kb.embedder.name} | {len(kb.documents)} documentos, {len(kb.fragments)} fragmentos"
+        f" | umbral {config.threshold}\n"
+    )
     print(f"{'id':<4} {'tipo':<14} {'pos':>3}  {'primer resultado':<22} {'sim.sem':>7}  umbral")
     positives, negatives = [], []
     for q in queries:
@@ -55,8 +59,10 @@ def main() -> int:
         else:
             negatives.append(passes)
             mark = "-"
-        print(f"{q['id']:<4} {q['tipo']:<14} {mark:>3}  {top.doc_id:<22} {top.semantic_similarity or 0:>7.3f}"
-              f"  {'pasa' if passes else 'descarta'}")
+        print(
+            f"{q['id']:<4} {q['tipo']:<14} {mark:>3}  {top.doc_id:<22} {top.semantic_similarity or 0:>7.3f}"
+            f"  {'pasa' if passes else 'descarta'}"
+        )
 
     n = len(positives)
     hit1 = sum(p == 1 for p, _ in positives) / n
@@ -65,8 +71,10 @@ def main() -> int:
     correct_pass = sum(passes for p, passes in positives if p == 1)
     correct = sum(p == 1 for p, _ in positives)
     print(f"\nHit@1 {hit1:.2f}   Hit@3 {hit3:.2f}   MRR {mrr:.2f}   ({n} consultas con respuesta)")
-    print(f"Umbral: deja pasar {correct_pass}/{correct} aciertos y descarta "
-          f"{sum(not x for x in negatives)}/{len(negatives)} consultas sin respuesta")
+    print(
+        f"Umbral: deja pasar {correct_pass}/{correct} aciertos y descarta "
+        f"{sum(not x for x in negatives)}/{len(negatives)} consultas sin respuesta"
+    )
 
     failures = []
     if hit1 < args.min_hit1:

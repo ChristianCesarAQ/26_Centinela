@@ -10,11 +10,10 @@ from datetime import datetime
 from ipaddress import ip_address
 from uuid import UUID
 
+from app.alerts import AnomalyAlert
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
-
-from app.alerts import AnomalyAlert
 
 from .models import (
     AgentAnalysis,
@@ -69,12 +68,14 @@ def upsert_host(session: Session, ip: str, seen_at) -> int:
 
 def recent_autonomous_decision_times(session: Session, since: datetime) -> list[datetime]:
     """Fechas de las decisiones autónomas que computan para el límite horario."""
-    return list(session.scalars(
-        select(PolicyDecision.evaluated_at).where(
-            PolicyDecision.decision_type == "autonomous",
-            PolicyDecision.evaluated_at >= since,
+    return list(
+        session.scalars(
+            select(PolicyDecision.evaluated_at).where(
+                PolicyDecision.decision_type == "autonomous",
+                PolicyDecision.evaluated_at >= since,
+            )
         )
-    ))
+    )
 
 
 def find_retryable_alert_id(session: Session, alert: AnomalyAlert) -> UUID | None:
@@ -111,9 +112,7 @@ def save_alert(session: Session, alert: AnomalyAlert) -> bool:
     consulta previa, por lo que es segura ante envíos simultáneos.
     """
     sensor_id = session.scalar(
-        select(Sensor.sensor_id).where(
-            Sensor.name == alert.sensor_id, Sensor.is_active.is_(True)
-        )
+        select(Sensor.sensor_id).where(Sensor.name == alert.sensor_id, Sensor.is_active.is_(True))
     )
     if sensor_id is None:
         raise UnknownSensorError(f"Sensor no registrado: {alert.sensor_id}")
@@ -141,17 +140,21 @@ def save_alert(session: Session, alert: AnomalyAlert) -> bool:
         return False
 
     session.add(AlertFeatures(alert_id=alert.alert_id, **alert.features.model_dump()))
-    session.add(AlertStatusHistory(
-        alert_id=alert.alert_id,
-        old_status=None,
-        new_status="received",
-        reason="Alerta recibida del sensor",
-    ))
-    session.add(AuditEvent(
-        event_type="alert_received",
-        entity_type="alert",
-        entity_id=str(alert.alert_id),
-    ))
+    session.add(
+        AlertStatusHistory(
+            alert_id=alert.alert_id,
+            old_status=None,
+            new_status="received",
+            reason="Alerta recibida del sensor",
+        )
+    )
+    session.add(
+        AuditEvent(
+            event_type="alert_received",
+            entity_type="alert",
+            entity_id=str(alert.alert_id),
+        )
+    )
     session.flush()
     return True
 
@@ -171,13 +174,11 @@ def transition_alert(
     if new_status not in ALERT_TRANSITIONS:
         raise InvalidAlertTransition(f"Estado desconocido: {new_status}")
 
-    alert = session.scalar(
-        select(Alert).where(Alert.alert_id == alert_id).with_for_update())
+    alert = session.scalar(select(Alert).where(Alert.alert_id == alert_id).with_for_update())
     if alert is None:
         raise UnknownAlertError(f"Alerta no encontrada: {alert_id}")
     if new_status not in ALERT_TRANSITIONS[alert.status]:
-        raise InvalidAlertTransition(
-            f"No se puede pasar de {alert.status} a {new_status}")
+        raise InvalidAlertTransition(f"No se puede pasar de {alert.status} a {new_status}")
     if changed_by is not None:
         user_exists = session.scalar(
             select(func.count()).select_from(User).where(User.user_id == changed_by)
@@ -187,12 +188,14 @@ def transition_alert(
 
     old_status = alert.status
     alert.status = new_status
-    session.add(AlertStatusHistory(
-        alert_id=alert_id,
-        old_status=old_status,
-        new_status=new_status,
-        changed_by=changed_by,
-        reason=reason,
-    ))
+    session.add(
+        AlertStatusHistory(
+            alert_id=alert_id,
+            old_status=old_status,
+            new_status=new_status,
+            changed_by=changed_by,
+            reason=reason,
+        )
+    )
     session.flush()
     return new_status

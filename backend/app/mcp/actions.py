@@ -8,12 +8,9 @@ transaccional pertenece al llamador.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import re
+from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
-
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from app.db.models import (
     Action,
@@ -24,6 +21,8 @@ from app.db.models import (
     PolicyDecision,
 )
 from app.db.repository import transition_alert
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from .contracts import ActionCommand, ActionCommandType, SignedActionCommand
 from .execution import ActionExecutionError, ExecutionResult, SignedCommandExecutor
@@ -38,7 +37,7 @@ def create_signed_action(
     session: Session,
     decision_id: int,
     signer: CommandSigner,
-    clock=lambda: datetime.now(timezone.utc),
+    clock=lambda: datetime.now(UTC),
     allow_reviewed: bool = False,
 ) -> tuple[Action, object]:
     """Registra una acción pendiente y devuelve el comando firmado que la autoriza.
@@ -68,24 +67,19 @@ def create_signed_action(
         and decision.decision_type == "approval_required"
         and approved_review is not None
     ):
-        raise ActionAuthorizationError(
-            "La decisión no autoriza ejecución autónoma")
+        raise ActionAuthorizationError("La decisión no autoriza ejecución autónoma")
     alert = session.get(Alert, decision.alert_id)
     if alert is None or alert.status != "approved":
-        raise ActionAuthorizationError(
-            "La alerta no está aprobada para ejecución")
+        raise ActionAuthorizationError("La alerta no está aprobada para ejecución")
     existing = session.scalar(
-        select(Action)
-        .where(Action.decision_id == decision_id)
-        .with_for_update()
+        select(Action).where(Action.decision_id == decision_id).with_for_update()
     )
     if existing is not None:
         raise ActionAuthorizationError("La decisión ya tiene una acción")
     host = session.get(Host, decision.target_host_id)
     if host is None or host.is_protected:
-        raise ActionAuthorizationError(
-            "El host objetivo está protegido o no existe")
-    issued_at = clock().astimezone(timezone.utc)
+        raise ActionAuthorizationError("El host objetivo está protegido o no existe")
+    issued_at = clock().astimezone(UTC)
     ttl_min = decision.ttl_min or 30
     command = ActionCommand(
         action_type=ActionCommandType.QUARANTINE_HOST,
@@ -140,19 +134,20 @@ def execute_persisted_action(
     if action.status != "pending":
         raise ActionAuthorizationError("La acción ya fue procesada")
     if action.signature != signed_command.signature.encode("ascii"):
-        raise ActionAuthorizationError(
-            "La firma no coincide con la acción persistida")
+        raise ActionAuthorizationError("La firma no coincide con la acción persistida")
 
     try:
         result = executor.execute(signed_command)
     except ActionExecutionError as error:
         action.status = "failed"
         action.result = str(error)
-        session.add(AuditEvent(
-            event_type="action_failed",
-            entity_type="action",
-            entity_id=str(action.action_id),
-        ))
+        session.add(
+            AuditEvent(
+                event_type="action_failed",
+                entity_type="action",
+                entity_id=str(action.action_id),
+            )
+        )
         session.flush()
         raise
 
@@ -160,11 +155,13 @@ def execute_persisted_action(
     action.executed_at = result.executed_at
     action.expires_at = result.executed_at + timedelta(minutes=command.ttl_min)
     action.result = result.result
-    session.add(AuditEvent(
-        event_type="action_executed",
-        entity_type="action",
-        entity_id=str(action.action_id),
-    ))
+    session.add(
+        AuditEvent(
+            event_type="action_executed",
+            entity_type="action",
+            entity_id=str(action.action_id),
+        )
+    )
     transition_alert(
         session,
         command.alert_id,
@@ -180,7 +177,7 @@ def release_action(
     action_id: int,
     releaser,
     user_id: int,
-    clock=lambda: datetime.now(timezone.utc),
+    clock=lambda: datetime.now(UTC),
 ) -> tuple[Action | None, ActionExecutionError | None]:
     """Libera una contención activa a petición de un administrador.
 
@@ -188,9 +185,7 @@ def release_action(
     pueda confirmar el evento de auditoría. La acción permanece ``executed`` y admite
     un nuevo intento. Liberar una acción ya liberada no tiene efecto.
     """
-    action = session.scalar(
-        select(Action).where(Action.action_id == action_id).with_for_update()
-    )
+    action = session.scalar(select(Action).where(Action.action_id == action_id).with_for_update())
     if action is None:
         return None, None
     if action.status == "released":
@@ -202,9 +197,7 @@ def release_action(
     if decision is None:
         raise ActionAuthorizationError("La decisión de la acción no existe")
     alert = session.scalar(
-        select(Alert)
-        .where(Alert.alert_id == decision.alert_id)
-        .with_for_update()
+        select(Alert).where(Alert.alert_id == decision.alert_id).with_for_update()
     )
     if alert is None or alert.status != "contained":
         raise ActionAuthorizationError("La alerta no está en contención")
@@ -212,17 +205,19 @@ def release_action(
     if host is None:
         raise ActionAuthorizationError("El host de la acción no existe")
 
-    now = clock().astimezone(timezone.utc)
+    now = clock().astimezone(UTC)
     container_id = _container_id(action.result)
     try:
         result = releaser.release_host(str(host.ip_address), container_id)
     except ActionExecutionError as error:
-        session.add(AuditEvent(
-            user_id=user_id,
-            event_type="action_release_failed",
-            entity_type="action",
-            entity_id=str(action.action_id),
-        ))
+        session.add(
+            AuditEvent(
+                user_id=user_id,
+                event_type="action_release_failed",
+                entity_type="action",
+                entity_id=str(action.action_id),
+            )
+        )
         session.flush()
         return action, error
 
@@ -244,22 +239,20 @@ def keep_action(
     session: Session,
     action_id: int,
     user_id: int,
-    clock=lambda: datetime.now(timezone.utc),
+    clock=lambda: datetime.now(UTC),
 ) -> Action | None:
     """Mantiene la contención hasta su liberación manual, anulando el TTL.
 
     Se rechaza si el TTL ya venció: en ese punto la liberación corresponde al proceso
     de reversión y aceptarla crearía una carrera entre ambos.
     """
-    action = session.scalar(
-        select(Action).where(Action.action_id == action_id).with_for_update()
-    )
+    action = session.scalar(select(Action).where(Action.action_id == action_id).with_for_update())
     if action is None:
         return None
     if action.status != "executed":
         raise ActionAuthorizationError("La acción no está activa")
 
-    now = clock().astimezone(timezone.utc)
+    now = clock().astimezone(UTC)
     if action.expires_at is not None and action.expires_at <= now:
         raise ActionAuthorizationError("El TTL de la acción ya venció")
 
@@ -267,9 +260,7 @@ def keep_action(
     if decision is None:
         raise ActionAuthorizationError("La decisión de la acción no existe")
     alert = session.scalar(
-        select(Alert)
-        .where(Alert.alert_id == decision.alert_id)
-        .with_for_update()
+        select(Alert).where(Alert.alert_id == decision.alert_id).with_for_update()
     )
     if alert is None or alert.status != "contained":
         raise ActionAuthorizationError("La alerta no está en contención")
@@ -277,12 +268,14 @@ def keep_action(
         return action
 
     action.expires_at = None
-    session.add(AuditEvent(
-        user_id=user_id,
-        event_type="action_ttl_disabled",
-        entity_type="action",
-        entity_id=str(action.action_id),
-    ))
+    session.add(
+        AuditEvent(
+            user_id=user_id,
+            event_type="action_ttl_disabled",
+            entity_type="action",
+            entity_id=str(action.action_id),
+        )
+    )
     session.flush()
     return action
 
@@ -290,14 +283,14 @@ def keep_action(
 def release_expired_actions(
     session: Session,
     releaser,
-    clock=lambda: datetime.now(timezone.utc),
+    clock=lambda: datetime.now(UTC),
 ) -> int:
     """Libera las contenciones con el TTL vencido y devuelve cuántas se revirtieron.
 
     Si el adaptador falla, la acción conserva el estado ``executed`` y el siguiente
     ciclo la reintenta. Cada intento fallido queda en la auditoría.
     """
-    now = clock().astimezone(timezone.utc)
+    now = clock().astimezone(UTC)
     actions = session.scalars(
         select(Action)
         .where(
@@ -313,9 +306,7 @@ def release_expired_actions(
         if decision is None:
             continue
         alert = session.scalar(
-            select(Alert)
-            .where(Alert.alert_id == decision.alert_id)
-            .with_for_update()
+            select(Alert).where(Alert.alert_id == decision.alert_id).with_for_update()
         )
         host = session.get(Host, decision.target_host_id)
         if alert is None or alert.status != "contained" or host is None:
@@ -324,11 +315,13 @@ def release_expired_actions(
         try:
             result = releaser.release_host(str(host.ip_address), container_id)
         except ActionExecutionError:
-            session.add(AuditEvent(
-                event_type="action_release_failed",
-                entity_type="action",
-                entity_id=str(action.action_id),
-            ))
+            session.add(
+                AuditEvent(
+                    event_type="action_release_failed",
+                    entity_type="action",
+                    entity_id=str(action.action_id),
+                )
+            )
             continue
         _mark_action_released(
             session,
@@ -374,12 +367,14 @@ def _mark_action_released(
     action.released_at = released_at
     action.expires_at = None
     action.result = result
-    session.add(AuditEvent(
-        user_id=user_id,
-        event_type=event_type,
-        entity_type="action",
-        entity_id=str(action.action_id),
-    ))
+    session.add(
+        AuditEvent(
+            user_id=user_id,
+            event_type=event_type,
+            entity_type="action",
+            entity_id=str(action.action_id),
+        )
+    )
     transition_alert(
         session,
         decision.alert_id,

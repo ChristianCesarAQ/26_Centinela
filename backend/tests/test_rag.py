@@ -13,10 +13,6 @@ from unittest import mock
 
 import chromadb
 import numpy as np
-from chromadb.api.client import SharedSystemClient
-from chromadb.config import Settings
-from fastapi.testclient import TestClient
-
 from app import main
 from app.auth.dependencies import require_user
 from app.rag.config import RagConfig
@@ -24,6 +20,9 @@ from app.rag.corpus import load_documents, split_sections
 from app.rag.fusion import rrf_fuse
 from app.rag.knowledge_base import KnowledgeBase
 from app.rag.lexical import TfidfIndex
+from chromadb.api.client import SharedSystemClient
+from chromadb.config import Settings
+from fastapi.testclient import TestClient
 
 INCIDENT = """INCIDENTE Incidente_010
 Fecha: 2026-10-01 10:00
@@ -66,7 +65,7 @@ class FakeEmbedder:
         for i, text in enumerate(texts):
             t = text.lower()
             for j in range(len(t) - 2):
-                out[i, int(hashlib.md5(t[j:j + 3].encode()).hexdigest(), 16) % 256] += 1
+                out[i, int(hashlib.md5(t[j : j + 3].encode()).hexdigest(), 16) % 256] += 1
         norms = np.linalg.norm(out, axis=1, keepdims=True)
         return out / np.where(norms == 0, 1, norms)
 
@@ -85,7 +84,10 @@ class TempDirTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
-        self.knowledge = write_corpus(self.tmp / "knowledge", {"Incidente_010.txt": INCIDENT, "politica_respaldos.txt": POLICY})
+        self.knowledge = write_corpus(
+            self.tmp / "knowledge",
+            {"Incidente_010.txt": INCIDENT, "politica_respaldos.txt": POLICY},
+        )
         self.chroma = self.tmp / "chroma"
 
     def tearDown(self):
@@ -104,7 +106,9 @@ class CorpusTests(TempDirTest):
     def test_sections_keep_document_title(self):
         docs = {d.id: d for d in load_documents(self.knowledge)}
         frags = split_sections(docs["Incidente_010"])
-        self.assertEqual([f.section for f in frags], ["encabezado", "DESCRIPCIÓN", "ACCIÓN TOMADA", "LECCIÓN"])
+        self.assertEqual(
+            [f.section for f in frags], ["encabezado", "DESCRIPCIÓN", "ACCIÓN TOMADA", "LECCIÓN"]
+        )
         self.assertTrue(frags[1].text.startswith("INCIDENTE Incidente_010\nDESCRIPCIÓN"))
         self.assertEqual(docs["Incidente_010"].kind, "incidente")
         self.assertEqual(docs["Incidente_010"].date, "2026-10-01 10:00")
@@ -114,7 +118,9 @@ class CorpusTests(TempDirTest):
     def test_bom_and_crlf_do_not_change_fragments(self):
         win = self.tmp / "win"
         win.mkdir()
-        (win / "Incidente_010.txt").write_bytes(b"\xef\xbb\xbf" + INCIDENT.replace("\n", "\r\n").encode("utf-8"))
+        (win / "Incidente_010.txt").write_bytes(
+            b"\xef\xbb\xbf" + INCIDENT.replace("\n", "\r\n").encode("utf-8")
+        )
         original = split_sections(load_documents(self.knowledge)[0])
         windows = split_sections(load_documents(win)[0])
         self.assertEqual(original, windows)
@@ -174,7 +180,7 @@ class FusionTests(unittest.TestCase):
         semantic = {"a": 0.1, "b": 0.6, "c": 0.7}
         fused = dict(rrf_fuse([lexical, semantic], k=60))
         self.assertAlmostEqual(fused["a"], 1 / 61 + 1 / 63)  # léxico 1.º, semántico 3.º
-        self.assertAlmostEqual(fused["c"], 1 / 61)           # solo vota el semántico
+        self.assertAlmostEqual(fused["c"], 1 / 61)  # solo vota el semántico
         self.assertAlmostEqual(fused["b"], 1 / 62)
         self.assertEqual([d for d, _ in rrf_fuse([lexical, semantic])], ["a", "c", "b"])
 
@@ -183,7 +189,7 @@ class FusionTests(unittest.TestCase):
         semantic = {"y": 0.42, "x": 0.40, "z": 0.30}
         fused = rrf_fuse([lexical, semantic])
         self.assertEqual(fused[0][1], fused[1][1])  # empate exacto en RRF
-        self.assertEqual(fused[0][0], "x")           # CombSUM: x 0,92 frente a y 0,76
+        self.assertEqual(fused[0][0], "x")  # CombSUM: x 0,92 frente a y 0,76
 
 
 class KnowledgeBaseTests(TempDirTest):
@@ -193,7 +199,9 @@ class KnowledgeBaseTests(TempDirTest):
         top = result.results[0]
         self.assertEqual(top.doc_id, "Incidente_010")
         self.assertEqual(top.text, INCIDENT)  # documento completo, no solo un fragmento
-        self.assertIn(top.semantic_section, {"DESCRIPCIÓN", "LECCIÓN", "encabezado", "ACCIÓN TOMADA"})
+        self.assertIn(
+            top.semantic_section, {"DESCRIPCIÓN", "LECCIÓN", "encabezado", "ACCIÓN TOMADA"}
+        )
         self.assertTrue(result.relevant)
 
     def test_threshold_moves_results_to_discarded(self):
@@ -214,7 +222,9 @@ class KnowledgeBaseTests(TempDirTest):
         self.assertEqual(embedder.encoded, 0)  # no recalculó ningún vector
         self.restart()
 
-        (self.knowledge / "Incidente_010.txt").write_text(INCIDENT + "\nNota agregada.", encoding="utf-8")
+        (self.knowledge / "Incidente_010.txt").write_text(
+            INCIDENT + "\nNota agregada.", encoding="utf-8"
+        )
         self.assertTrue(KnowledgeBase(self.config(), embedder=FakeEmbedder()).reindexed)
         self.restart()
 
@@ -223,15 +233,24 @@ class KnowledgeBaseTests(TempDirTest):
 
     def test_rebuilds_collection_left_by_prueba_chroma(self):
         # Una colección sin huella, creada por otra herramienta, no puede reutilizarse.
-        client = chromadb.PersistentClient(path=str(self.chroma), settings=Settings(anonymized_telemetry=False))
+        client = chromadb.PersistentClient(
+            path=str(self.chroma), settings=Settings(anonymized_telemetry=False)
+        )
         old = client.get_or_create_collection(name="conocimiento")
-        old.add(ids=["Incidente_001"], embeddings=[[0.1] * 384], documents=["viejo"], metadatas=[{"documento": "x"}])
+        old.add(
+            ids=["Incidente_001"],
+            embeddings=[[0.1] * 384],
+            documents=["viejo"],
+            metadatas=[{"documento": "x"}],
+        )
         self.restart()
 
         kb = KnowledgeBase(self.config(threshold=0.0), embedder=FakeEmbedder())
         self.assertTrue(kb.reindexed)
         self.assertEqual(kb.collection.count(), len(kb.fragments))
-        self.assertEqual(kb.search("copia de seguridad de madrugada").results[0].doc_id, "politica_respaldos")
+        self.assertEqual(
+            kb.search("copia de seguridad de madrugada").results[0].doc_id, "politica_respaldos"
+        )
 
     def test_long_sections_are_split_to_fit_the_window(self):
         embedder = FakeEmbedder(max_tokens=8)
@@ -258,9 +277,7 @@ class KnowledgeBaseTests(TempDirTest):
             if fragment.doc_id == "Incidente_010" and "DESCRIPCIÓN" in fragment.section
         ]
         self.assertGreater(len(description_parts), 1)
-        self.assertTrue(
-            all(part.text for part in description_parts)
-        )
+        self.assertTrue(all(part.text for part in description_parts))
         self.assertEqual(
             [part.id for part in description_parts],
             ["Incidente_010#1.0", "Incidente_010#1.1"],
@@ -279,7 +296,8 @@ class ApiTests(TempDirTest):
             with TestClient(main.app) as client:
                 self.assertEqual(client.get("/rag/status").status_code, 401)
                 self.assertEqual(
-                    client.post("/rag/query", json={"text": "escaneo"}).status_code, 401)
+                    client.post("/rag/query", json={"text": "escaneo"}).status_code, 401
+                )
 
     def test_endpoints(self):
         kb = KnowledgeBase(self.config(threshold=0.0), embedder=FakeEmbedder())
@@ -289,13 +307,17 @@ class ApiTests(TempDirTest):
                 status = client.get("/rag/status").json()
                 self.assertTrue(status["available"])
                 self.assertEqual(status["documents"], 2)
-                r = client.post("/rag/query", json={"text": "escaneo de puertos con SYN", "top_k": 1})
+                r = client.post(
+                    "/rag/query", json={"text": "escaneo de puertos con SYN", "top_k": 1}
+                )
                 self.assertEqual(r.status_code, 200)
                 self.assertEqual(r.json()["results"][0]["doc_id"], "Incidente_010")
                 self.assertEqual(client.post("/rag/query", json={"text": "ab"}).status_code, 422)
 
     def test_backend_survives_rag_failure(self):
-        with mock.patch.object(main, "build_knowledge_base", side_effect=RuntimeError("falta el modelo")):
+        with mock.patch.object(
+            main, "build_knowledge_base", side_effect=RuntimeError("falta el modelo")
+        ):
             with TestClient(main.app) as client:
                 self.assertEqual(client.get("/health").status_code, 200)
                 r = client.post("/rag/query", json={"text": "escaneo de puertos"})

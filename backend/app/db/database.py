@@ -24,8 +24,7 @@ def database_url() -> str:
     host = os.environ.get("POSTGRES_HOST", "localhost")
     port = os.environ.get("POSTGRES_PORT", "5432")
     if not all((user, password, database)):
-        raise RuntimeError(
-            "Define DATABASE_URL o POSTGRES_USER, POSTGRES_PASSWORD y POSTGRES_DB")
+        raise RuntimeError("Define DATABASE_URL o POSTGRES_USER, POSTGRES_PASSWORD y POSTGRES_DB")
     return (
         f"postgresql+psycopg://{quote(user, safe='')}:{quote(password, safe='')}"
         f"@{host}:{port}/{quote(database, safe='')}"

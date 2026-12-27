@@ -6,13 +6,12 @@ registre, y su calidad depende de que la muestra represente el uso real de la re
 
 import json
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
-from scapy.all import sniff
-
 from config import INTERFACE
-from features import FlowAggregator, WINDOW_SECONDS
+from features import WINDOW_SECONDS, FlowAggregator
+from scapy.all import sniff
 
 OUTPUT_PATH = Path(__file__).parent / "data" / "baseline.jsonl"
 
@@ -42,7 +41,7 @@ class BaselineCollector:
             return
 
         row = {
-            "captured_at_utc": datetime.now(timezone.utc).isoformat(),
+            "captured_at_utc": datetime.now(UTC).isoformat(),
             "src_ip": src_ip,
             **vector,
         }

@@ -61,7 +61,8 @@ def write_key_pair(directory: Path, force: bool = False) -> bool:
             return False
         raise FileExistsError(
             f"solo existe {existing[0].name}; el par está incompleto. "
-            "Usa --force para generar uno nuevo")
+            "Usa --force para generar uno nuevo"
+        )
 
     directory.mkdir(parents=True, exist_ok=True)
     for path in existing:
@@ -78,11 +79,14 @@ def main(argv: list[str] | None = None) -> None:
         description="Genera las claves ECDSA P-256 que firman los comandos MCP.",
     )
     parser.add_argument(
-        "directory", type=Path, help="directorio donde se escriben los archivos PEM")
+        "directory", type=Path, help="directorio donde se escriben los archivos PEM"
+    )
     parser.add_argument(
-        "--force", action="store_true",
+        "--force",
+        action="store_true",
         help="reemplaza el par existente; las acciones pendientes firmadas con "
-             "la clave anterior dejarán de verificarse")
+        "la clave anterior dejarán de verificarse",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -90,11 +94,15 @@ def main(argv: list[str] | None = None) -> None:
     except OSError as error:
         raise SystemExit(f"No se generaron las claves MCP: {error}") from error
     if created:
-        print(f"Claves MCP generadas en {args.directory}: {PRIVATE_KEY_FILE} "
-              f"(privada, no la compartas) y {PUBLIC_KEY_FILE}")
+        print(
+            f"Claves MCP generadas en {args.directory}: {PRIVATE_KEY_FILE} "
+            f"(privada, no la compartas) y {PUBLIC_KEY_FILE}"
+        )
     else:
-        print(f"Claves MCP: ya existen en {args.directory} (no se reemplazan; "
-              "usa --force para rotarlas)")
+        print(
+            f"Claves MCP: ya existen en {args.directory} (no se reemplazan; "
+            "usa --force para rotarlas)"
+        )
 
 
 if __name__ == "__main__":

@@ -10,12 +10,12 @@ from __future__ import annotations
 import os
 from datetime import timedelta
 
-from mcp.server.fastmcp import FastMCP
+from app.db.database import get_engine
+from app.db.models import Action, Host, PolicyDecision
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.database import get_engine
-from app.db.models import Action, Host, PolicyDecision
+from mcp.server.fastmcp import FastMCP
 
 from .actions import ActionAuthorizationError, execute_persisted_action
 from .contracts import ActionCommand, ActionCommandType, SignedActionCommand
@@ -28,8 +28,7 @@ from .signing import CommandSigner
 mcp = FastMCP(
     "centinela-containment",
     instructions=(
-        "Ejecuta únicamente acciones de contención pendientes y autorizadas "
-        "por el PolicyEngine."
+        "Ejecuta únicamente acciones de contención pendientes y autorizadas por el PolicyEngine."
     ),
 )
 
@@ -73,8 +72,7 @@ def _pending_command(
         ttl_min=decision.ttl_min or 30,
         nonce=nonce,
         issued_at=action.command_timestamp,
-        expires_at=action.command_timestamp +
-        timedelta(minutes=decision.ttl_min or 30),
+        expires_at=action.command_timestamp + timedelta(minutes=decision.ttl_min or 30),
     )
     return SignedActionCommand(command=command, signature=signature)
 
@@ -82,8 +80,7 @@ def _pending_command(
 @mcp.tool(name="quarantine_host")
 def quarantine_host(decision_id: int, nonce: str, signature: str) -> dict[str, str]:
     """Ejecuta una cuarentena pendiente; el objetivo se obtiene de PostgreSQL."""
-    executor = SignedCommandExecutor(
-        CommandSigner.from_env(), quarantine_executor_from_env())
+    executor = SignedCommandExecutor(CommandSigner.from_env(), quarantine_executor_from_env())
     with Session(get_engine()) as session:
         with session.begin():
             signed = _pending_command(session, decision_id, nonce, signature)

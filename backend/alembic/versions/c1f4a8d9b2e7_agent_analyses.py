@@ -1,16 +1,15 @@
 """Persiste el resultado íntegro de cada análisis del agente."""
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
-
 revision: str = "c1f4a8d9b2e7"
-down_revision: Union[str, Sequence[str], None] = "e8ba9f2a6f95"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | Sequence[str] | None = "e8ba9f2a6f95"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -41,20 +40,14 @@ def upgrade() -> None:
             "status IN ('completed', 'failed', 'invalid_input')",
             name="ck_agent_analyses_status",
         ),
-        sa.ForeignKeyConstraint(
-            ["alert_id"], ["alerts.alert_id"], ondelete="RESTRICT"
-        ),
+        sa.ForeignKeyConstraint(["alert_id"], ["alerts.alert_id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(
             ["decision_id"], ["policy_decisions.decision_id"], ondelete="RESTRICT"
         ),
-        sa.ForeignKeyConstraint(
-            ["target_host_id"], ["hosts.host_id"], ondelete="RESTRICT"
-        ),
+        sa.ForeignKeyConstraint(["target_host_id"], ["hosts.host_id"], ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("analysis_id"),
     )
-    op.create_index(
-        "ix_agent_analyses_alert_id", "agent_analyses", ["alert_id"], unique=False
-    )
+    op.create_index("ix_agent_analyses_alert_id", "agent_analyses", ["alert_id"], unique=False)
     op.create_index(
         "ix_agent_analyses_decision_id",
         "agent_analyses",

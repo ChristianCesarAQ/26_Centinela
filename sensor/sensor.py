@@ -2,13 +2,12 @@
 
 import time
 
-from scapy.all import sniff
-
 from alert_client import AlertClient
 from config import INTERFACE
 from episodes import is_new_anomaly
-from features import FlowAggregator, WINDOW_SECONDS
+from features import WINDOW_SECONDS, FlowAggregator
 from model import score_vector
+from scapy.all import sniff
 
 _log_state = {}
 client = AlertClient()
@@ -35,10 +34,7 @@ def on_window_update(src_ip, vector, target_vectors):
         label_changed = previous is not None and previous[0] != label
 
         if first_sample or label_changed:
-            print(
-                f"[{src_ip} -> {target_ip}] {label} "
-                f"score={result['score']:.4f} {target_vector}"
-            )
+            print(f"[{src_ip} -> {target_ip}] {label} score={result['score']:.4f} {target_vector}")
         if is_new_anomaly(previous, label, now, WINDOW_SECONDS):
             client.send(src_ip, target_ip, target_vector, result["score"])
         _log_state[key] = (label, now)

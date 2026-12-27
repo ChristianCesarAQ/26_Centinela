@@ -8,13 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from app.db.models import AuthSession, User
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-
-from app.db.models import AuthSession, User
 
 
 def hash_token(token: str) -> str:
@@ -26,15 +25,13 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(
-    db: Session, user: User, method: str, ttl_hours: int
-) -> tuple[str, AuthSession]:
+def create_session(db: Session, user: User, method: str, ttl_hours: int) -> tuple[str, AuthSession]:
     """Crea una sesión y devuelve su token, que no puede recuperarse después.
 
     Cada acceso genera un token nuevo, lo que impide los ataques de fijación de sesión.
     """
     token = secrets.token_urlsafe(32)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     row = AuthSession(
         session_id=uuid4(),
         token_hash=hash_token(token),
@@ -54,10 +51,10 @@ def find_active_session(db: Session, token: str) -> AuthSession | None:
         select(AuthSession).where(
             AuthSession.token_hash == hash_token(token),
             AuthSession.revoked_at.is_(None),
-            AuthSession.expires_at > datetime.now(timezone.utc),
+            AuthSession.expires_at > datetime.now(UTC),
         )
     )
 
 
 def revoke_session(db: Session, row: AuthSession) -> None:
-    row.revoked_at = datetime.now(timezone.utc)
+    row.revoked_at = datetime.now(UTC)

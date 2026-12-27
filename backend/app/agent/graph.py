@@ -23,9 +23,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from uuid import uuid4
 
-from langgraph.graph import END, START, StateGraph
-
 from app.policy import PolicyConfig
+from langgraph.graph import END, START, StateGraph
 
 from .config import AgentConfig
 from .models import AnalysisRecord
@@ -79,12 +78,14 @@ class AlertAgent:
         self.graph = build_graph(AlertNodes(deps, self.config))
 
     def analyze(self, raw_alert: object) -> AnalysisRecord:
-        state = self.graph.invoke({
-            "analysis_id": uuid4(),
-            "started_at": self.deps.clock(),
-            "raw_alert": raw_alert,
-            "errors": [],
-        })
+        state = self.graph.invoke(
+            {
+                "analysis_id": uuid4(),
+                "started_at": self.deps.clock(),
+                "raw_alert": raw_alert,
+                "errors": [],
+            }
+        )
         return state["record"]
 
 

@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from features import WINDOW_SECONDS
 
@@ -56,7 +56,7 @@ class AlertClient:
             _log(f"cola llena, se descarta la alerta de {src_ip} -> {target_ip}")
 
     def _build_payload(self, src_ip, target_ip, vector, score):
-        window_end = datetime.now(timezone.utc)
+        window_end = datetime.now(UTC)
         window_start = window_end - timedelta(seconds=WINDOW_SECONDS)
         return {
             "alert_id": str(uuid.uuid4()),
@@ -101,10 +101,7 @@ class AlertClient:
             if attempt < MAX_ATTEMPTS:
                 time.sleep(BACKOFF_BASE_S**attempt)
 
-        _log(
-            f"alerta de {source_ip} -> {target_ip} "
-            f"descartada tras {MAX_ATTEMPTS} intentos"
-        )
+        _log(f"alerta de {source_ip} -> {target_ip} descartada tras {MAX_ATTEMPTS} intentos")
 
     def _post(self, body):
         """Realiza un intento y clasifica el resultado.
@@ -115,9 +112,7 @@ class AlertClient:
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["X-Sensor-Key"] = self._api_key
-        request = urllib.request.Request(
-            self._url, data=body, headers=headers, method="POST"
-        )
+        request = urllib.request.Request(self._url, data=body, headers=headers, method="POST")
 
         try:
             with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S):

@@ -10,11 +10,10 @@ from __future__ import annotations
 import os
 import re
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
-
 from app.db.database import get_engine
 from app.db.models import AuditEvent, User
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from .passwords import hash_password, validate_password_strength
 
@@ -36,17 +35,24 @@ def main() -> None:
             return
         if db.scalar(select(User.user_id).where(User.email == email)):
             raise SystemExit(
-                "Ya existe un usuario con BOOTSTRAP_ADMIN_EMAIL que no es admin; "
-                "usa otro correo")
+                "Ya existe un usuario con BOOTSTRAP_ADMIN_EMAIL que no es admin; usa otro correo"
+            )
         username = re.sub(r"[^A-Za-z0-9._-]", "", email.split("@")[0])[:56] or "admin"
         if db.scalar(select(User.user_id).where(User.username == username)):
             username = f"{username}-admin"
-        user = User(username=username, email=email,
-                    password_hash=hash_password(password), role="admin")
+        user = User(
+            username=username, email=email, password_hash=hash_password(password), role="admin"
+        )
         db.add(user)
         db.flush()
-        db.add(AuditEvent(user_id=user.user_id, event_type="admin_bootstrapped",
-                          entity_type="user", entity_id=str(user.user_id)))
+        db.add(
+            AuditEvent(
+                user_id=user.user_id,
+                event_type="admin_bootstrapped",
+                entity_type="user",
+                entity_id=str(user.user_id),
+            )
+        )
     print(f"Administrador inicial creado: {email}")
 
 

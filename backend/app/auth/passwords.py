@@ -19,8 +19,7 @@ _DUMMY_HASH = _hasher.hash("centinela-contraseña-ficticia")
 
 def validate_password_strength(password: str) -> None:
     if not MIN_LENGTH <= len(password) <= MAX_LENGTH:
-        raise ValueError(
-            f"La contraseña debe tener entre {MIN_LENGTH} y {MAX_LENGTH} caracteres")
+        raise ValueError(f"La contraseña debe tener entre {MIN_LENGTH} y {MAX_LENGTH} caracteres")
 
 
 def hash_password(password: str) -> str:

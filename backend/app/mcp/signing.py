@@ -53,20 +53,14 @@ class CommandSigner:
         )
 
     @classmethod
-    def from_env(cls) -> "CommandSigner":
+    def from_env(cls) -> CommandSigner:
         private_path = os.environ.get("MCP_PRIVATE_KEY_PATH")
         public_path = os.environ.get("MCP_PUBLIC_KEY_PATH")
         if not private_path and not public_path:
-            raise ValueError(
-                "Define MCP_PRIVATE_KEY_PATH o MCP_PUBLIC_KEY_PATH"
-            )
+            raise ValueError("Define MCP_PRIVATE_KEY_PATH o MCP_PUBLIC_KEY_PATH")
         return cls(
-            private_key_pem=(
-                Path(private_path).read_bytes() if private_path else None
-            ),
-            public_key_pem=(
-                Path(public_path).read_bytes() if public_path else None
-            ),
+            private_key_pem=(Path(private_path).read_bytes() if private_path else None),
+            public_key_pem=(Path(public_path).read_bytes() if public_path else None),
         )
 
     def verify(self, signed: SignedActionCommand) -> ActionCommand:
@@ -79,9 +73,7 @@ class CommandSigner:
                 ec.ECDSA(hashes.SHA256()),
             )
         except (InvalidSignature, ValueError) as error:
-            raise InvalidCommandSignature(
-                "La firma del comando MCP no es válida"
-            ) from error
+            raise InvalidCommandSignature("La firma del comando MCP no es válida") from error
         return signed.command
 
     @staticmethod
@@ -105,13 +97,9 @@ class CommandSigner:
     @staticmethod
     def _decode(signature: str) -> bytes:
         try:
-            return base64.urlsafe_b64decode(
-                signature + "=" * (-len(signature) % 4)
-            )
+            return base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
         except (ValueError, binascii.Error) as error:
-            raise InvalidCommandSignature(
-                "La firma del comando MCP no es válida"
-            ) from error
+            raise InvalidCommandSignature("La firma del comando MCP no es válida") from error
 
     @staticmethod
     def _load_private_key(
@@ -119,8 +107,7 @@ class CommandSigner:
     ) -> ec.EllipticCurvePrivateKey | None:
         if private_key_pem is None:
             return None
-        key = serialization.load_pem_private_key(
-            private_key_pem, password=None)
+        key = serialization.load_pem_private_key(private_key_pem, password=None)
         if not isinstance(key, ec.EllipticCurvePrivateKey) or key.curve.name != "secp256r1":
             raise ValueError("La clave privada MCP debe usar ECDSA P-256")
         return key
