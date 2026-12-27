@@ -23,8 +23,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from uuid import uuid4
 
-from app.policy import PolicyConfig
 from langgraph.graph import END, START, StateGraph
+
+from app.policy import PolicyConfig
 
 from .config import AgentConfig
 from .models import AnalysisRecord

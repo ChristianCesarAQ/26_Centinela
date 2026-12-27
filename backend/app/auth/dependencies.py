@@ -7,13 +7,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from app.db.database import get_engine
-from app.db.models import User
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from .config import COOKIE_NAME, load_settings
-from .sessions import find_active_session
+from app.config import AuthSettings
+from app.db.database import get_engine
+from app.db.models import User
+
+from .sessions import COOKIE_NAME, find_active_session
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,6 @@ class AuthUser:
     role: str
     session_id: UUID
     csrf_token: str
-    auth_method: str
 
 
 def _unauthorized() -> HTTPException:
@@ -40,7 +40,7 @@ def check_origin(request: Request) -> None:
     origin = request.headers.get("origin")
     if origin is None:
         return
-    if origin.rstrip("/") not in load_settings().allowed_origins:
+    if origin.rstrip("/") not in AuthSettings().allowed_origins:
         raise HTTPException(status_code=403, detail="Origen no permitido")
 
 
@@ -72,7 +72,6 @@ def require_user(request: Request) -> AuthUser:
             role=user.role,
             session_id=row.session_id,
             csrf_token=row.csrf_token,
-            auth_method=row.auth_method,
         )
 
 
@@ -98,10 +97,12 @@ def require_sensor(x_sensor_key: str | None = Header(default=None)) -> None:
     configuración nunca equivale a acceso libre.
     """
     try:
-        expected = load_settings().sensor_api_key
+        expected = AuthSettings().sensor_api_key
     except ValueError:
         expected = None
-    if not expected:
+    if expected is None:
         raise HTTPException(status_code=503, detail="Autenticación de servicio no configurada")
-    if x_sensor_key is None or not hmac.compare_digest(x_sensor_key.encode(), expected.encode()):
+    if x_sensor_key is None or not hmac.compare_digest(
+        x_sensor_key.encode(), expected.get_secret_value().encode()
+    ):
         raise HTTPException(status_code=401, detail="Credencial de servicio inválida")

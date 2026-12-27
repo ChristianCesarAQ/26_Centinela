@@ -94,7 +94,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker compose --env-file .env.example --profile '*' config --quiet
+      - run: shellcheck scripts/*.sh backend/entrypoint.sh
+      - name: Validar los archivos de Compose
+        env:
+          POSTGRES_PASSWORD: ci
+        run: |
+          docker compose --env-file .env.example --profile '*' config --quiet
+          docker compose --env-file .env.example -f docker-compose.yml -f compose.dev.yml config --quiet
 
   # Único control obligatorio en las reglas de main: añadir o renombrar trabajos no
   # exige modificarlas. Un trabajo omitido o cancelado también cuenta como fallo.

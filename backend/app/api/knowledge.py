@@ -6,10 +6,11 @@ administradores porque los documentos forman parte del contexto que recibe el ag
 
 import logging
 
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+
 from app.auth.dependencies import require_admin_csrf, require_user
 from app.rag import KnowledgeBase
 from app.rag.store import DocumentExists, DocumentNotFound, InvalidDocument, LastDocument
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from .knowledge_schemas import (
     DocumentCreate,

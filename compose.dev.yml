@@ -1,0 +1,11 @@
+# Panel con recarga automática al editar frontend/src:
+#   docker compose -f docker-compose.yml -f compose.dev.yml up -d --build frontend
+services:
+  frontend:
+    build:
+      target: dev
+    read_only: false
+    volumes:
+      - ./frontend/src:/app/src:ro
+      - ./frontend/public:/app/public:ro
+      - ./frontend/index.html:/app/index.html:ro

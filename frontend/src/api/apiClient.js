@@ -151,7 +151,6 @@ export const apiClient = {
       }),
     register: (registration) =>
       request("/auth/register", { method: "POST", body: registration }),
-    googleLoginUrl: () => buildUrl("/auth/google"),
   },
   hosts: {
     list: (options) =>

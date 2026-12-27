@@ -5,9 +5,10 @@ import os
 import unittest
 from unittest import mock
 
-from app import main
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
+
+from app import main
 
 
 def payload(**overrides):

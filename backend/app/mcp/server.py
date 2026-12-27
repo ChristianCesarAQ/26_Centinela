@@ -7,14 +7,13 @@ la contención hacia otro host.
 
 from __future__ import annotations
 
-import os
 from datetime import timedelta
 
-from app.db.database import get_engine
-from app.db.models import Action, Host, PolicyDecision
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.db.database import get_engine
+from app.db.models import Action, Host, PolicyDecision
 from mcp.server.fastmcp import FastMCP
 
 from .actions import ActionAuthorizationError, execute_persisted_action
@@ -93,7 +92,7 @@ def quarantine_host(decision_id: int, nonce: str, signature: str) -> dict[str, s
 
 
 def main() -> None:
-    mcp.run(transport=os.environ.get("MCP_TRANSPORT", "stdio"))
+    mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":

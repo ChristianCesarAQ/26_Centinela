@@ -1,0 +1,111 @@
+# Configuración
+
+La configuración se lee de `.env`, en la raíz del repositorio. `scripts/setup.sh` lo crea
+con claves aleatorias y no modifica uno existente. El archivo contiene credenciales: Git
+lo ignora y no debe compartirse.
+
+El backend valida todas las variables antes de arrancar. Si alguna no es válida, se detiene
+y muestra su nombre, sin revelar el valor. Una variable vacía equivale a no definirla.
+
+Para aplicar un cambio en `.env`:
+
+```bash
+docker compose up -d
+```
+
+## Variables principales
+
+Son las que incluye `.env.example`.
+
+| Variable | Obligatoria | Descripción |
+|---|---|---|
+| `POSTGRES_PASSWORD` | Sí | Contraseña de la base de datos. PostgreSQL la fija al crear el volumen: cambiarla después en `.env` no la modifica en la base |
+| `BOOTSTRAP_ADMIN_EMAIL` | Primer arranque | Correo del primer administrador. Se ignora si ya existe uno |
+| `BOOTSTRAP_ADMIN_PASSWORD` | Primer arranque | Su contraseña. Conviene borrarla de `.env` una vez creada la cuenta |
+| `SENSOR_API_KEY` | Para recibir alertas | Credencial compartida entre el sensor y la API; mínimo 32 caracteres. Sin ella, la API rechaza las alertas |
+| `AGENT_MODEL` | Para analizar alertas | Nombre exacto del modelo de lenguaje |
+| `OPENAI_API_KEY` | Para analizar alertas | Credencial del proveedor. Un servidor local compatible puede aceptar cualquier texto |
+| `MCP_DRY_RUN` | No | `true` (por defecto) simula la contención; `false` cambia de red los contenedores |
+
+## Opciones avanzadas
+
+No es necesario definirlas. Para usar una, añádela a `.env`.
+
+### Modelo de lenguaje
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Dirección de otro servidor compatible con la API de OpenAI, por ejemplo `http://host.docker.internal:11434/v1` |
+| `AGENT_TEMPERATURE` | La del modelo | Entre 0 y 2 |
+| `AGENT_TIMEOUT_S` | `30` | Segundos de espera por intento |
+| `AGENT_MAX_RETRIES` | `1` | Reintentos si la llamada falla |
+
+El sensor espera 90 segundos la respuesta de la API. `AGENT_TIMEOUT_S` multiplicado por el
+número total de intentos debe quedar por debajo de ese margen.
+
+### Contención
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `MCP_TTL_CHECK_INTERVAL_S` | `30` | Segundos entre las revisiones que liberan las contenciones vencidas |
+
+### Acceso al panel
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `AUTH_SESSION_TTL_HOURS` | `8` | Duración de la sesión, entre 1 y 168 horas |
+| `AUTH_ALLOWED_ORIGINS` | `http://localhost:5173` | Direcciones desde las que el panel puede llamar a la API, separadas por comas. Fuera de localhost deben usar HTTPS |
+| `AUTH_COOKIE_SECURE` | `false` | Limita la cookie de sesión a HTTPS. Debe ser `true` si algún origen no es localhost |
+| `AUTH_ALLOW_REGISTRATION` | `false` | Permite crear cuentas con rol `analyst` mediante `POST /auth/register` |
+
+### Sensor
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `SENSOR_INTERFACE` | `br-vlancorp` | Interfaz de red que se captura |
+| `SENSOR_ID` | `sensor-lab` | Identificador del sensor. Debe existir en `backend/inventory.json` |
+| `BACKEND_URL` | `http://localhost:8000` | Dirección de la API a la que se envían las alertas |
+
+### Base de datos
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `POSTGRES_DB` | `centinela` | Nombre de la base de datos |
+| `POSTGRES_USER` | `centinela` | Usuario propietario |
+
+Ambas se aplican únicamente al crear el volumen de PostgreSQL.
+
+### Panel
+
+Se fijan al compilar el frontend, no en `.env`.
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `VITE_API_BASE_URL` | `http://localhost:8000` | Dirección de la API |
+| `VITE_USE_MOCK` | `false` | Sustituye las alertas y los hosts por datos de ejemplo |
+
+## Exposición y privilegios
+
+La API y el panel se publican solo en `127.0.0.1`: no son accesibles desde otros equipos de
+la red. PostgreSQL no publica ningún puerto.
+
+| Servicio | Usuario | Capacidades de Linux |
+|---|---|---|
+| `frontend` | Sin privilegios | Ninguna; sistema de archivos de solo lectura |
+| `backend`, `mcp-worker` | `root` | Ninguna |
+| `sensor` | `root` | Solo `NET_RAW` |
+
+`backend` y `mcp-worker` usan `root` porque acceden al socket de Docker, que concede control
+sobre el motor con independencia del usuario del contenedor. El sensor lo necesita para
+capturar paquetes. Por ello el laboratorio debe ejecutarse en un equipo de confianza.
+
+## Claves de firma
+
+`scripts/setup.sh` genera en `secrets/` el par de claves que firma las órdenes de contención.
+Para sustituirlo:
+
+```bash
+docker compose run --rm mcp-keygen python -m app.mcp.keygen /keys --force
+```
+
+Las acciones pendientes firmadas con la clave anterior dejan de ser válidas.

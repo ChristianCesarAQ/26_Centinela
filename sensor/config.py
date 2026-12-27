@@ -1,5 +1,9 @@
-"""Configuración compartida por la captura en vivo y la recogida de la línea base."""
+"""Configuración del sensor, leída del entorno."""
 
 import os
 
-INTERFACE = os.environ.get("SENSOR_INTERFACE", "br-vlancorp")
+# Los valores por defecto corresponden al laboratorio de docker-compose.yml.
+INTERFACE = os.environ.get("SENSOR_INTERFACE") or "br-vlancorp"
+BACKEND_URL = os.environ.get("BACKEND_URL") or "http://localhost:8000"
+SENSOR_ID = os.environ.get("SENSOR_ID") or "sensor-lab"
+API_KEY = os.environ.get("SENSOR_API_KEY") or None

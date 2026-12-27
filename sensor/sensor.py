@@ -2,12 +2,13 @@
 
 import time
 
+from scapy.all import sniff
+
 from alert_client import AlertClient
 from config import INTERFACE
 from episodes import is_new_anomaly
 from features import WINDOW_SECONDS, FlowAggregator
 from model import score_vector
-from scapy.all import sniff
 
 _log_state = {}
 client = AlertClient()

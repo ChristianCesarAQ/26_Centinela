@@ -11,9 +11,12 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from app.db.models import AuthSession, User
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from app.db.models import AuthSession, User
+
+COOKIE_NAME = "centinela_session"
 
 
 def hash_token(token: str) -> str:
@@ -25,7 +28,7 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(db: Session, user: User, method: str, ttl_hours: int) -> tuple[str, AuthSession]:
+def create_session(db: Session, user: User, ttl_hours: int) -> tuple[str, AuthSession]:
     """Crea una sesión y devuelve su token, que no puede recuperarse después.
 
     Cada acceso genera un token nuevo, lo que impide los ataques de fijación de sesión.
@@ -37,7 +40,6 @@ def create_session(db: Session, user: User, method: str, ttl_hours: int) -> tupl
         token_hash=hash_token(token),
         csrf_token=secrets.token_urlsafe(32),
         user_id=user.user_id,
-        auth_method=method,
         expires_at=now + timedelta(hours=ttl_hours),
         last_seen_at=now,
     )

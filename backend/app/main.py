@@ -5,6 +5,13 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from sqlalchemy import desc, select, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
 from app.agent import AgentDependencies, AlertAgent
 from app.agent.adapters import (
     KnowledgeBaseRetriever,
@@ -20,8 +27,8 @@ from app.alerts.triage import AlertDisposition, classify_alert
 from app.api import knowledge_router
 from app.api import router as api_router
 from app.auth import auth_router
-from app.auth.config import load_settings
 from app.auth.dependencies import require_sensor, require_user
+from app.config import AuthSettings
 from app.db.database import get_engine
 from app.db.models import Host, PolicyDecision, Sensor
 from app.db.repository import (
@@ -41,12 +48,6 @@ from app.mcp import (
 )
 from app.policy import DecisionType, PolicyConfig
 from app.rag import KnowledgeBase, RagConfig, SearchResult
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, ValidationError, field_validator
-from sqlalchemy import desc, select, text
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
 logging.getLogger("app").setLevel(logging.INFO)
@@ -74,7 +75,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Centinela-IA", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=list(load_settings().allowed_origins),
+    allow_origins=list(AuthSettings().allowed_origins),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-CSRF-Token"],

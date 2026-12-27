@@ -7,10 +7,11 @@ Este módulo comprueba la firma y la vigencia del comando. El uso único lo gara
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
+
+from app.config import ContainmentSettings
 
 from .contracts import ActionCommandType
 from .signing import CommandSigner, InvalidCommandSignature
@@ -301,9 +302,6 @@ def quarantine_executor_from_env(connect=_connect_docker) -> QuarantineExecutor:
     simula, y cualquier otro valor es un error de configuración: una errata nunca debe
     decidir si se modifica la red. ``connect`` solo se invoca para la contención real.
     """
-    configured = os.environ.get("MCP_DRY_RUN", "true").strip().casefold()
-    if configured == "true":
+    if ContainmentSettings().dry_run:
         return DryRunQuarantineExecutor()
-    if configured != "false":
-        raise ValueError("MCP_DRY_RUN debe ser exactamente true o false")
     return DockerQuarantineExecutor(connect())

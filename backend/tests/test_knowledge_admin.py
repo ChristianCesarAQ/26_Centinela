@@ -8,12 +8,13 @@ import logging
 import unittest
 from unittest import mock
 
+from fastapi.testclient import TestClient
+from test_rag import INCIDENT, FakeEmbedder, TempDirTest
+
 from app import main
 from app.auth.dependencies import require_admin_csrf, require_user
 from app.rag.knowledge_base import KnowledgeBase
 from app.rag.store import DocumentExists, DocumentNotFound, InvalidDocument, LastDocument
-from fastapi.testclient import TestClient
-from test_rag import INCIDENT, FakeEmbedder, TempDirTest
 
 NEW_DOC = """INCIDENTE Incidente_020
 Fecha: 2026-11-01 09:00

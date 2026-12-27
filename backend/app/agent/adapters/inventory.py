@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from ipaddress import ip_address
 
-from app.db.models import Host
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from app.db.models import Host
 
 from ..models import HostInfo
 

@@ -17,9 +17,10 @@ from collections.abc import Mapping
 from datetime import datetime
 from ipaddress import ip_address
 
+from pydantic import ValidationError
+
 from app.alerts import AnomalyAlert
 from app.policy import ActionProposal, PolicyDecision
-from pydantic import ValidationError
 
 from .config import AgentConfig
 from .models import (

@@ -7,23 +7,25 @@ retirar BOOTSTRAP_ADMIN_PASSWORD del entorno.
 
 from __future__ import annotations
 
-import os
 import re
 
-from app.db.database import get_engine
-from app.db.models import AuditEvent, User
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+
+from app.config import BootstrapSettings
+from app.db.database import get_engine
+from app.db.models import AuditEvent, User
 
 from .passwords import hash_password, validate_password_strength
 
 
 def main() -> None:
-    email = os.environ.get("BOOTSTRAP_ADMIN_EMAIL", "").strip().casefold()
-    password = os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "")
-    if not email or not password:
+    settings = BootstrapSettings()
+    if settings.email is None or settings.password is None:
         print("Administrador inicial: no configurado (se omite)")
         return
+    email = settings.email.casefold()
+    password = settings.password.get_secret_value()
     try:
         validate_password_strength(password)
     except ValueError as error:

@@ -5,6 +5,10 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from docker.errors import DockerException
+
 from app.mcp import (
     ActionExecutionError,
     CommandSigner,
@@ -13,9 +17,6 @@ from app.mcp import (
     SignedCommandExecutor,
     quarantine_executor_from_env,
 )
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from docker.errors import DockerException
 from tests.test_mcp_contracts import command
 
 

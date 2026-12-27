@@ -45,6 +45,7 @@ Centinela/
 ├── attacker/ # Contenedor con nmap para pruebas de ataque
 ├── frontend/ # React + Vite + Tailwind (panel de alertas)
 ├── docs/ # Documentacion técnica
+├── scripts/ # Instalación y pruebas
 └── docker-compose.yml
 ```
 
@@ -53,50 +54,37 @@ Centinela/
 - Docker Desktop (o Docker Engine) instalado
 - Git
 
-## Setup rapido (primera vez)
+## Instalación
 
-1. Clona el repositorio y crea tu `.env` a partir de la plantilla:
+```bash
+git clone https://github.com/ChristianCesarAQ/26_Centinela.git && cd 26_Centinela
+./scripts/setup.sh tu-correo@ejemplo.com
+docker compose up -d --build
+```
 
-   ```bash
-   git clone https://github.com/ChristianCesarAQ/Centinela.git
-   cd Centinela
-   cp .env.example .env
-   ```
+`setup.sh` crea `.env` con claves aleatorias y genera las claves que firman las órdenes de
+contención, sin modificar lo que ya exista. En Windows debe ejecutarse desde WSL o Git Bash.
+La primera construcción descarga el modelo de embeddings y tarda varios minutos.
 
-   En PowerShell usa `Copy-Item .env.example .env` en lugar de `cp`. El archivo
-   `.env` es local y no debe subirse al repositorio.
+El panel queda disponible en http://localhost:5173. La contraseña inicial es el valor de
+`BOOTSTRAP_ADMIN_PASSWORD` en `.env`.
 
-2. Completa `.env` siguiendo sus comentarios. Como mínimo define
-   `POSTGRES_PASSWORD`, `SENSOR_API_KEY` y el administrador inicial
-   (`BOOTSTRAP_ADMIN_EMAIL` y `BOOTSTRAP_ADMIN_PASSWORD`). Define también
-   `AGENT_MODEL` y `OPENAI_API_KEY` para que `POST /alerts` pueda analizar
-   alertas; sin ellas responde 503.
+Para que el agente analice las alertas hay que definir en `.env` `AGENT_MODEL` y
+`OPENAI_API_KEY`, y repetir `docker compose up -d`. La contención se simula mientras
+`MCP_DRY_RUN` sea `true`. El resto de opciones se describe en
+[docs/configuracion.md](docs/configuracion.md).
 
-3. Genera las claves de firma MCP (solo la primera vez):
+Al arrancar, el backend valida la configuración y aplica las migraciones pendientes. La
+imagen del sensor entrena el modelo Isolation Forest a partir de `sensor/data/baseline.jsonl`.
 
-   ```bash
-   docker compose run --rm mcp-keygen
-   ```
+### Desarrollo del panel
 
-   Crea `secrets/mcp-private-key.pem` y `secrets/mcp-public-key.pem`, que Git
-   ignora; si ya existen, no las reemplaza. La primera ejecución construye la
-   imagen del backend y tarda varios minutos. Sin estas claves `POST /alerts`
-   responde 503 (*Contención MCP no disponible*).
+```bash
+docker compose -f docker-compose.yml -f compose.dev.yml up -d --build frontend
+```
 
-4. Construye y levanta el entorno:
-
-   ```bash
-   docker compose up -d --build
-   ```
-
-   El backend ejecuta las migraciones de Alembic antes de iniciar la API. La
-   imagen del sensor entrena el modelo Isolation Forest durante el build a
-   partir de `sensor/data/baseline.jsonl`; el modelo entrenado no se versiona.
-
-La API operativa expone consultas paginadas para hosts, alertas, acciones y
-auditoría. También permite aprobar o rechazar alertas pendientes; las
-aprobaciones reutilizan la autorización, firma y ejecución MCP existentes. La
-identidad administrativa es provisional hasta integrar autenticación.
+Sustituye el panel compilado por el servidor de desarrollo de Vite, que recarga la página al
+editar `frontend/src`.
 
 Las IPs de `vlan-corp` son fijas y deben coincidir con `backend/inventory.json`.
 Por eso `docker compose run backend ...` falla con *Address already in use* si

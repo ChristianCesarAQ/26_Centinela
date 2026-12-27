@@ -1,7 +1,8 @@
 """Contratos HTTP de la administración de la base de conocimiento."""
 
-from app.rag.store import MAX_TEXT_CHARS
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.rag.store import MAX_TEXT_CHARS
 
 
 class DocumentSummary(BaseModel):

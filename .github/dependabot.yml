@@ -19,6 +19,13 @@ updates:
     groups:
       sensor:
         update-types: [minor, patch]
+    ignore:
+      # Exigen Python 3.12 o pueden alterar el score: se actualizan junto con una nueva
+      # medición del detector.
+      - dependency-name: numpy
+        versions: [">=2.5"]
+      - dependency-name: scikit-learn
+        versions: [">=1.10"]
 
   - package-ecosystem: npm
     directory: /frontend
@@ -32,6 +39,11 @@ updates:
     directories: [/backend, /sensor, /frontend, /attacker]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
+    ignore:
+      # Cambiar de versión mayor de Node es una decisión manual: no todas tienen soporte
+      # prolongado.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker-compose
     directory: /

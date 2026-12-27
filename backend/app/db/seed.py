@@ -8,7 +8,6 @@ porque operar con una lista de protección incompleta sería más peligroso.
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime
 from ipaddress import ip_address
 from pathlib import Path
@@ -108,8 +107,7 @@ def apply_inventory(session: Session, inventory: Inventory, now: datetime) -> No
 
 
 def main() -> None:
-    path = Path(os.environ.get("INVENTORY_FILE", DEFAULT_INVENTORY_FILE))
-    inventory = load_inventory(path)
+    inventory = load_inventory(DEFAULT_INVENTORY_FILE)
     with Session(get_engine()) as session, session.begin():
         apply_inventory(session, inventory, datetime.now(UTC))
     print(f"Inventario cargado: {len(inventory.hosts)} hosts, {len(inventory.sensors)} sensores")

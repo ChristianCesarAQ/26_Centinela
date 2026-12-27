@@ -1,3 +1,9 @@
+x-database: &database
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: ${POSTGRES_DB:-centinela}
+  POSTGRES_USER: ${POSTGRES_USER:-centinela}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ejecuta scripts/setup.sh o define POSTGRES_PASSWORD en .env}
+
 services:
   # Las direcciones de vlan-corp son estáticas porque el inventario identifica a cada host
   # por su IP. Cualquier cambio debe reflejarse en backend/inventory.json.
@@ -36,41 +42,31 @@ services:
   backend:
     build: ./backend
     container_name: backend
+    security_opt: [ "no-new-privileges:true" ]
+    cap_drop: [ ALL ]
+    # Una variable sin valor se toma del entorno o de .env. Si no está definida se aplica
+    # el valor por defecto de backend/app/config.py; véase docs/configuracion.md.
     environment:
-      - HF_HUB_OFFLINE=1           # el modelo forma parte de la imagen; no se permiten descargas
-      - TRANSFORMERS_OFFLINE=1
-      - ANONYMIZED_TELEMETRY=False # desactiva la telemetría de ChromaDB
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=${POSTGRES_DB:-centinela}
-      - POSTGRES_USER=${POSTGRES_USER:-centinela}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD antes de iniciar PostgreSQL}
-      # Las variables sin valor solo se transmiten si están definidas en el entorno o en
-      # .env. Asignarles una cadena vacía no es equivalente: el SDK de OpenAI
-      # interpretaría una OPENAI_BASE_URL vacía como la dirección del servidor.
-      - AGENT_MODEL
-      - AGENT_TEMPERATURE
-      - AGENT_TIMEOUT_S
-      - AGENT_MAX_RETRIES
-      - OPENAI_API_KEY
-      - OPENAI_BASE_URL
-      - MCP_PRIVATE_KEY_PATH=/run/secrets/mcp-private-key.pem
-      - MCP_PUBLIC_KEY_PATH=/run/secrets/mcp-public-key.pem
-      - MCP_DRY_RUN=${MCP_DRY_RUN:-true}
-      - MCP_TRANSPORT=${MCP_TRANSPORT:-stdio}
-      - MCP_TTL_CHECK_INTERVAL_S=${MCP_TTL_CHECK_INTERVAL_S:-30}
-
-      - AUTH_COOKIE_SECURE=${AUTH_COOKIE_SECURE:-false}
-      - AUTH_SESSION_TTL_HOURS=${AUTH_SESSION_TTL_HOURS:-8}
-      - AUTH_ALLOWED_ORIGINS=${AUTH_ALLOWED_ORIGINS:-http://localhost:5173}
-      - AUTH_ALLOW_REGISTRATION=${AUTH_ALLOW_REGISTRATION:-false}
-      - AUTH_ALLOW_GOOGLE_REGISTRATION=${AUTH_ALLOW_GOOGLE_REGISTRATION:-false}
-      - SENSOR_API_KEY
-      - BOOTSTRAP_ADMIN_EMAIL
-      - BOOTSTRAP_ADMIN_PASSWORD
-      - GOOGLE_CLIENT_ID
-      - GOOGLE_CLIENT_SECRET
-      - GOOGLE_REDIRECT_URI
+      <<: *database
+      HF_HUB_OFFLINE: 1 # el modelo forma parte de la imagen; no se permiten descargas
+      TRANSFORMERS_OFFLINE: 1
+      ANONYMIZED_TELEMETRY: "False" # desactiva la telemetría de ChromaDB
+      AGENT_MODEL:
+      AGENT_TEMPERATURE:
+      AGENT_TIMEOUT_S:
+      AGENT_MAX_RETRIES:
+      OPENAI_API_KEY:
+      OPENAI_BASE_URL:
+      MCP_DRY_RUN:
+      MCP_PRIVATE_KEY_PATH: /run/secrets/mcp-private-key.pem
+      MCP_PUBLIC_KEY_PATH: /run/secrets/mcp-public-key.pem
+      AUTH_COOKIE_SECURE:
+      AUTH_SESSION_TTL_HOURS:
+      AUTH_ALLOWED_ORIGINS:
+      AUTH_ALLOW_REGISTRATION:
+      SENSOR_API_KEY:
+      BOOTSTRAP_ADMIN_EMAIL:
+      BOOTSTRAP_ADMIN_PASSWORD:
     depends_on:
       postgres:
         condition: service_healthy
@@ -80,7 +76,7 @@ services:
       - ./secrets:/run/secrets:ro      # claves de firma, excluidas del repositorio
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
       interval: 10s
@@ -95,15 +91,13 @@ services:
   mcp-worker:
     build: ./backend
     container_name: centinela-mcp-worker
+    security_opt: [ "no-new-privileges:true" ]
+    cap_drop: [ ALL ]
     command: python -m app.mcp.worker
     environment:
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=${POSTGRES_DB:-centinela}
-      - POSTGRES_USER=${POSTGRES_USER:-centinela}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD antes de iniciar PostgreSQL}
-      - MCP_DRY_RUN=${MCP_DRY_RUN:-true}
-      - MCP_TTL_CHECK_INTERVAL_S=${MCP_TTL_CHECK_INTERVAL_S:-30}
+      <<: *database
+      MCP_DRY_RUN:
+      MCP_TTL_CHECK_INTERVAL_S:
     depends_on:
       postgres:
         condition: service_healthy
@@ -132,9 +126,7 @@ services:
     image: postgres:16-alpine
     container_name: centinela-postgres
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-centinela}
-      POSTGRES_USER: ${POSTGRES_USER:-centinela}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD antes de iniciar PostgreSQL}
+      <<: *database
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -150,14 +142,13 @@ services:
     container_name: sensor
     network_mode: host
     environment:
-      - BACKEND_URL=${BACKEND_URL:-http://localhost:8000}
-      - SENSOR_ID=${SENSOR_ID:-sensor-lab}
-      - SENSOR_INTERFACE=${SENSOR_INTERFACE:-br-vlancorp}
-      - SENSOR_API_KEY
-    cap_add:
-      # Capacidades mínimas para capturar paquetes, sin recurrir al modo privileged.
-      - NET_ADMIN
-      - NET_RAW
+      BACKEND_URL:
+      SENSOR_ID:
+      SENSOR_INTERFACE:
+      SENSOR_API_KEY:
+    security_opt: [ "no-new-privileges:true" ]
+    cap_drop: [ ALL ]
+    cap_add: [ NET_RAW ] # captura de paquetes, incluido el modo promiscuo
 
   attacker:
     build: ./attacker
@@ -170,8 +161,12 @@ services:
   frontend:
     build: ./frontend
     container_name: frontend
+    read_only: true
+    tmpfs: [ /tmp ]
+    security_opt: [ "no-new-privileges:true" ]
+    cap_drop: [ ALL ]
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:8080"
     networks:
       - vlan-mgmt
 

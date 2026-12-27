@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 
+python -m app.config
 alembic upgrade head
 python -m app.db.seed
 python -m app.auth.bootstrap

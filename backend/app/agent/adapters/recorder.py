@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 
+from sqlalchemy.orm import Session
+
 from app.db.models import AgentAnalysis, AuditEvent, PolicyDecision
 from app.db.repository import transition_alert
-from sqlalchemy.orm import Session
 
 from ..models import AnalysisRecord
 

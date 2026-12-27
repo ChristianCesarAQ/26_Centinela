@@ -43,8 +43,7 @@ class User(Base):
     user_id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True)
     email: Mapped[str] = mapped_column(String(255), unique=True)
-    # NULL en las cuentas que solo acceden mediante un proveedor externo.
-    password_hash: Mapped[str | None] = mapped_column(String(255))
+    password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
     created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
@@ -308,27 +307,6 @@ class AuditEvent(Base):
     )
 
 
-class ExternalIdentity(Base):
-    """Cuenta de un proveedor externo vinculada a un usuario local.
-
-    La identidad es el par (``provider``, ``subject``). El correo es informativo: puede
-    cambiar o reasignarse y no sirve para acreditar a una persona.
-    """
-
-    __tablename__ = "external_identities"
-    identity_id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.user_id", ondelete="RESTRICT"))
-    provider: Mapped[str] = mapped_column(String(32))
-    subject: Mapped[str] = mapped_column(String(255))
-    email: Mapped[str] = mapped_column(String(255))
-    created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
-    last_login_at: Mapped[datetime | None] = mapped_column(TZ)
-    __table_args__ = (
-        UniqueConstraint("provider", "subject", name="uq_external_identity_subject"),
-        UniqueConstraint("user_id", "provider", name="uq_external_identity_user_provider"),
-    )
-
-
 class AuthSession(Base):
     """Sesión de navegador.
 
@@ -341,25 +319,11 @@ class AuthSession(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     csrf_token: Mapped[str] = mapped_column(String(64))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.user_id", ondelete="RESTRICT"))
-    auth_method: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
     expires_at: Mapped[datetime] = mapped_column(TZ)
     last_seen_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
     revoked_at: Mapped[datetime | None] = mapped_column(TZ)
     __table_args__ = (
-        CheckConstraint("auth_method IN ('password', 'google')", name="ck_auth_sessions_method"),
         Index("ix_auth_sessions_user_id", "user_id"),
         Index("ix_auth_sessions_expires_at", "expires_at"),
     )
-
-
-class OAuthLoginAttempt(Base):
-    """Datos efímeros de un inicio de sesión OAuth, eliminados al primer uso."""
-
-    __tablename__ = "oauth_login_attempts"
-    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    nonce: Mapped[str] = mapped_column(String(64))
-    code_verifier: Mapped[str] = mapped_column(String(128))
-    created_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
-    expires_at: Mapped[datetime] = mapped_column(TZ)
-    __table_args__ = (Index("ix_oauth_login_attempts_expires_at", "expires_at"),)
