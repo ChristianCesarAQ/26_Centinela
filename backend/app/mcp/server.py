@@ -20,7 +20,6 @@ from app.db.models import Action, Host, PolicyDecision
 from .actions import ActionAuthorizationError, execute_persisted_action
 from .contracts import ActionCommand, ActionCommandType, SignedActionCommand
 from .execution import (
-    ActionExecutionError,
     SignedCommandExecutor,
     quarantine_executor_from_env,
 )
