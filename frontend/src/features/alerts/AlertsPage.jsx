@@ -9,6 +9,7 @@ import { AlertDetail } from "./AlertDetail";
 import { AlertList } from "./AlertList";
 
 const statusOptions = [
+  "escalated",
   "received",
   "analysis_failed",
   "pending_approval",
@@ -18,6 +19,7 @@ const statusOptions = [
   "log_only",
   "rejected",
   "reverted",
+  "resolved",
 ];
 
 // Recibe el estado de useAlerts() desde PanelLayout, que lo comparte con el contador de la
@@ -34,6 +36,8 @@ export function AlertsPage({
   onKeep,
   onRevert,
   onRetry,
+  onContain,
+  onResolve,
   onMarkRead,
 }) {
   const [selectedId, setSelectedId] = useState(null);
@@ -153,6 +157,8 @@ export function AlertsPage({
               onKeep={onKeep}
               onRevert={onRevert}
               onRetry={onRetry}
+              onContain={onContain}
+              onResolve={onResolve}
             />
           ) : (
             <Card className="p-5 text-muted">

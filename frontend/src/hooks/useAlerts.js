@@ -3,11 +3,13 @@ import { useAuth } from "../auth/useAuth";
 import { ALERTS_POLL_INTERVAL_MS } from "../config/constants";
 import {
   approveAlert,
+  containAlert,
   getAlerts,
   getUnreadAlertsCount,
   keepAlert,
   markAlertRead,
   rejectAlert,
+  resolveAlert,
   retryAlert,
   revertAlert,
 } from "../services/alertsService";
@@ -87,6 +89,8 @@ export function useAlerts() {
   const approve = useCallback((id) => run(approveAlert, id), [run]);
   const reject = useCallback((id) => run(rejectAlert, id), [run]);
   const retry = useCallback((id) => run(retryAlert, id), [run]);
+  const contain = useCallback((id) => run(containAlert, id), [run]);
+  const resolve = useCallback((id) => run(resolveAlert, id), [run]);
   const markRead = useCallback(
     async (id) => {
       if (alerts.find((alert) => alert.id === id)?.is_read) return;
@@ -130,5 +134,7 @@ export function useAlerts() {
     keep,
     revert,
     retry,
+    contain,
+    resolve,
   };
 }

@@ -8,6 +8,8 @@ export const ALERT_STATUS = {
   analysis_failed: { label: "Análisis fallido", tone: "danger" },
   rejected: { label: "Rechazada", tone: "muted" },
   reverted: { label: "Revertida", tone: "ok" },
+  escalated: { label: "Requiere intervención", tone: "danger" },
+  resolved: { label: "Atendida", tone: "ok" },
 };
 
 // Un estado desconocido se muestra sin traducir, para tolerar versiones más recientes del
@@ -20,7 +22,31 @@ export const DECISION_LABELS = {
   autonomous: "Contención autónoma",
   approval_required: "Requiere aprobación",
   log_only: "Solo registro",
+  escalated: "Escalada: no admite contención automática",
   rejected: "Vetada por la política",
+};
+
+// La prioridad normal no se muestra: destacarla restaría visibilidad a las demás.
+export const PRIORITY_LABELS = {
+  high: { label: "Prioridad alta", tone: "warn" },
+  critical: { label: "Prioridad crítica", tone: "danger" },
+};
+
+export const ORIGIN_LABELS = {
+  registered: "Equipo interno",
+  protected: "Equipo protegido",
+  unregistered: "Equipo interno sin registrar",
+  external: "Equipo externo",
+};
+
+// Centinela no ejecuta estas acciones: corresponden a la persona que atiende la alerta.
+export const RECOMMENDED_ACTIONS = {
+  protected:
+    "Revisa el equipo cuanto antes: sus servicios, sus sesiones abiertas y los cambios recientes. Si está comprometido, retíralo de la red de forma controlada.",
+  unregistered:
+    "Localiza el equipo por su IP. Si es legítimo, añádelo al inventario; si no, desconéctalo de la red.",
+  external:
+    "Bloquea la IP de origen en el firewall y comprueba qué servicios del destino están expuestos.",
 };
 
 // Tailwind solo genera las clases que aparecen completas en el código; no deben componerse

@@ -6,7 +6,17 @@ import { ContainmentCountdown } from "./ContainmentCountdown";
 const busyClass = "disabled:cursor-wait disabled:opacity-50";
 const rowClass = "mt-5 flex flex-wrap items-center gap-2.5 border-t border-line pt-4";
 
-export function AlertActions({ alert, busy, onApprove, onReject, onKeep, onRevert, onRetry }) {
+export function AlertActions({
+  alert,
+  busy,
+  onApprove,
+  onReject,
+  onKeep,
+  onRevert,
+  onRetry,
+  onContain,
+  onResolve,
+}) {
   if (alert.status === "pending_approval") {
     return (
       <div className={rowClass}>
@@ -30,6 +40,42 @@ export function AlertActions({ alert, busy, onApprove, onReject, onKeep, onRever
           </b>{" "}
           sin confirmación
         </span>
+      </div>
+    );
+  }
+
+  if (alert.status === "approved") {
+    return (
+      <div className={rowClass}>
+        <Button
+          variant="primary"
+          disabled={busy}
+          className={busyClass}
+          onClick={() => onContain(alert.id)}
+        >
+          Reintentar contención
+        </Button>
+        <Button disabled={busy} className={busyClass} onClick={() => onReject(alert.id)}>
+          Descartar
+        </Button>
+        <span className="text-[13.5px] text-muted md:ml-auto">
+          El aislamiento está autorizado, pero no se ha completado
+        </span>
+      </div>
+    );
+  }
+
+  if (alert.status === "escalated") {
+    return (
+      <div className={rowClass}>
+        <Button
+          variant="primary"
+          disabled={busy}
+          className={busyClass}
+          onClick={() => onResolve(alert.id)}
+        >
+          Marcar como atendida
+        </Button>
       </div>
     );
   }

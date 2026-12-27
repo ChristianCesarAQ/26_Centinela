@@ -15,6 +15,8 @@ const alerts = [
     id: "alert-002",
     host_id: "server-a",
     host_ref: 8,
+    source_host: "attacker",
+    priority: "critical",
     status: "contained",
   },
 ];
@@ -23,6 +25,8 @@ test("alert search matches host names, ids and visible status labels", () => {
   assert.deepEqual(filterAlerts(alerts, "CLIENT-B"), [alerts[0]]);
   assert.deepEqual(filterAlerts(alerts, "alert-002"), [alerts[1]]);
   assert.deepEqual(filterAlerts(alerts, "Requiere aprobación"), [alerts[0]]);
+  assert.deepEqual(filterAlerts(alerts, "attacker"), [alerts[1]]);
+  assert.deepEqual(filterAlerts(alerts, "critica"), [alerts[1]]);
   assert.deepEqual(filterAlerts(alerts, "trafico anomal"), [alerts[0]]);
   assert.deepEqual(filterAlerts(alerts, "dst_ports_distinct"), [alerts[0]]);
 });
