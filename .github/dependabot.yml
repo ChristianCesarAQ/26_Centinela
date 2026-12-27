@@ -44,6 +44,9 @@ updates:
       # prolongado.
       - dependency-name: node
         update-types: ["version-update:semver-major"]
+      # Las versiones menores impares de nginx son de desarrollo; se usan las estables.
+      - dependency-name: nginxinc/nginx-unprivileged
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: docker-compose
     directory: /
