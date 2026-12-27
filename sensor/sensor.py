@@ -50,5 +50,6 @@ def handle_packet(packet):
 
 if __name__ == "__main__":
     print(f"Sensor escuchando en {INTERFACE}")
+    client.start()
     aggregator.start()
     sniff(iface=INTERFACE, prn=handle_packet, store=False)
