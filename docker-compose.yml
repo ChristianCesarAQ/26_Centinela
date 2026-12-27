@@ -2,7 +2,7 @@ services:
   # Las direcciones de vlan-corp son estáticas porque el inventario identifica a cada host
   # por su IP. Cualquier cambio debe reflejarse en backend/inventory.json.
   client-a:
-    image: alpine:3.19
+    image: alpine:3.25
     container_name: client-a
     command: sleep infinity
     networks:
@@ -10,7 +10,7 @@ services:
         ipv4_address: 172.30.0.11
 
   client-b:
-    image: alpine:3.19
+    image: alpine:3.25
     container_name: client-b
     command: sleep infinity
     networks:
@@ -18,7 +18,7 @@ services:
         ipv4_address: 172.30.0.12
 
   client-c:
-    image: alpine:3.19
+    image: alpine:3.25
     container_name: client-c
     command: sleep infinity
     networks:
@@ -26,7 +26,7 @@ services:
         ipv4_address: 172.30.0.13
 
   client-d:
-    image: alpine:3.19
+    image: alpine:3.25
     container_name: client-d
     command: sleep infinity
     networks:
