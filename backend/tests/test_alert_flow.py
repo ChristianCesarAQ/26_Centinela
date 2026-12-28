@@ -81,6 +81,13 @@ class FailingQuarantine:
         raise ActionExecutionError("Docker no disponible")
 
 
+class IsolatingQuarantine:
+    """Responde como el ejecutor Docker cuando el aislamiento es real."""
+
+    def quarantine_host(self, target_ip, ttl_min):
+        return f"container=abc123; target_ip={target_ip}; ttl_min={ttl_min}"
+
+
 def containment(adapter):
     key = ec.generate_private_key(ec.SECP256R1())
     signer = CommandSigner(
@@ -572,6 +579,31 @@ class EscalationTests(OperatorTestCase):
         hosts = self.client.get("/hosts", params={"page_size": 100}).json()["items"]
         active = {host["ip_address"]: host["active_alerts"] for host in hosts}
         self.assertEqual((active[SOURCE], active[TARGET]), (1, 1))
+
+    def test_containment_tells_whether_the_host_is_really_isolated(self):
+        self._register_host("172.31.5.2", "otro-cliente")
+        expected = {SOURCE: True, "172.31.5.2": False, TARGET: None}
+        for source, adapter in (
+            (SOURCE, DryRunQuarantineExecutor()),
+            ("172.31.5.2", IsolatingQuarantine()),
+        ):
+            alert_id = self._post(source_ip=source).json()["alert_id"]
+            self._processor(ScriptedModel(VALID_ANSWER), adapter=adapter).process_next()
+            action = self.client.get(f"/alerts/{alert_id}").json()["actions"][0]
+            self.assertIs(action["simulated"], expected[source])
+        hosts = self.client.get("/hosts", params={"page_size": 100}).json()["items"]
+        listed = {host["ip_address"]: host["containment_simulated"] for host in hosts}
+        for address, simulated in expected.items():
+            self.assertIs(listed[address], simulated)
+        failed = self._post(source_ip=TARGET, target_ip=SOURCE).json()["alert_id"]
+        self._processor(ScriptedModel(VALID_ANSWER), adapter=FailingQuarantine()).process_next()
+        action = self.client.get(f"/alerts/{failed}").json()["actions"][0]
+        self.assertIsNone(action["simulated"])
+
+    def test_containment_mode_follows_the_configuration(self):
+        for value, simulated in (("true", True), ("false", False)):
+            with mock.patch.dict(os.environ, {"MCP_DRY_RUN": value}):
+                self.assertEqual(self.client.get("/containment").json(), {"simulated": simulated})
 
 
 class ConcurrentClaimTests(DatabaseTestCase):

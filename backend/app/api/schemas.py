@@ -57,6 +57,8 @@ class HostItem(BaseModel):
     status: str
     active_alerts: int
     last_seen: datetime
+    # Solo en cuarentena: distingue un aislamiento real de uno simulado.
+    containment_simulated: bool | None = None
 
 
 class HostDetail(HostItem):
@@ -118,6 +120,11 @@ class ActionItem(BaseModel):
     ttl_min: int | None
     expires_at: datetime | None
     result: str | None
+    simulated: bool | None
+
+
+class ContainmentMode(BaseModel):
+    simulated: bool
 
 
 class AuditItem(BaseModel):
