@@ -1,78 +1,36 @@
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Brain,
-  CheckCircle,
-  ClockCounterClockwise,
-  Database,
-  Eye,
-  FileText,
-  Fingerprint,
-  LockKey,
-  ShieldCheck,
-  SlidersHorizontal,
-  UsersThree,
-  WarningCircle,
-  Waveform,
-} from "@phosphor-icons/react";
+import { ArrowRight, GithubLogo } from "@phosphor-icons/react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../auth/useAuth";
 import { LogoMark } from "../../components/ui/LogoMark";
-import { SCORE_THRESHOLDS } from "../../config/constants";
-import { formatScore } from "../../utils/format";
-import { HeroIllustration } from "./HeroIllustration";
-import { FLOW_STEPS, SECURITY_POINTS } from "./landingContent";
+import { REPOSITORY_URL } from "../../config/constants";
+import { useDocumentTitle } from "../../hooks/useDocumentTitle";
+import { FLOW_STEPS, RESPONSES, RESULTS, SAFEGUARDS } from "./landingContent";
+import panelImage from "./panel.webp";
+import panelMobileImage from "./panel-mobile.webp";
 import "./landing.css";
 
-const BANDS = [
-  {
-    id: "log",
-    range: `< ${formatScore(SCORE_THRESHOLDS.confirm)}`,
-    title: "Observación",
-    text: "La actividad queda registrada para su análisis. No se aplican cambios en la red.",
-    icon: Eye,
-  },
-  {
-    id: "confirm",
-    range: `${formatScore(SCORE_THRESHOLDS.confirm)} – ${formatScore(SCORE_THRESHOLDS.auto)}`,
-    title: "Revisión humana",
-    text: "El sistema presenta una propuesta de contención para que una persona la apruebe o la rechace.",
-    icon: UsersThree,
-  },
-  {
-    id: "auto",
-    range: `≥ ${formatScore(SCORE_THRESHOLDS.auto)}`,
-    title: "Contención automática",
-    text: "Puede aislarse el equipo si la acción cumple las políticas y salvaguardas configuradas.",
-    icon: WarningCircle,
-  },
-];
+const EVALUATION_URL = `${REPOSITORY_URL}/blob/main/docs/evaluacion.md`;
 
-const FLOW_ICONS = [Waveform, Brain, Database, SlidersHorizontal, ShieldCheck];
-const SECURITY_ICONS = [
-  Fingerprint,
-  ShieldCheck,
-  ClockCounterClockwise,
-  LockKey,
-  FileText,
-  Database,
-];
+function Brand() {
+  return (
+    <Link to="/" className="landing-brand">
+      <LogoMark className="landing-brand-mark" />
+      Centinela-IA
+    </Link>
+  );
+}
 
 function TopBar({ cta }) {
   return (
     <header className="landing-header">
       <div className="landing-container landing-nav">
-        <Link to="/" className="landing-brand" aria-label="Centinela-IA, inicio">
-          <LogoMark className="landing-brand-mark" />
-          <span>Centinela<span className="landing-brand-accent">.IA</span></span>
-        </Link>
+        <Brand />
         <nav aria-label="Navegación principal" className="landing-nav-links">
           <a href="#como-funciona">Cómo funciona</a>
-          <a href="#decision">Niveles de respuesta</a>
-          <a href="#seguridad">Salvaguardas</a>
-          <Link to={cta.to} className="landing-nav-cta">
+          <a href="#respuesta">Respuesta</a>
+          <a href="#resultados">Resultados</a>
+          <Link to={cta.to} className="landing-button landing-button-primary">
             {cta.label}
-            <ArrowUpRight size={16} weight="bold" aria-hidden="true" />
           </Link>
         </nav>
       </div>
@@ -83,175 +41,121 @@ function TopBar({ cta }) {
 function Hero({ cta }) {
   return (
     <section className="landing-hero">
-      <div className="landing-container landing-hero-layout">
+      <div className="landing-container">
         <div className="landing-hero-copy">
-          <p className="landing-eyebrow">
-            <span className="landing-eyebrow-dot" aria-hidden="true" />
-            Ciberseguridad defensiva · control humano
-          </p>
-          <h1>
-            Detecta lo inusual.
-            <span> Actúa con criterio.</span>
-          </h1>
-          <p className="landing-hero-description">
-            Centinela-IA analiza el comportamiento de los equipos de tu red, identifica
-            desviaciones y aporta contexto para responder. Las políticas definen los
-            límites; cada acción queda registrada y puede revisarse.
-          </p>
-          <div className="landing-hero-actions">
-            <Link to={cta.to} className="landing-button landing-button-primary">
-              {cta.label}
-              <ArrowRight size={18} weight="bold" aria-hidden="true" />
-            </Link>
-            <a href="#como-funciona" className="landing-button landing-button-secondary">
-              Explorar la plataforma
-            </a>
+          <h1>Detecta escaneos de red y decide cuándo aislar un equipo</h1>
+          <div>
+            <p>
+              Centinela-IA vigila la actividad de cada equipo, explica qué tiene de inusual y
+              propone una respuesta. Unas reglas fijas deciden si se aísla, si hace falta una
+              aprobación o si basta con registrarlo.
+            </p>
+            <div className="landing-actions">
+              <Link to={cta.to} className="landing-button landing-button-primary">
+                {cta.label}
+                <ArrowRight size={18} weight="bold" aria-hidden="true" />
+              </Link>
+              <a href={REPOSITORY_URL} className="landing-button landing-button-secondary">
+                <GithubLogo size={18} weight="bold" aria-hidden="true" />
+                Ver el código
+              </a>
+            </div>
           </div>
         </div>
-
-        <figure className="landing-visual">
-          <div className="landing-visual-topline">
-            <span><Waveform size={15} weight="bold" aria-hidden="true" /> MODELO DE RESPUESTA</span>
-            <span className="landing-visual-tag">ILUSTRATIVO</span>
-          </div>
-          <div className="landing-visual-diagram">
-            <HeroIllustration />
-          </div>
-          <figcaption className="landing-visual-caption">
-            <ShieldCheck size={19} weight="duotone" aria-hidden="true" />
-            <span>
-              <strong>Contención con salvaguardas</strong>
-              <small>Políticas, aprobación y trazabilidad en cada etapa</small>
-            </span>
-            <CheckCircle className="landing-caption-check" size={20} weight="fill" aria-hidden="true" />
-          </figcaption>
-        </figure>
-      </div>
-      <div className="landing-container landing-hero-note">
-        <span>OBSERVAR</span><i aria-hidden="true" />
-        <span>CONTEXTUALIZAR</span><i aria-hidden="true" />
-        <span>RESPONDER CON CONTROL</span>
+        <picture>
+          <source
+            media="(max-width: 700px)"
+            srcSet={panelMobileImage}
+            width="780"
+            height="1520"
+          />
+          <img
+            src={panelImage}
+            width="2560"
+            height="1600"
+            alt="Panel de Centinela-IA con una alerta abierta: por qué se generó, la decisión de la política y los botones para aprobar o rechazar la contención."
+            className="landing-screenshot"
+          />
+        </picture>
       </div>
     </section>
   );
 }
 
-function SectionHeading({ eyebrow, title, description }) {
-  return (
-    <div className="landing-section-heading">
-      <p className="landing-section-eyebrow">{eyebrow}</p>
-      <h2>{title}</h2>
-      <p className="landing-section-description">{description}</p>
-    </div>
-  );
-}
-
 function HowItWorks() {
   return (
-    <section id="como-funciona" className="landing-section landing-process">
+    <section id="como-funciona" className="landing-section landing-section-white">
       <div className="landing-container">
-        <SectionHeading
-          eyebrow="Del dato a la respuesta"
-          title="Un proceso que puedes seguir."
-          description="Cinco etapas explican cómo una señal de red se convierte en una decisión revisable."
-        />
+        <h2>De la actividad a la respuesta</h2>
         <ol className="landing-flow">
-          {FLOW_STEPS.map((step, index) => {
-            const Icon = FLOW_ICONS[index];
-            return (
-              <li className="landing-flow-card" key={step.id}>
-                <div className="landing-flow-meta">
-                  <span className="landing-step-number">0{index + 1}</span>
-                  <Icon size={21} weight="duotone" aria-hidden="true" />
-                </div>
-                <h3>{step.title}</h3>
-                <p>{step.text}</p>
-              </li>
-            );
-          })}
+          {FLOW_STEPS.map((step, index) => (
+            <li key={step.title}>
+              <h3>
+                <span aria-hidden="true">{index + 1}</span>
+                {step.title}
+              </h3>
+              <p>{step.text}</p>
+            </li>
+          ))}
         </ol>
       </div>
     </section>
   );
 }
 
-function Bands() {
+function Response() {
   return (
-    <section id="decision" className="landing-section landing-decision">
+    <section id="respuesta" className="landing-section landing-section-dark">
       <div className="landing-container">
-        <SectionHeading
-          eyebrow="Autonomía proporcional al riesgo"
-          title="No todas las alertas requieren la misma respuesta."
-          description="El puntaje de anomalía orienta el nivel de intervención. Las políticas y las excepciones configuradas siguen teniendo prioridad."
-        />
-        <div className="landing-bands">
-          {BANDS.map((band) => {
-            const Icon = band.icon;
-            return (
-              <article className={`landing-band landing-band-${band.id}`} key={band.id}>
-                <div className="landing-band-heading">
-                  <span className="landing-band-icon"><Icon size={20} weight="duotone" aria-hidden="true" /></span>
-                  <span className="landing-band-range">{band.range}</span>
-                </div>
-                <h3>{band.title}</h3>
-                <p>{band.text}</p>
-              </article>
-            );
-          })}
-        </div>
-        <p className="landing-decision-note">
-          <ShieldCheck size={17} weight="duotone" aria-hidden="true" />
-          La IA no puede omitir las reglas del motor de políticas.
-        </p>
+        <h2>Qué hace con cada alerta</h2>
+        <dl className="landing-responses">
+          {RESPONSES.map((response) => (
+            <div key={response.id}>
+              <dt className={`landing-response-${response.id}`}>{response.title}</dt>
+              <dd>{response.text}</dd>
+            </div>
+          ))}
+        </dl>
+        <h3 className="landing-subheading">Límites de la contención</h3>
+        <dl className="landing-safeguards">
+          {SAFEGUARDS.map((safeguard) => (
+            <div key={safeguard.title}>
+              <dt>{safeguard.title}</dt>
+              <dd>{safeguard.text}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </section>
   );
 }
 
-function Security() {
+function Results() {
   return (
-    <section id="seguridad" className="landing-section landing-security">
-      <div className="landing-container">
-        <SectionHeading
-          eyebrow="Control y responsabilidad"
-          title="La confianza se construye con límites claros."
-          description="La inteligencia artificial aporta contexto; las reglas deterministas y la supervisión humana mantienen el control."
-        />
-        <div className="landing-security-grid">
-          {SECURITY_POINTS.map((point, index) => {
-            const Icon = SECURITY_ICONS[index];
-            return (
-              <article className="landing-security-card" key={point.id}>
-                <span className="landing-security-icon">
-                  <Icon size={21} weight="duotone" aria-hidden="true" />
-                </span>
-                <div>
-                  <h3>{point.title}</h3>
-                  <p>{point.text}</p>
-                </div>
-              </article>
-            );
-          })}
+    <section id="resultados" className="landing-section">
+      <div className="landing-container landing-results">
+        <div>
+          <h2>Resultados medidos</h2>
+          <p className="landing-lead">
+            Sobre tráfico grabado y etiquetado en el laboratorio del proyecto. No equivale a una
+            medición en una red real.
+          </p>
+          <a href={EVALUATION_URL} className="landing-link">
+            Método, datos y límites
+            <ArrowRight size={16} weight="bold" aria-hidden="true" />
+          </a>
         </div>
-      </div>
-    </section>
-  );
-}
-
-function ClosingCta({ cta }) {
-  return (
-    <section className="landing-closing">
-      <div className="landing-closing-orbit landing-closing-orbit-one" aria-hidden="true" />
-      <div className="landing-closing-orbit landing-closing-orbit-two" aria-hidden="true" />
-      <div className="landing-container landing-closing-content">
-        <span className="landing-closing-mark"><LogoMark className="landing-brand-mark" /></span>
-        <p className="landing-section-eyebrow">Visibilidad para decidir mejor</p>
-        <h2>Una respuesta clara empieza por entender tu red.</h2>
-        <p>Consulta los equipos, revisa las alertas y conoce el contexto detrás de cada decisión.</p>
-        <Link to={cta.to} className="landing-button landing-button-primary">
-          {cta.label}
-          <ArrowRight size={18} weight="bold" aria-hidden="true" />
-        </Link>
+        <table>
+          <caption className="sr-only">Resultados de la evaluación</caption>
+          <tbody>
+            {RESULTS.map((result) => (
+              <tr key={result.label}>
+                <th scope="row">{result.label}</th>
+                <td>{result.value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </section>
   );
@@ -259,6 +163,7 @@ function ClosingCta({ cta }) {
 
 export function LandingPage() {
   const { status } = useAuth();
+  useDocumentTitle();
   const cta =
     status === "authenticated"
       ? { to: "/panel", label: "Ir al panel" }
@@ -270,17 +175,16 @@ export function LandingPage() {
       <main>
         <Hero cta={cta} />
         <HowItWorks />
-        <Bands />
-        <Security />
-        <ClosingCta cta={cta} />
+        <Response />
+        <Results />
       </main>
       <footer className="landing-footer">
         <div className="landing-container landing-footer-content">
-          <Link to="/" className="landing-brand" aria-label="Centinela-IA, inicio">
-            <LogoMark className="landing-brand-mark" />
-            <span>Centinela<span className="landing-brand-accent">.IA</span></span>
-          </Link>
-          <p>Detección de anomalías de red con respuesta supervisada y trazable.</p>
+          <Brand />
+          <nav aria-label="Enlaces del proyecto">
+            <a href={REPOSITORY_URL}>Código</a>
+            <a href={`${REPOSITORY_URL}/tree/main/docs`}>Documentación</a>
+          </nav>
         </div>
       </footer>
     </div>
