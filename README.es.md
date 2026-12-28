@@ -7,10 +7,7 @@ unas reglas fijas deciden.**
 
 [English](README.md)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/panel-oscuro.webp">
-  <img alt="Detalle de una alerta: qué ocurrió, qué se decidió, por qué y con qué evidencia" src="docs/img/panel-claro.webp">
-</picture>
+![Un equipo escanea la red, el sistema lo detecta, decide aislarlo, explica por qué y lo devuelve a su red](docs/img/demo.gif)
 
 ## El problema
 

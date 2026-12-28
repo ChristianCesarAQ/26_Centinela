@@ -7,10 +7,7 @@ rules decide.**
 
 [Español](README.es.md) · The interface, the code and the detailed documentation are in Spanish.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/panel-oscuro.webp">
-  <img alt="Alert view: what happened, the decision taken, its reasoning and the evidence behind it" src="docs/img/panel-claro.webp">
-</picture>
+![A device scans the network; the system detects it, decides to isolate it, explains why and returns it to its network](docs/img/demo.en.gif)
 
 ## The problem
 
