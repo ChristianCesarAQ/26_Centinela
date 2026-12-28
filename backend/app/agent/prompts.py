@@ -27,12 +27,17 @@ def build_rag_query(alert: AnomalyAlert, config: AgentConfig) -> str:
     """
     f = alert.features
     seconds = (alert.window_end - alert.window_start).total_seconds()
+    failed = (
+        f"No logró establecer {f.failed_connections} conexiones. "
+        if f.failed_connections is not None
+        else ""
+    )
     return (
         f"El host {alert.source_ip} contactó {f.dst_ports_distinct} puertos distintos y "
         f"{f.dst_ips_distinct} IPs distintas en una ventana de {_number(seconds)} segundos. "
         f"Su destino principal fue {alert.target_ip}. Envió {f.syn_count} paquetes SYN con "
         f"una relación SYN/SYN-ACK de {_number(f.syn_ack_ratio)} y {f.pkt_count} paquetes en "
-        f"total, con un tamaño medio de {_number(f.mean_pkt_size)} bytes. Score de anomalía: "
+        f"total, con un tamaño medio de {_number(f.mean_pkt_size)} bytes. {failed}Score de anomalía: "
         f"{alert.anomaly_score:.2f} ({_score_level(alert.anomaly_score, config)})."
     )
 

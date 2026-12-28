@@ -548,6 +548,17 @@ class EscalationTests(OperatorTestCase):
         hosts = self.client.get("/hosts").json()["items"]
         self.assertNotIn("198.51.100.7", [host["ip_address"] for host in hosts])
 
+    def test_failed_connections_are_shown_when_the_sensor_measures_them(self):
+        base = self._alert(source_ip=SOURCE, target_ip=TARGET).features.model_dump()
+        cases = ((SOURCE, 97, {"failed_connections": 97}), (TARGET, None, {}))
+        for source_ip, value, expected in cases:
+            features = base | {"failed_connections": value}
+            alert_id = self._post(source_ip=source_ip, features=features).json()["alert_id"]
+            features = self.client.get(f"/alerts/{alert_id}").json()["features"]
+            shown = {k: v for k, v in features.items() if k == "failed_connections"}
+            self.assertEqual(shown, expected)
+            self.assertIn("syn_count", features)
+
     def test_host_counts_its_open_alerts_as_origin_or_target(self):
         self._post()
         self._processor(model=None).process_next()
