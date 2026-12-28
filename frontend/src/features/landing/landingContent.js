@@ -9,7 +9,7 @@ export const FLOW_STEPS = [
   {
     id: "score",
     title: "Detecta desviaciones",
-    text: "Isolation Forest compara la actividad con la línea base y calcula un puntaje de anomalía entre 0 y 1.",
+    text: "Un modelo entrenado solo con tráfico normal mide cuánto se aleja cada equipo y le asigna un puntaje entre 0 y 1.",
   },
   {
     id: "context",

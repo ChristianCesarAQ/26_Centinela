@@ -61,6 +61,7 @@ export const BAND_BAR_CLASS = {
 export const FEATURE_LABELS = {
   dst_ports_distinct: { label: "Puertos destino distintos" },
   dst_ips_distinct: { label: "IPs destino distintas" },
+  failed_connections: { label: "Conexiones fallidas" },
   syn_count: { label: "Paquetes SYN en 10 s" },
   syn_ack_ratio: { label: "Relación SYN / SYN-ACK" },
   pkt_count: { label: "Paquetes en 10 s" },
