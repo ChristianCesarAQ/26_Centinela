@@ -55,6 +55,7 @@ export function alertDetailFromApi(detail, { hostsById, contextDoc } = {}) {
   return {
     ...base,
     features: detail.features,
+    usual_max: detail.usual_max ?? null,
     reasoning: analysis?.rationale ?? base.reasoning,
     analysis_status: analysis?.status ?? null,
     analysis_errors: analysis?.errors ?? [],

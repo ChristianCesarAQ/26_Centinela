@@ -236,6 +236,11 @@ class FlowTests(AgentTestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, query)
 
+    def test_usual_values_do_not_influence_the_model(self):
+        usual = {"dst_ports_distinct": 4, "dst_ips_distinct": 14, "failed_connections": 0}
+        self.run_alert(alert_payload(usual_max=usual))
+        self.assertNotIn("usual_max", self.model.prompts[0][1])
+
     def test_failed_connections_are_described_only_when_known(self):
         self.run_alert()
         self.assertNotIn("No logró establecer", self.retriever.queries[0])

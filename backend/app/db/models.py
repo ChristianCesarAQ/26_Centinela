@@ -163,6 +163,7 @@ class AlertFeatures(Base):
     syn_ack_ratio: Mapped[float] = mapped_column(Float)
     pkt_count: Mapped[int] = mapped_column(Integer)
     mean_pkt_size: Mapped[float] = mapped_column(Float)
+    usual_max: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     __table_args__ = (
         CheckConstraint(
             "dst_ports_distinct >= 0 AND dst_ips_distinct >= 0 AND syn_count >= 0 "

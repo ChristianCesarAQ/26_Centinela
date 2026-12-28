@@ -7,6 +7,7 @@ import {
   formatScore,
 } from "../../utils/format";
 import { AlertActions } from "./AlertActions";
+import { unusualValues } from "./alertExplanation";
 import {
   DECISION_LABELS,
   FEATURE_LABELS,
@@ -18,6 +19,28 @@ import {
 import { ScoreScale } from "./ScoreScale";
 
 const evidenceClass = "mb-3 rounded-md bg-surface-2 px-3 py-2.5 text-sm";
+
+function UnusualActivity({ features, usualMax }) {
+  const values = unusualValues(features, usualMax);
+  if (values === null) return null;
+  return (
+    <div className={evidenceClass}>
+      <p className="font-semibold">Por qué se alertó</p>
+      {values.length > 0 ? (
+        <ul className="list-disc pl-5">
+          {values.map(({ key, observed, label, usual }) => (
+            <li key={key}>
+              {formatNumber(observed)} {label}; lo habitual es{" "}
+              {usual === 0 ? "0" : `hasta ${formatNumber(usual)}`}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>Ningún valor destaca por separado: lo inusual es su combinación.</p>
+      )}
+    </div>
+  );
+}
 
 export function AlertDetail({
   alert,
@@ -79,6 +102,7 @@ export function AlertDetail({
           <p className="mb-2 text-xs text-muted">
             Actividad iniciada por el origen, hacia todos sus destinos.
           </p>
+          <UnusualActivity features={alert.features} usualMax={alert.usual_max} />
           <dl>
             {Object.entries(alert.features ?? {}).map(([key, value]) => {
               const meta = FEATURE_LABELS[key] ?? { label: key };

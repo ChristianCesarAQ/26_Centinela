@@ -57,6 +57,17 @@ class ScoreTests(unittest.TestCase):
         )
         self.assertEqual([results[0]["score"], results[1]["score"]], [0, 0])
 
+    def test_usual_values_come_from_hosts_with_a_similar_reach(self):
+        browsing, monitoring = (model.usual_max(vector(300, targets, 300)) for targets in (2, 10))
+        self.assertEqual(browsing["failed_connections"], 0)
+        self.assertGreaterEqual(monitoring["failed_connections"], 5)
+        self.assertEqual(browsing["dst_ips_distinct"], monitoring["dst_ips_distinct"])
+
+    def test_usual_values_exist_for_an_unprecedented_reach(self):
+        usual = model.usual_max(vector(1, 5000, 5000))
+        self.assertEqual(set(usual), set(train_model.ATTRIBUTES))
+        self.assertLess(usual["dst_ips_distinct"], 15)
+
     def test_missing_attribute_is_reported(self):
         with self.assertRaisesRegex(ValueError, "failed_connections"):
             model.score_vector({"dst_ports_distinct": 1, "dst_ips_distinct": 1})

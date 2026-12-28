@@ -3,12 +3,19 @@
 from pathlib import Path
 
 import joblib
+import numpy as np
 
 MODEL_PATH = Path(__file__).parent / "models" / "model.pkl"
 
 # Score de una ventana situada justo en el límite de lo normal. Coincide con el mínimo que
 # la política considera relevante (PolicyConfig.medium_score_min en el backend).
 ANOMALY_SCORE = 0.40
+
+# Valores que casi toda la línea base respeta; superarlos es lo que se explica en la alerta.
+USUAL_QUANTILE = 0.95
+# Dos equipos son comparables si uno no contacta más de 1,5 veces los destinos del otro.
+COMPARABLE_RATIO = 1.5
+MIN_COMPARABLE_WINDOWS = 50
 
 _bundle = None
 
@@ -24,7 +31,7 @@ def _load_bundle():
             )
 
         loaded = joblib.load(MODEL_PATH)
-        required = {"model", "attributes", "typical", "limit"}
+        required = {"model", "attributes", "typical", "limit", "baseline"}
         if not isinstance(loaded, dict) or not required <= loaded.keys():
             raise ValueError("El archivo del modelo no contiene el paquete esperado.")
 
@@ -59,3 +66,25 @@ def score_vectors(vectors: list[dict], bundle: dict | None = None) -> list[dict[
 def score_vector(vector: dict) -> dict[str, int | float]:
     """Evalúa una sola ventana; véase ``score_vectors``."""
     return score_vectors([vector])[0]
+
+
+def usual_max(vector: dict) -> dict[str, int]:
+    """Valores máximos habituales con los que comparar una ventana, por atributo.
+
+    Los puertos y las conexiones fallidas dependen de a cuántos equipos se contacta: cinco
+    fallos son corrientes al revisar quince equipos y extraños al usar uno. Por eso se comparan
+    con ventanas de alcance parecido. No reproducen el cálculo del modelo, que valora los
+    atributos en conjunto: una ventana puede ser anómala sin superar ninguno.
+    """
+    bundle = _load_bundle()
+    baseline, attributes = bundle["baseline"], bundle["attributes"]
+    targets = baseline[:, attributes.index("dst_ips_distinct")]
+    observed = vector["dst_ips_distinct"]
+    comparable = baseline[
+        (targets >= observed / COMPARABLE_RATIO) & (targets <= observed * COMPARABLE_RATIO)
+    ]
+    if len(comparable) < MIN_COMPARABLE_WINDOWS:
+        comparable = baseline
+    limits = dict(zip(attributes, np.quantile(comparable, USUAL_QUANTILE, axis=0), strict=True))
+    limits["dst_ips_distinct"] = np.quantile(targets, USUAL_QUANTILE)
+    return {name: int(value) for name, value in limits.items()}

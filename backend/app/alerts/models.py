@@ -34,6 +34,16 @@ class FlowFeatures(BaseModel):
     mean_pkt_size: NonNegativeFloat
 
 
+class UsualMax(BaseModel):
+    """Máximos habituales de la línea base, que explican por qué se alertó."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    dst_ports_distinct: NonNegativeInt
+    dst_ips_distinct: NonNegativeInt
+    failed_connections: NonNegativeInt
+
+
 class AnomalyAlert(BaseModel):
     """Actividad anómala iniciada por ``source_ip``.
 
@@ -52,6 +62,7 @@ class AnomalyAlert(BaseModel):
     window_end: datetime
     features: FlowFeatures
     anomaly_score: Score
+    usual_max: UsualMax | None = None  # ausente en las alertas de un sensor anterior
 
     @field_validator("sensor_id", "source_ip", "target_ip")
     @classmethod

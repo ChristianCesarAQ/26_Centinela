@@ -109,6 +109,14 @@ tráfico: el modelo aprendería esa coincidencia y no el comportamiento del ataq
 mínimo relevante para la política, y se acerca a 1 en los casos extremos. Antes se saturaba cerca
 de 0,71 y no distinguía la gravedad.
 
+**Explicación.** Cada alerta incluye los valores habituales (percentil 95) de los equipos que
+contactan un número parecido de destinos, y el panel destaca los que se superan. No se usa la
+contribución de cada atributo a la verosimilitud porque induce a error: los atributos se valoran en
+conjunto y, en los barridos, señalaba los puertos en lugar de los equipos contactados. De las 141
+alertas de `validation` y `decisions`, 137 superan algún valor habitual, y los 51 barridos
+señalan el número de equipos. En las otras cuatro lo inusual es la combinación, y así se indica.
+El modelo de lenguaje no recibe estos valores, porque la política se ajustó sin ellos.
+
 La CI repite la evaluación en `validation` y falla si el F1 baja de 0,92, si hay más de tres falsas
 alarmas por equipo y hora, o si alguna alcanza el score de aislamiento autónomo.
 

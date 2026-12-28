@@ -49,9 +49,9 @@ class AlertClient:
     def start(self):
         threading.Thread(target=self._run, daemon=True).start()
 
-    def send(self, src_ip, target_ip, vector, score):
+    def send(self, src_ip, target_ip, vector, score, usual=None):
         """Guarda la alerta para su envío, sin interrumpir la captura si no es posible."""
-        payload = self._build_payload(src_ip, target_ip, vector, score)
+        payload = self._build_payload(src_ip, target_ip, vector, score, usual)
         try:
             self._spool.add(payload["alert_id"], json.dumps(payload).encode("utf-8"))
         except SpoolFull:
@@ -70,7 +70,7 @@ class AlertClient:
             self._spool.remove(path)
         return True
 
-    def _build_payload(self, src_ip, target_ip, vector, score):
+    def _build_payload(self, src_ip, target_ip, vector, score, usual):
         window_end = datetime.now(UTC)
         window_start = window_end - timedelta(seconds=WINDOW_SECONDS)
         return {
@@ -91,6 +91,7 @@ class AlertClient:
                 "mean_pkt_size": float(vector["mean_pkt_size"]),
             },
             "anomaly_score": float(score),
+            "usual_max": usual,
         }
 
     def _run(self):

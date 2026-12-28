@@ -88,6 +88,11 @@ Las alertas críticas sin atender encabezan `GET /alerts`.
     "pkt_count": 2140,
     "mean_pkt_size": 58
   },
+  "usual_max": {
+    "dst_ports_distinct": 4,
+    "dst_ips_distinct": 13,
+    "failed_connections": 0
+  },
   "retrieved_context": {
     "text": "Incidente #23: mismo patrón desde este host...",
     "source": { "document_id": "incidente-001", "fragment_index": 0 }
@@ -117,6 +122,9 @@ Las alertas críticas sin atender encabezan `GET /alerts`.
 - `features`: los atributos de la actividad del origen hacia todos sus destinos
   (`sensor/features.py`). `failed_connections` falta en las alertas anteriores a esa métrica.
   La interfaz decide qué etiqueta mostrar para cada clave.
+- `usual_max`: máximos habituales de la línea base entre equipos que contactan un número
+  parecido de destinos. La interfaz destaca los valores que los superan; si ninguno lo hace, lo
+  inusual es la combinación. Es `null` en las alertas anteriores a este campo.
 - `retrieved_context`: `null` si el RAG no encontró nada relevante.
 - `containment_expires_at`: fecha en que la contención se revierte sola (30 min tras
   contener). `null` si no hay contención activa o ya fue confirmada con `/keep`.

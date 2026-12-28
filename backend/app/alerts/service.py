@@ -91,6 +91,7 @@ def load_alert(session: Session, alert_id: UUID) -> AnomalyAlert:
         window_end=alert.window_end,
         features={name: getattr(features, name) for name in FlowFeatures.model_fields},
         anomaly_score=alert.anomaly_score,
+        usual_max=features.usual_max,
     )
 
 

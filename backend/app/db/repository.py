@@ -140,7 +140,13 @@ def save_alert(
     if inserted is None:
         return False
 
-    session.add(AlertFeatures(alert_id=alert.alert_id, **alert.features.model_dump()))
+    session.add(
+        AlertFeatures(
+            alert_id=alert.alert_id,
+            usual_max=alert.usual_max.model_dump() if alert.usual_max else None,
+            **alert.features.model_dump(),
+        )
+    )
     session.add(
         AlertStatusHistory(
             alert_id=alert.alert_id,

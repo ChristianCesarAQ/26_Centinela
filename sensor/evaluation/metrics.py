@@ -19,7 +19,7 @@ class _AlertLog:
         self.window = None
         self.alerts = []
 
-    def send(self, _src_ip, _target, _vector, score):
+    def send(self, _src_ip, _target, _vector, score, _usual):
         self.alerts.append((self.window, score))
 
 
@@ -27,7 +27,12 @@ def alerts_of(windows, results):
     """Alertas que emitiría el sensor, con su lógica real de episodios."""
     log = _AlertLog()
     scores = iter(results)
-    detector = Detector(log, score=lambda _vector: next(scores), clock=lambda: log.window.now)
+    detector = Detector(
+        log,
+        score=lambda _vector: next(scores),
+        clock=lambda: log.window.now,
+        usual=lambda _vector: None,
+    )
     with contextlib.redirect_stdout(io.StringIO()):
         for window in windows:
             log.window = window

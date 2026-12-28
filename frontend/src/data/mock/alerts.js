@@ -27,6 +27,7 @@ export const mockAlerts = [
       pkt_count: 275,
       mean_pkt_size: 60,
     },
+    usual_max: { dst_ports_distinct: 4, dst_ips_distinct: 13, failed_connections: 0 },
     retrieved_context: {
       text: "Política de contención, sección 2: los hosts protegidos nunca se aíslan, aunque la confianza sea alta.",
       source: { document_id: "politica_contencion", fragment_index: 0 },
@@ -59,6 +60,7 @@ export const mockAlerts = [
       pkt_count: 2140,
       mean_pkt_size: 58,
     },
+    usual_max: { dst_ports_distinct: 4, dst_ips_distinct: 13, failed_connections: 0 },
     retrieved_context: {
       text: "Incidente_001 (2026-09-20): un host contactó 152 puertos distintos en 10 s con SYN y sin SYN-ACK. Se confirmó como escaneo con nmap y se aisló 30 minutos en vlan-quarantine.",
       source: { document_id: "Incidente_001", fragment_index: 0 },
@@ -91,6 +93,7 @@ export const mockAlerts = [
       pkt_count: 3020,
       mean_pkt_size: 54,
     },
+    usual_max: { dst_ports_distinct: 4, dst_ips_distinct: 13, failed_connections: 0 },
     retrieved_context: {
       text: "Política de contención, sección 4: con score alto se puede aislar de forma autónoma si el host no está en la lista protegida y no se superó el límite de acciones por hora.",
       source: { document_id: "politica_contencion", fragment_index: 0 },
@@ -123,6 +126,7 @@ export const mockAlerts = [
       pkt_count: 310,
       mean_pkt_size: 420,
     },
+    usual_max: { dst_ports_distinct: 4, dst_ips_distinct: 13, failed_connections: 0 },
     retrieved_context: null,
     reasoning: "Puntaje bajo el umbral de 0,40; se registra sin invocar al LLM.",
     policy_checks: [],
