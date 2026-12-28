@@ -97,6 +97,7 @@ class AlertItem(BaseModel):
 
 class AlertDetail(AlertItem):
     features: dict[str, int | float]
+    usual_max: dict[str, int] | None
     analyses: list[dict[str, object]]
     reviews: list[dict[str, object]]
     actions: list[ActionItem]

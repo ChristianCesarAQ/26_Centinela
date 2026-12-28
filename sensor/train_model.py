@@ -88,6 +88,7 @@ def fit(samples):
         "attributes": list(ATTRIBUTES),
         "typical": float(np.median(likelihood)),
         "limit": float(np.quantile(likelihood, ATYPICAL_FRACTION)),
+        "baseline": np.asarray(samples),
     }
 
 

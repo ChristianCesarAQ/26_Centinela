@@ -80,7 +80,9 @@ def build_user_prompt(
     rag_available: bool,
     config: AgentConfig,
 ) -> str:
-    alert_json = alert.model_dump_json(indent=2, exclude={"alert_id"})
+    # usual_max se muestra a las personas. No se incluye aquí porque la política se ajustó con
+    # la confianza que da el modelo sin ese dato: véase docs/evaluacion.md.
+    alert_json = alert.model_dump_json(indent=2, exclude={"alert_id", "usual_max"})
     if not rag_available:
         context_text = "El RAG no está disponible: no hay incidentes ni políticas para comparar."
     elif not context.documents:

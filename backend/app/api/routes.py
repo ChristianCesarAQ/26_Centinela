@@ -409,6 +409,7 @@ def get_alert(
     return AlertDetail(
         **item.model_dump(),
         features=feature_values,
+        usual_max=features.usual_max if features else None,
         analyses=[
             {
                 "analysis_id": value.analysis_id,

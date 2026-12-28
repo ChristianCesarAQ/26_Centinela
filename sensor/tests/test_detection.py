@@ -13,6 +13,7 @@ ATTACKER = "172.30.0.66"
 VICTIM = "172.30.0.12"
 BYSTANDER = "172.30.0.13"
 ANOMALY = {"prediction": -1, "score": 0.7}
+USUAL = {"dst_ports_distinct": 4}
 NORMAL = {"prediction": 1, "score": 0.4}
 
 
@@ -149,7 +150,12 @@ class DetectorTests(unittest.TestCase):
         patcher = mock.patch("sensor.print", create=True)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.detector = Detector(self, score=lambda vector: self.result, clock=lambda: self.now)
+        self.detector = Detector(
+            self,
+            score=lambda vector: self.result,
+            clock=lambda: self.now,
+            usual=lambda vector: USUAL,
+        )
 
     def send(self, *alert):
         self.sent.append(alert)
@@ -165,7 +171,7 @@ class DetectorTests(unittest.TestCase):
         complete = self._observe(1000, VICTIM)
         self.now += 1
         self._observe(1000, BYSTANDER)
-        self.assertEqual(self.sent, [(ATTACKER, VICTIM, complete, 0.7)])
+        self.assertEqual(self.sent, [(ATTACKER, VICTIM, complete, 0.7, USUAL)])
 
     def test_slow_scan_is_notified_again_with_more_evidence(self):
         for self.now in range(10):  # un puerto nuevo por segundo

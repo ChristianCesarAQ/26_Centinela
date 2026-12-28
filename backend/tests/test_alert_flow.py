@@ -559,6 +559,13 @@ class EscalationTests(OperatorTestCase):
             self.assertEqual(shown, expected)
             self.assertIn("syn_count", features)
 
+    def test_usual_values_reach_the_detail_when_the_sensor_sends_them(self):
+        usual = {"dst_ports_distinct": 4, "dst_ips_distinct": 14, "failed_connections": 0}
+        for source_ip, value in ((SOURCE, usual), (TARGET, None)):
+            alert_id = self._post(source_ip=source_ip, usual_max=value).json()["alert_id"]
+            detail = self.client.get(f"/alerts/{alert_id}").json()
+            self.assertEqual(detail["usual_max"], value)
+
     def test_host_counts_its_open_alerts_as_origin_or_target(self):
         self._post()
         self._processor(model=None).process_next()

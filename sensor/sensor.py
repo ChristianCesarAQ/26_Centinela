@@ -7,7 +7,7 @@ from capture import capture
 from config import CAPTURE_FILTER, INTERFACE
 from episodes import EpisodeTracker
 from features import WINDOW_SECONDS, FlowAggregator
-from model import score_vector
+from model import score_vector, usual_max
 
 SETTLE_SECONDS = 3
 REMINDER_SECONDS = 15 * 60
@@ -23,10 +23,11 @@ class Detector:
     lo que puede aislarse. Sus métricas son las mismas que evaluó el modelo.
     """
 
-    def __init__(self, client, score=score_vector, clock=time.monotonic):
+    def __init__(self, client, score=score_vector, clock=time.monotonic, usual=usual_max):
         self._client = client
         self._score = score
         self._clock = clock
+        self._usual = usual
         self._episodes = EpisodeTracker(
             WINDOW_SECONDS, SETTLE_SECONDS, REMINDER_SECONDS, REACH_GROWTH
         )
@@ -39,7 +40,7 @@ class Detector:
         if not self._episodes.should_alert(src_ip, reach, self._clock()):
             return
         print(f"[{src_ip} -> {main_target}] ANOMALÍA score={result['score']:.4f} {vector}")
-        self._client.send(src_ip, main_target, vector, result["score"])
+        self._client.send(src_ip, main_target, vector, result["score"], self._usual(vector))
 
 
 def main():
