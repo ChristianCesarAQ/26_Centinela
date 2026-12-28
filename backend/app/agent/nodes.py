@@ -166,6 +166,7 @@ class AlertNodes:
             action="quarantine_host",
             host_id=host.name or alert.source_ip,
             anomaly_score=alert.anomaly_score,
+            dst_ports_distinct=alert.features.dst_ports_distinct,
             confidence=confidence,
             ttl_min=assessment.ttl_min if assessment else None,
             reversible=True,

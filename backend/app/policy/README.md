@@ -16,7 +16,7 @@ validación de acción, host, score, TTL y reversibilidad
 tipo de origen: ¿puede aislarse?
         |
         v
-confianza + score + límite horario
+confianza + score + puertos + límite horario
         |
         v
 autonomous / approval_required / log_only / escalated / rejected
@@ -40,7 +40,10 @@ autonomous / approval_required / log_only / escalated / rejected
 - Los hosts protegidos se comparan sin distinguir mayúsculas y minúsculas ni
   espacios externos; una configuración sin hosts protegidos es inválida.
 - Score alto (`>= 0.70`) y confianza alta (`>= 0.85`) permiten una acción
-  autónoma si no se superaron 3 acciones autónomas en la última hora.
+  autónoma si la actividad abarca al menos 15 puertos distintos y no se superaron 3 acciones
+  autónomas en la última hora. Con menos puertos se exige aprobación: un barrido y un equipo de
+  monitorización son casi iguales, y la confianza del modelo no los distingue
+  ([evaluación](../../../docs/evaluacion.md#de-la-alerta-a-la-decisión)).
 - Score y confianza medios (`>= 0.40` y `>= 0.60`) requieren aprobación.
 - Los demás casos se registran sin ejecutar una acción.
 - Si se alcanza el límite horario, una acción autónoma pasa a aprobación.
@@ -63,6 +66,7 @@ ActionProposal(
     action="quarantine_host",
     host_id="client-a",
     anomaly_score=0.91,
+    dst_ports_distinct=121,
     confidence=0.90,
     ttl_min=30,
     reversible=True,

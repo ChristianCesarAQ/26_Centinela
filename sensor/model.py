@@ -33,15 +33,15 @@ def _load_bundle():
     return _bundle
 
 
-def score_vectors(vectors: list[dict]) -> list[dict[str, int | float]]:
+def score_vectors(vectors: list[dict], bundle: dict | None = None) -> list[dict[str, int | float]]:
     """Evalúa ventanas de tráfico, en el mismo orden en que se reciben.
 
     ``prediction`` sigue el convenio de scikit-learn: 1 es normal y -1, anomalía.
     ``score`` está en [0, 1) y crece con la distancia a la actividad normal: vale
     ``ANOMALY_SCORE`` en el límite y se acerca a 1 en los casos extremos. Expresa gravedad,
-    no la probabilidad de un ataque.
+    no la probabilidad de un ataque. ``bundle`` permite evaluar un modelo sin guardarlo.
     """
-    bundle = _load_bundle()
+    bundle = bundle or _load_bundle()
     try:
         values = [[float(vector[name]) for name in bundle["attributes"]] for vector in vectors]
     except KeyError as error:

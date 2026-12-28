@@ -26,7 +26,8 @@ se avisa al administrador con prioridad crítica.
 
 4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA
 - Score alto: se puede aislar de forma autónoma si el host no está en la
-  lista protegida y no se superó el límite de acciones por hora.
+  lista protegida, contactó al menos 15 puertos distintos y no se superó
+  el límite de acciones por hora. Con menos puertos se pide aprobación.
 - Score medio: el sistema propone el aislamiento y espera la aprobación
   de un administrador.
 - Score bajo: solo se registra el evento en la bitácora.
