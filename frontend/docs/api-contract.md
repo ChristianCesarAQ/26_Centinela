@@ -82,6 +82,7 @@ Las alertas críticas sin atender encabezan `GET /alerts`.
   "features": {
     "dst_ports_distinct": 1000,
     "dst_ips_distinct": 1,
+    "failed_connections": 975,
     "syn_count": 2100,
     "syn_ack_ratio": 84,
     "pkt_count": 2140,
@@ -113,8 +114,9 @@ Las alertas críticas sin atender encabezan `GET /alerts`.
   `action_host_id` / `action_host_name`. El frontend adapta esos valores a `host_ref`,
   nombres de host y los campos anteriores.
 - `status`: `"received"` (en cola de análisis) | `"analysis_failed"` | `"pending_approval"` | `"contained"` | `"log_only"` | `"approved"` (autorizada, sin completar) | `"rejected"` | `"reverted"` | `"escalated"` | `"resolved"`.
-- `features`: los 6 atributos de la actividad del origen hacia todos sus destinos
-  (`sensor/features.py`). La interfaz decide qué etiqueta mostrar para cada clave.
+- `features`: los atributos de la actividad del origen hacia todos sus destinos
+  (`sensor/features.py`). `failed_connections` falta en las alertas anteriores a esa métrica.
+  La interfaz decide qué etiqueta mostrar para cada clave.
 - `retrieved_context`: `null` si el RAG no encontró nada relevante.
 - `containment_expires_at`: fecha en que la contención se revierte sola (30 min tras
   contener). `null` si no hay contención activa o ya fue confirmada con `/keep`.

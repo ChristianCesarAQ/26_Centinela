@@ -21,6 +21,7 @@ export const mockAlerts = [
     features: {
       dst_ports_distinct: 240,
       dst_ips_distinct: 3,
+      failed_connections: 238,
       syn_count: 260,
       syn_ack_ratio: 260,
       pkt_count: 275,
@@ -52,6 +53,7 @@ export const mockAlerts = [
     features: {
       dst_ports_distinct: 1000,
       dst_ips_distinct: 1,
+      failed_connections: 975,
       syn_count: 2100,
       syn_ack_ratio: 84,
       pkt_count: 2140,
@@ -83,6 +85,7 @@ export const mockAlerts = [
     features: {
       dst_ports_distinct: 1000,
       dst_ips_distinct: 1,
+      failed_connections: 973,
       syn_count: 3000,
       syn_ack_ratio: 112,
       pkt_count: 3020,
@@ -114,6 +117,7 @@ export const mockAlerts = [
     features: {
       dst_ports_distinct: 9,
       dst_ips_distinct: 2,
+      failed_connections: 3,
       syn_count: 40,
       syn_ack_ratio: 1.4,
       pkt_count: 310,

@@ -9,7 +9,7 @@ import threading
 import time
 from collections import Counter, defaultdict, deque
 
-from scapy.all import ICMP, IP, TCP
+from scapy.all import ICMP, IP, TCP, UDP
 
 WINDOW_SECONDS = 10
 SLIDE_SECONDS = 1
@@ -22,16 +22,19 @@ class FlowWindow:
 
     Solo cuenta lo que el origen inicia. Las respuestas de un equipo escaneado alcanzan
     tantos puertos como el propio escaneo y, si se contaran, harían pasar a la víctima por
-    atacante.
+    atacante. De los demás equipos solo se anota qué conexiones aceptaron, para conocer las
+    fallidas.
     """
 
     def __init__(self):
         self._packets = deque()
+        self._accepted = deque()
+        self._accepted_pairs = Counter()
         self._dst_ports = Counter()
         self._dst_packets = Counter()
+        self._contacted = Counter()
         self._dst_ip_ports = defaultdict(Counter)
         self.syn_count = 0
-        self.synack_count = 0
         self.pkt_count = 0
         self.total_bytes = 0
 
@@ -46,7 +49,7 @@ class FlowWindow:
         dst_ip = packet[IP].dst
         dst_port = None
         is_syn = False
-        is_synack = False
+        initiated = packet.haslayer(ICMP)
 
         if packet.haslayer(TCP):
             flags = packet[TCP].flags
@@ -55,23 +58,33 @@ class FlowWindow:
             if rst:
                 return
             is_syn = bool(syn and not ack)
-            is_synack = bool(syn and ack)
             # Todo paquete posterior al primero lleva ACK. Los que no lo llevan abren una
             # conexión o sondean el puerto (escaneos SYN, FIN, NULL y Xmas).
             if not ack:
                 dst_port = packet[TCP].dport
+                initiated = True
+        elif packet.haslayer(UDP):
+            # UDP no indica quién inicia. Se deduce del puerto: el cliente usa uno efímero,
+            # mayor que el del servicio.
+            initiated = packet[UDP].dport < packet[UDP].sport
 
         # En una captura que solo guarda cabeceras, len() devuelve los bytes conservados.
         packet_size = packet.wirelen or len(packet)
-        self._packets.append((timestamp, packet_size, dst_ip, dst_port, is_syn, is_synack))
+        self._packets.append((timestamp, packet_size, dst_ip, dst_port, is_syn, initiated))
         self.pkt_count += 1
         self.total_bytes += packet_size
         self.syn_count += is_syn
-        self.synack_count += is_synack
         self._dst_packets[dst_ip] += 1
+        if initiated:
+            self._contacted[dst_ip] += 1
         if dst_port is not None:
             self._dst_ports[dst_port] += 1
             self._dst_ip_ports[dst_ip][dst_port] += 1
+
+    def add_accepted(self, dst_ip, dst_port, timestamp):
+        """Anota que ``dst_ip`` aceptó una conexión de este origen."""
+        self._accepted.append((timestamp, dst_ip, dst_port))
+        self._accepted_pairs[dst_ip, dst_port] += 1
 
     def expire_before(self, cutoff):
         """Descuenta los paquetes anteriores a ``cutoff``.
@@ -80,30 +93,41 @@ class FlowWindow:
         puertos y destinos distintos, y conservarlas lo falsearía.
         """
         while self._packets and self._packets[0][0] < cutoff:
-            _, packet_size, dst_ip, dst_port, is_syn, is_synack = self._packets.popleft()
+            _, packet_size, dst_ip, dst_port, is_syn, initiated = self._packets.popleft()
             self.pkt_count -= 1
             self.total_bytes -= packet_size
             self.syn_count -= is_syn
-            self.synack_count -= is_synack
             _discount(self._dst_packets, dst_ip)
+            if initiated:
+                _discount(self._contacted, dst_ip)
             if dst_port is not None:
                 _discount(self._dst_ports, dst_port)
                 _discount(self._dst_ip_ports[dst_ip], dst_port)
                 if not self._dst_ip_ports[dst_ip]:
                     del self._dst_ip_ports[dst_ip]
+        while self._accepted and self._accepted[0][0] < cutoff:
+            _, *pair = self._accepted.popleft()
+            _discount(self._accepted_pairs, tuple(pair))
 
     def to_vector(self):
-        """Devuelve los atributos que evalúa el detector."""
+        """Devuelve los atributos de la ventana.
+
+        El detector usa los que elige ``train_model.py``; el resto da contexto a la alerta.
+        """
         mean_pkt_size = self.total_bytes / self.pkt_count if self.pkt_count else 0.0
 
         # Sin SYN-ACK el cociente no está definido. Se usa el número de SYN, que equivale
         # a suponer una única respuesta y crece con los intentos sin contestar.
-        syn_ack_ratio = (
-            self.syn_count / self.synack_count if self.synack_count else float(self.syn_count)
+        syn_ack_ratio = self.syn_count / max(1, len(self._accepted))
+        failed = sum(
+            (dst_ip, port) not in self._accepted_pairs
+            for dst_ip, ports in self._dst_ip_ports.items()
+            for port in ports
         )
         return {
             "dst_ports_distinct": len(self._dst_ports),
-            "dst_ips_distinct": len(self._dst_packets),
+            "dst_ips_distinct": len(self._contacted),
+            "failed_connections": failed,
             "syn_count": self.syn_count,
             "syn_ack_ratio": round(syn_ack_ratio, 3),
             "pkt_count": self.pkt_count,
@@ -173,6 +197,11 @@ class FlowAggregator:
             timestamp = time.monotonic()
         with self._lock:
             self._windows[src_ip].add_packet(packet, timestamp)
+            if packet.haslayer(TCP) and packet[TCP].flags & 0x12 == 0x12:
+                # Quien recibe el SYN-ACK es quien inició la conexión.
+                initiator = self._windows.get(packet[IP].dst)
+                if initiator is not None:
+                    initiator.add_accepted(src_ip, packet[TCP].sport, timestamp)
 
     def _schedule_flush(self):
         timer = threading.Timer(self.slide_seconds, self._flush)

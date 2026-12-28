@@ -91,7 +91,11 @@ class MetricsTests(unittest.TestCase):
 class ThresholdRuleTests(unittest.TestCase):
     def test_limits_are_the_maximum_of_the_normal_traffic(self):
         def window(ports, targets):
-            return {"dst_ports_distinct": ports, "dst_ips_distinct": targets}
+            return {
+                "dst_ports_distinct": ports,
+                "dst_ips_distinct": targets,
+                "failed_connections": 0,
+            }
 
         detect = threshold_rule([window(3, 1), window(1, 8)])
         vectors = [window(3, 8), window(4, 1), window(1, 9)]

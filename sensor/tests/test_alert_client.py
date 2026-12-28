@@ -14,6 +14,7 @@ from alert_client import AlertClient
 VECTOR = {
     "dst_ports_distinct": 121,
     "dst_ips_distinct": 1,
+    "failed_connections": 121,
     "syn_count": 121,
     "syn_ack_ratio": 121.0,
     "pkt_count": 121,

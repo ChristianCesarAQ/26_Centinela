@@ -4,8 +4,29 @@ Mide si el sensor distingue los ataques del uso legítimo de la red, y lo compar
 simple para comprobar qué aporta el aprendizaje automático.
 
 ```bash
-./scripts/evaluate-detector.sh
+./scripts/evaluate-detector.sh                 # modelo y regla en la partición de validación
+./scripts/evaluate-detector.sh --experiments   # experimentos con los que se eligió el modelo
 ```
+
+## Resultados
+
+Medidos en `test`, una partición que no se utilizó para tomar ninguna decisión:
+
+| Métrica | Modelo inicial | Regla simple | Modelo final |
+|---|---|---|---|
+| Precisión | 0,30 | **1,00** | 0,98 |
+| Recall | 0,68 | 0,72 | **0,94** |
+| F1 | 0,42 | 0,83 | **0,96** |
+| Escaneos rápidos detectados | 16 de 16 | 15 de 16 | 15 de 16 |
+| Escaneos lentos detectados | 9 de 9 | 9 de 9 | 9 de 9 |
+| Barridos detectados | 1 de 15 | 10 de 15 | **15 de 15** |
+| Falsas alarmas por equipo y hora | 40 | **0** | 0,6 |
+| Falsas alarmas con score de aislamiento autónomo | 20 | **0** | **0** |
+
+El modelo final detecta los barridos que escapan a la regla, a cambio de una falsa alarma en un
+equipo de administración. El escaneo rápido no detectado empezó 1,5 segundos antes del final de
+la grabación, y el sensor espera tres para reunir evidencia. Desde que comienza un ataque, la
+alerta tarda unos 4 segundos en los escaneos rápidos y barridos, y 6,5 en los lentos (medianas).
 
 ## Datos
 
@@ -38,41 +59,70 @@ La grabación se reproduce con el código de ventanas y episodios del propio sen
 - **Falsas alarmas:** por equipo y hora, y cuántas alcanzan el score que permite un aislamiento
   autónomo (0,70).
 
-La regla de referencia alerta si un equipo supera el máximo de puertos o de destinos observado en
-`train`. Dispone de la misma información que el modelo: solo tráfico legítimo.
+La regla de referencia alerta si un equipo supera el máximo observado en `train` de cualquiera de
+los atributos del modelo. Dispone de la misma información: solo tráfico legítimo.
 
-## Punto de partida
+## Del modelo inicial al final
 
-Resultados en `validation`:
+El modelo inicial era un Isolation Forest entrenado con un laboratorio casi en silencio. En
+`validation` obtenía un F1 de 0,38, frente a 0,74 de una regla basada en puertos y destinos.
 
-| Métrica | Modelo actual | Regla simple |
-|---|---|---|
-| Precisión | 0,27 | **0,80** |
-| Recall | 0,66 | **0,68** |
-| F1 | 0,38 | **0,74** |
-| Escaneos rápidos detectados | 15 de 15 | 15 de 15 |
-| Escaneos lentos detectados | 9 de 9 | 9 de 9 |
-| Barridos detectados | 2 de 16 | **6 de 16** |
-| Falsas alarmas por equipo y hora | 42 | **4** |
-| Falsas alarmas con score de aislamiento autónomo | 19 | **7** |
+**Atributos.** La evaluación reveló dos errores de cálculo:
 
-**La regla supera al modelo.** El modelo se entrenó con un laboratorio casi en silencio y
-considera anómala cualquier actividad habitual, como una descarga o una copia de seguridad.
-Detecta los escaneos lentos, pero alerta de casi todos los equipos.
+- El número de destinos incluía a quienes recibían una respuesta, de modo que un servidor con
+  muchos clientes parecía un barrido. Ahora cuenta solo los equipos a los que el origen se dirige.
+- La relación SYN/SYN-ACK contaba los SYN-ACK enviados en lugar de los recibidos, y equivalía al
+  número de SYN.
 
-La regla tampoco es suficiente:
+Se añadió el número de **conexiones fallidas**: combinaciones de equipo y puerto que no aceptaron
+la conexión. Es el atributo que más aporta, porque quien explora una red no sabe qué servicios
+existen.
 
-- Seis de sus siete falsas alarmas son servidores que responden a muchos clientes. El número de
-  destinos incluye las respuestas, y debería contar solo las conexiones que inicia el equipo.
-- No distingue un barrido de hasta 17 equipos de las comprobaciones de un administrador.
+**Modelo.** Se comparó en `validation`, con cinco semillas por configuración. Las falsas alarmas
+son por equipo y hora:
 
-Sus alertas no tienen gravedad: todas valen 1, por lo que no puede graduar la respuesta.
+| Experimento | F1 | Rápidos (15) | Lentos (9) | Barridos (16) | Falsas alarmas |
+|---|---|---|---|---|---|
+| Regla: máximo de los tres atributos | 0,79 | 15 | 9 | 6 | 1,2 |
+| Regla: percentil 99 | 0,83 | 15 | 9 | 11 | 4,7 |
+| Isolation Forest, seis atributos originales | 0,30 ± 0,02 | 12,6 | 0 | 0 | 4,2 |
+| Isolation Forest, atributos elegidos | 0,39 ± 0,07 | 13,8 | 2 | 1 | 4,4 |
+| LOF | 0,89 | 15 | 9 | 16 | 6,4 |
+| One-Class SVM | 0,91 | 15 | 9 | 14 | 3,5 |
+| **Mezcla gaussiana, 3 componentes** | **0,97** | 15 | 9 | 16 | 1,4 |
+| Mezcla, sin conexiones fallidas | 0,54 | 15 | 6 | 0 | 0 |
+| Mezcla, sin destinos | 0,84 | 15 | 9 | 1 | 0 |
+| Mezcla, sin puertos | 0,91 | 15 | 9 | 14 | 1,7 |
+| Mezcla, 1 componente | 0,73 | 15 | 9 | 4 | 2,3 |
+| Mezcla, 6 componentes | 0,96 ± 0,01 | 15 | 9 | 14,8 | 0,2 |
+| Mezcla, entrenada con el 70 % de los equipos | 0,96 ± 0,01 | 15 | 9 | 16 | 2,1 |
+
+Con datos realistas, Isolation Forest sigue por debajo de la regla: no extrapola, y puntúa casi
+igual un escaneo de 5000 puertos que el valor más alto que vio al entrenarse. La verosimilitud de
+una mezcla gaussiana sigue bajando al alejarse de lo normal.
+
+Añadir el número o el tamaño de los paquetes elimina las falsas alarmas en `validation`, pero se
+descartó. En las grabaciones los atacantes también navegan y los administradores apenas generan
+tráfico: el modelo aprendería esa coincidencia y no el comportamiento del ataque.
+
+**Score.** Expresa cuánto se aleja la ventana de lo normal: vale 0,40 en el límite, que es el
+mínimo relevante para la política, y se acerca a 1 en los casos extremos. Antes se saturaba cerca
+de 0,71 y no distinguía la gravedad.
+
+La CI repite la evaluación en `validation` y falla si el F1 baja de 0,92, si hay más de tres falsas
+alarmas por equipo y hora, o si alguna alcanza el score de aislamiento autónomo.
 
 ## Límites
 
 - El tráfico es sintético y breve. Los porcentajes sirven para comparar detectores en este
   laboratorio y no predicen el comportamiento en una red real.
-- Con 40 ataques, una diferencia de uno o dos no es concluyente.
+- Con 40 ataques por partición, una diferencia de uno o dos no es concluyente.
+- Las falsas alarmas restantes proceden de equipos de administración que comprueban servicios
+  inexistentes en muchos equipos. Se parecen a un barrido y, en una red real, conviene revisar la
+  línea base de esos equipos.
+- Las tres particiones proceden del mismo generador de tráfico. En otra red hay que capturar una
+  línea base propia con `sensor/collect_baseline.py`; sin ella, estos resultados no son
+  aplicables.
 - La interfaz virtual agrupa segmentos TCP, de modo que los tamaños de paquete superan los de una
   red física.
 - No se evalúan ataques sin exploración, como el uso de credenciales robadas.

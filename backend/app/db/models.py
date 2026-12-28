@@ -158,6 +158,7 @@ class AlertFeatures(Base):
     )
     dst_ports_distinct: Mapped[int] = mapped_column(Integer)
     dst_ips_distinct: Mapped[int] = mapped_column(Integer)
+    failed_connections: Mapped[int | None] = mapped_column(Integer)
     syn_count: Mapped[int] = mapped_column(Integer)
     syn_ack_ratio: Mapped[float] = mapped_column(Float)
     pkt_count: Mapped[int] = mapped_column(Integer)
@@ -168,6 +169,7 @@ class AlertFeatures(Base):
             "AND syn_ack_ratio >= 0 AND pkt_count >= 0 AND mean_pkt_size >= 0",
             name="ck_alert_features_non_negative",
         ),
+        CheckConstraint("failed_connections >= 0", name="ck_alert_features_failed_connections"),
     )
 
 

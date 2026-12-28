@@ -227,6 +227,14 @@ class FlowTests(AgentTestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, query)
 
+    def test_failed_connections_are_described_only_when_known(self):
+        self.run_alert()
+        self.assertNotIn("No logró establecer", self.retriever.queries[0])
+        measured = alert_payload()
+        measured["features"]["failed_connections"] = 119
+        self.run_alert(measured)
+        self.assertIn("No logró establecer 119 conexiones", self.retriever.queries[-1])
+
     def test_model_receives_alert_and_context(self):
         self.run_alert()
         system_prompt, user_prompt = self.model.prompts[0]

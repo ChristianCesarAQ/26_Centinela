@@ -1,6 +1,6 @@
 """Compara los detectores sobre una partición y muestra sus métricas.
 
-Uso: scripts/evaluate-detector.sh [partición] [--json]
+Uso: scripts/evaluate-detector.sh [partición] [--json | --check]
 
 La partición ``test`` se reserva para la medición final: usarla para decidir inflaría los
 resultados.
@@ -8,6 +8,7 @@ resultados.
 
 import argparse
 import json
+import sys
 
 from evaluation import replay
 from evaluation.detectors import DETECTORS
@@ -24,6 +25,24 @@ PROFILE_NAMES = {
     "slow_scan": "escaneo lento",
     "sweep": "barrido de red",
 }
+
+
+# Mínimos que debe conservar el modelo. Dejan margen respecto a lo publicado en
+# docs/evaluacion.md para no fallar por diferencias entre versiones de las librerías.
+MIN_F1 = 0.92
+MAX_FALSE_ALERTS_PER_HOST_HOUR = 3
+
+
+def regressions(metrics):
+    """Incumplimientos que impiden publicar un modelo."""
+    found = []
+    if (metrics["windows"]["f1"] or 0) < MIN_F1:
+        found.append(f"F1 inferior a {MIN_F1}")
+    if metrics["false_alerts"]["per_host_hour"] > MAX_FALSE_ALERTS_PER_HOST_HOUR:
+        found.append(f"más de {MAX_FALSE_ALERTS_PER_HOST_HOUR} falsas alarmas por equipo y hora")
+    if metrics["false_alerts"]["autonomous"]:
+        found.append("tráfico legítimo con score de aislamiento autónomo")
+    return found
 
 
 def _format(value):
@@ -62,6 +81,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("split", nargs="?", default="validation")
     parser.add_argument("--json", action="store_true", help="muestra las métricas en JSON")
+    parser.add_argument("--check", action="store_true", help="falla si el modelo empeora")
     options = parser.parse_args()
 
     training = [window.vector for window in replay.load("train").windows]
@@ -77,6 +97,8 @@ def main():
                 print(f"  criterio: {detect.description}")
     if options.json:
         print(json.dumps(results, indent=2, ensure_ascii=False))
+    if options.check and (found := regressions(results["modelo"])):
+        sys.exit("\nEl modelo no cumple los mínimos: " + "; ".join(found))
 
 
 if __name__ == "__main__":

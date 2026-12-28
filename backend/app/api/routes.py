@@ -15,6 +15,7 @@ from sqlalchemy import and_, case, desc, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from app.alerts.models import FlowFeatures
 from app.alerts.service import retry_analysis
 from app.auth.dependencies import (
     AuthUser,
@@ -398,15 +399,9 @@ def get_alert(
     )
     feature_values = (
         {
-            name: getattr(features, name)
-            for name in (
-                "dst_ports_distinct",
-                "dst_ips_distinct",
-                "syn_count",
-                "syn_ack_ratio",
-                "pkt_count",
-                "mean_pkt_size",
-            )
+            name: value
+            for name in FlowFeatures.model_fields
+            if (value := getattr(features, name)) is not None
         }
         if features
         else {}

@@ -3,10 +3,10 @@
 import unittest
 from unittest import mock
 
-from scapy.all import ICMP, IP, TCP
+from scapy.all import ICMP, IP, TCP, UDP
 
 from episodes import EpisodeTracker
-from features import FlowWindow
+from features import FlowAggregator, FlowWindow
 from sensor import SETTLE_SECONDS, Detector
 
 ATTACKER = "172.30.0.66"
@@ -50,10 +50,18 @@ class FlowWindowTests(unittest.TestCase):
 
     def test_main_target_is_the_scanned_host_and_not_the_busiest(self):
         scan = [packet(ATTACKER, VICTIM, "S", port) for port in range(1, 11)]
-        other = [packet(ATTACKER, BYSTANDER, "A", 443) for _ in range(50)]
+        other = [packet(ATTACKER, BYSTANDER, flags, 443) for flags in ["S"] + ["A"] * 50]
         activity = window(*other, *scan)
         self.assertEqual(activity.main_target(), VICTIM)
         self.assertEqual(activity.to_vector()["dst_ips_distinct"], 2)
+
+    def test_replies_of_a_server_are_not_destinations(self):
+        clients = [f"172.30.0.{number}" for number in range(100, 130)]
+        http = [IP(src=VICTIM, dst=ip) / TCP(sport=80, dport=40000, flags="A") for ip in clients]
+        dns = [IP(src=VICTIM, dst=ip) / UDP(sport=53, dport=40000) for ip in clients]
+        self.assertEqual(window(*http, *dns).to_vector()["dst_ips_distinct"], 0)
+        query = IP(src=ATTACKER, dst=VICTIM) / UDP(sport=40000, dport=53)
+        self.assertEqual(window(query).to_vector()["dst_ips_distinct"], 1)
 
     def test_expired_packets_leave_no_trace(self):
         activity = window(
@@ -70,6 +78,40 @@ class FlowWindowTests(unittest.TestCase):
         self.assertEqual(set(activity.to_vector().values()), {0})
 
 
+class ConnectionOutcomeTests(unittest.TestCase):
+    """Relaciona cada intento de conexión con la respuesta del destino."""
+
+    def setUp(self):
+        self.aggregator = FlowAggregator(on_window_update=None)
+
+    def _exchange(self, port, reply, now=0):
+        self.aggregator.handle_packet(packet(ATTACKER, VICTIM, "S", port), now)
+        if reply:
+            answer = IP(src=VICTIM, dst=ATTACKER) / TCP(sport=port, dport=40000, flags=reply)
+            self.aggregator.handle_packet(answer, now)
+
+    def _vector(self, now):
+        return {ip: vector for ip, vector, _ in self.aggregator.snapshot(now)}[ATTACKER]
+
+    def test_refused_and_unanswered_connections_have_failed(self):
+        for port, reply in ((80, "SA"), (443, "SA"), (22, "RA"), (23, None)):
+            self._exchange(port, reply)
+        vector = self._vector(1)
+        self.assertEqual(vector["failed_connections"], 2)
+        self.assertEqual(vector["syn_ack_ratio"], 2)
+
+    def test_replies_expire_with_their_window(self):
+        self._exchange(80, "SA", now=0)
+        self._exchange(80, None, now=5)
+        self.assertEqual(self._vector(10)["failed_connections"], 0)
+        self.assertEqual(self._vector(11)["failed_connections"], 1)
+
+    def test_accepting_connections_does_not_create_activity(self):
+        answer = IP(src=VICTIM, dst=BYSTANDER) / TCP(sport=80, dport=40000, flags="SA")
+        self.aggregator.handle_packet(answer, 0)
+        self.assertEqual([ip for ip, *_ in self.aggregator.snapshot(1)], [VICTIM])
+
+
 class EpisodeTests(unittest.TestCase):
     def _alerts(self, observations):
         """Instantes en los que se alerta, dadas parejas ``(instante, alcance)``."""
@@ -84,6 +126,9 @@ class EpisodeTests(unittest.TestCase):
 
     def test_growing_attack_is_notified_again(self):
         self.assertEqual(self._alerts([(0, 5), (3, 10), (5, 29), (7, 30), (9, 80)]), [3, 7])
+
+    def test_activity_without_reach_is_not_a_growing_attack(self):
+        self.assertEqual(self._alerts([(now, 0) for now in range(10)]), [3])
 
     def test_long_episode_is_reminded(self):
         self.assertEqual(self._alerts([(now, 5) for now in range(0, 250, 5)]), [5, 105, 205])

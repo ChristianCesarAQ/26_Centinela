@@ -40,6 +40,8 @@ class EpisodeTracker:
         }
         episode = self._episodes.setdefault(src_ip, _Episode(started=now, last_seen=now))
         episode.last_seen = now
+        # Con un alcance nulo, cualquier ventana posterior parecería un crecimiento.
+        reach = max(1, reach)
         if episode.last_alert is None:
             due = now - episode.started >= self._settle_s
         else:

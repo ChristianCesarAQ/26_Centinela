@@ -26,6 +26,8 @@ class FlowFeatures(BaseModel):
 
     dst_ports_distinct: NonNegativeInt
     dst_ips_distinct: NonNegativeInt
+    # Opcional para admitir las alertas que un sensor anterior guardó sin entregar.
+    failed_connections: NonNegativeInt | None = None
     syn_count: NonNegativeInt
     syn_ack_ratio: NonNegativeFloat
     pkt_count: NonNegativeInt

@@ -21,7 +21,8 @@ se avisa al administrador con prioridad crítica.
   syn_count alto y pkt_count alto).
 - Barrido de red: un host contacta muchas IPs distintas (dst_ips_distinct
   alto).
-- Ráfaga de conexiones sin respuesta: syn_ack_ratio muy alto.
+- Ráfaga de conexiones sin respuesta: failed_connections alto, con
+  syn_ack_ratio muy alto.
 
 4. NIVELES DE ACCIÓN SEGÚN EL SCORE DE ANOMALÍA
 - Score alto: se puede aislar de forma autónoma si el host no está en la
