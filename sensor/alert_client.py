@@ -84,6 +84,7 @@ class AlertClient:
             "features": {
                 "dst_ports_distinct": int(vector["dst_ports_distinct"]),
                 "dst_ips_distinct": int(vector["dst_ips_distinct"]),
+                "failed_connections": int(vector["failed_connections"]),
                 "syn_count": int(vector["syn_count"]),
                 "syn_ack_ratio": float(vector["syn_ack_ratio"]),
                 "pkt_count": int(vector["pkt_count"]),

@@ -5,6 +5,7 @@ Todos reciben una lista de ventanas y devuelven, para cada una, el mismo resulta
 """
 
 from model import score_vectors
+from train_model import ATTRIBUTES
 
 
 def current_model(_training):
@@ -13,15 +14,12 @@ def current_model(_training):
 
 
 def threshold_rule(training):
-    """Regla de referencia: más puertos o más destinos que en cualquier ventana normal.
+    """Regla de referencia: supera el máximo normal de algún atributo del modelo.
 
     Dispone de la misma información que el modelo, solo tráfico legítimo, de modo que la
     comparación mide lo que aporta el aprendizaje automático.
     """
-    limits = {
-        name: max(vector[name] for vector in training)
-        for name in ("dst_ports_distinct", "dst_ips_distinct")
-    }
+    limits = {name: max(vector[name] for vector in training) for name in ATTRIBUTES}
 
     def detect(vectors):
         exceeded = [
@@ -36,4 +34,4 @@ def threshold_rule(training):
     return detect
 
 
-DETECTORS = {"modelo actual": current_model, "regla simple": threshold_rule}
+DETECTORS = {"modelo": current_model, "regla simple": threshold_rule}

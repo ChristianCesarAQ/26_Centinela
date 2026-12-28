@@ -89,6 +89,11 @@ jobs:
           cache-to: type=gha,scope=${{ matrix.servicio }},mode=max
       - if: matrix.servicio == 'sensor'
         run: ./scripts/test-sensor.sh centinela-sensor:ci
+      - if: matrix.servicio == 'sensor'
+        name: Calidad mínima del detector
+        run: ./scripts/evaluate-detector.sh --check
+        env:
+          IMAGE: centinela-sensor:ci
 
   compose:
     name: Configuración de Compose
