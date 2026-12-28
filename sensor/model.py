@@ -32,25 +32,29 @@ def _load_bundle():
     return _bundle
 
 
-def score_vector(vector: dict) -> dict[str, int | float]:
-    """Evalúa una ventana de tráfico.
+def score_vectors(vectors: list[dict]) -> list[dict[str, int | float]]:
+    """Evalúa ventanas de tráfico, en el mismo orden en que se reciben.
 
     ``prediction`` sigue el convenio de scikit-learn: 1 es normal y -1, anomalía.
     ``score`` está en [0, 1] y crece con la rareza de la ventana; es una medida relativa a
     la línea base, no la probabilidad de un ataque.
     """
     bundle = _load_bundle()
-    feature_order = bundle["feature_order"]
-
     try:
-        values = [float(vector[name]) for name in feature_order]
+        values = [[float(vector[name]) for name in bundle["feature_order"]] for vector in vectors]
     except KeyError as error:
         raise ValueError(f"Falta la característica {error.args[0]!r} en el vector.") from error
 
     model = bundle["model"]
-    prediction = int(model.predict([values])[0])
     # score_samples devuelve valores negativos, menores cuanto más anómala es la muestra.
-    raw_score = float(model.score_samples([values])[0])
-    score = min(max(-raw_score, 0.0), 1.0)
+    return [
+        {"prediction": int(prediction), "score": min(max(-float(raw_score), 0.0), 1.0)}
+        for prediction, raw_score in zip(
+            model.predict(values), model.score_samples(values), strict=True
+        )
+    ]
 
-    return {"prediction": prediction, "score": score}
+
+def score_vector(vector: dict) -> dict[str, int | float]:
+    """Evalúa una sola ventana; véase ``score_vectors``."""
+    return score_vectors([vector])[0]

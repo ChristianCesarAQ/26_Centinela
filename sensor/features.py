@@ -61,7 +61,8 @@ class FlowWindow:
             if not ack:
                 dst_port = packet[TCP].dport
 
-        packet_size = len(packet)
+        # En una captura que solo guarda cabeceras, len() devuelve los bytes conservados.
+        packet_size = packet.wirelen or len(packet)
         self._packets.append((timestamp, packet_size, dst_ip, dst_port, is_syn, is_synack))
         self.pkt_count += 1
         self.total_bytes += packet_size
@@ -164,11 +165,12 @@ class FlowAggregator:
         if timer is not None:
             timer.cancel()
 
-    def handle_packet(self, packet):
+    def handle_packet(self, packet, timestamp=None):
         if not packet.haslayer(IP):
             return
         src_ip = packet[IP].src
-        timestamp = time.monotonic()
+        if timestamp is None:
+            timestamp = time.monotonic()
         with self._lock:
             self._windows[src_ip].add_packet(packet, timestamp)
 
@@ -181,23 +183,23 @@ class FlowAggregator:
             self._timer = timer
         timer.start()
 
-    def _flush(self):
-        now = time.monotonic()
-        cutoff = now - self.window_seconds
+    def snapshot(self, now):
+        """Devuelve ``(origen, atributos, destino principal)`` de cada ventana activa."""
         updates = []
+        with self._lock:
+            for src_ip, window in list(self._windows.items()):
+                window.expire_before(now - self.window_seconds)
+                if window.pkt_count:
+                    updates.append((src_ip, window.to_vector(), window.main_target()))
+                else:
+                    del self._windows[src_ip]
+        return updates
 
+    def _flush(self):
         try:
-            with self._lock:
-                for src_ip, window in list(self._windows.items()):
-                    window.expire_before(cutoff)
-                    if window.pkt_count:
-                        updates.append((src_ip, window.to_vector(), window.main_target()))
-                    else:
-                        del self._windows[src_ip]
-
             # La notificación se realiza fuera del bloqueo para que la puntuación del
             # modelo no detenga la captura de paquetes.
-            for src_ip, vector, main_target in updates:
+            for src_ip, vector, main_target in self.snapshot(time.monotonic()):
                 self.on_window_update(src_ip, vector, main_target)
         finally:
             # Un error en el receptor no debe interrumpir los ciclos siguientes.

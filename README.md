@@ -25,10 +25,10 @@ en desarrollo.
 | Componente                             | Tecnología                      | Versión                                          |
 | -------------------------------------- | ------------------------------- | ------------------------------------------------ |
 | Orquestación                           | Docker Compose                  | —                                                |
-| Sensor de tráfico                      | Python                          | 3.11-slim                                        |
+| Sensor de tráfico                      | Python                          | 3.14-slim                                        |
 | Captura de paquetes                    | Scapy                           | 2.8.0                                            |
 | Backend / API                          | Python + FastAPI + Uvicorn      | Python 3.11-slim, FastAPI 0.141.1, Uvicorn 0.54.0 |
-| Detección de anomalías (en desarrollo) | scikit-learn (Isolation Forest) | 1.9.1                                            |
+| Detección de anomalías (en desarrollo) | scikit-learn (Isolation Forest) | 1.10.0                                           |
 | Frontend                               | React + Vite + Tailwind CSS     | React 19.2.8, Vite 8.3.0, Tailwind 4.3.3         |
 | Runtime frontend                       | Node.js                         | 22-slim                                          |
 | Generador de ataque                    | nmap sobre kali-rolling         | Nmap 7.99                                       |
@@ -119,6 +119,15 @@ El sensor lo detecta y la alerta aparece en el panel con `attacker` como origen.
 ```bash
 docker compose logs -f sensor
 ```
+
+## Evaluación del detector
+
+```bash
+./scripts/evaluate-detector.sh
+```
+
+Compara el modelo con una regla simple sobre tráfico grabado y etiquetado. El método, los
+resultados y sus límites están en [docs/evaluacion.md](docs/evaluacion.md).
 
 ## Prueba de punta a punta
 
