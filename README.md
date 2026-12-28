@@ -120,14 +120,16 @@ El sensor lo detecta y la alerta aparece en el panel con `attacker` como origen.
 docker compose logs -f sensor
 ```
 
-## Evaluación del detector
+## Evaluación
 
 ```bash
-./scripts/evaluate-detector.sh
+./scripts/evaluate-detector.sh    # ¿distingue los ataques del uso legítimo?
+./scripts/evaluate-decisions.sh   # ¿aísla a quien debe?
 ```
 
-Compara el modelo con una regla simple sobre tráfico grabado y etiquetado. Con `--experiments`
-repite las pruebas con las que se eligió. El método, los resultados y sus límites están en [docs/evaluacion.md](docs/evaluacion.md).
+El primero compara el modelo con una regla simple sobre tráfico grabado y etiquetado. Con `--experiments`
+repite las pruebas con las que se eligió. El segundo mide la decisión final sobre alertas
+etiquetadas, con respuestas guardadas de un modelo de lenguaje real. El método, los resultados y sus límites están en [docs/evaluacion.md](docs/evaluacion.md).
 
 ## Prueba de punta a punta
 

@@ -45,6 +45,10 @@ jobs:
       # se despliegan.
       - name: Migraciones y tests
         run: ./scripts/test-backend.sh centinela-backend:ci
+      - name: Decisiones sobre alertas etiquetadas
+        run: ./scripts/evaluate-decisions.sh --check
+        env:
+          IMAGE: centinela-backend:ci
 
   frontend:
     name: Frontend

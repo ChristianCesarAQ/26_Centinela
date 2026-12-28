@@ -112,6 +112,57 @@ de 0,71 y no distinguía la gravedad.
 La CI repite la evaluación en `validation` y falla si el F1 baja de 0,92, si hay más de tres falsas
 alarmas por equipo y hora, o si alguna alcanza el score de aislamiento autónomo.
 
+## De la alerta a la decisión
+
+Detectar no basta: un aislamiento injusto interrumpe el trabajo de alguien. Esta evaluación mide
+la decisión final con el agente, el RAG, los prompts y la política de producción.
+
+```bash
+./scripts/evaluate-decisions.sh               # compara límites con las respuestas guardadas
+./scripts/evaluate-decisions.sh --collect 3   # vuelve a consultar al modelo; tiene coste
+```
+
+**Datos.** `decisions` es otra grabación, con más equipos de administración, servidores de
+monitorización, escaneos lentos y barridos. El detector solo dio una falsa alarma en ella, por lo
+que los 75 casos legítimos proceden de un detector entrenado sin equipos de administración. Es
+el peor caso: una red cuya línea base está incompleta y falsas alarmas con el score casi al
+máximo. Los 69 ataques usan el detector normal. Cada alerta se consultó tres veces a
+`gpt-6-luna` el 2026-12-27.
+
+**Resultado.** Con los límites iniciales, basados en el score y la confianza, se aislaban sin
+aprobación 67 de las 75 alertas legítimas. Ninguna combinación de límites de confianza lo
+resuelve: con 0,95 todavía caían 21, y los ataques aislados bajaban de 34 a 13. La confianza
+acompaña al score (correlación de 0,67) y añade poca información propia. Por el tráfico, un
+servidor de monitorización y un barrido son casi iguales.
+
+El número de puertos distintos sí los separa. La actividad legítima no pasó de 7, y los escaneos
+rápidos superaron los 100:
+
+| Mínimo de puertos | Legítimas aisladas (75) | Ataques aislados (69) | Ataques a aprobación |
+|---|---|---|---|
+| Ninguno | 67 | 34 | 34 |
+| 8 | 0 | 28 | 41 |
+| **15** | **0** | **17** | **51** |
+| 30 | 0 | 14 | 54 |
+
+Se eligió 15, el doble de lo observado, para dejar margen a redes con comprobaciones más
+amplias. Todos los escaneos rápidos siguen aislándose sin intervención; los barridos y la mayoría
+de los escaneos lentos esperan la aprobación de una persona. En `validation`, que no intervino en
+la elección, ninguna de las 18 falsas alarmas del mismo detector incompleto alcanza el mínimo.
+
+La CI falla si la política vuelve a aislar un caso legítimo o deja de aislar un escaneo rápido.
+
+**Alcance.**
+
+- El límite de tres aislamientos por hora no se aplica en el recuento; en producción acotaría el
+  daño, pero no elegiría a quién aislar.
+- Los ataques y los casos legítimos proceden de detectores distintos, por lo que sus confianzas no
+  son comparables entre sí.
+- Las 75 alertas legítimas pasan a aprobación. Una línea base incompleta sigue generando ruido, y
+  la solución es completarla.
+- Las respuestas se recogieron con la versión anterior de la política en la base de conocimiento.
+  Otro modelo puede dar resultados distintos.
+
 ## Límites
 
 - El tráfico es sintético y breve. Los porcentajes sirven para comparar detectores en este
@@ -123,7 +174,7 @@ alarmas por equipo y hora, o si alguna alcanza el score de aislamiento autónomo
 - Las tres particiones proceden del mismo generador de tráfico. En otra red hay que capturar una
   línea base propia con `sensor/collect_baseline.py`; sin ella, estos resultados no son
   aplicables.
-- Se evalúa si el sensor alerta, no la decisión posterior del agente. La primera alerta de un
+- Las métricas del detector indican si el sensor alerta, no la decisión posterior. La primera alerta de un
   escaneo lento reúne pocos puertos y puede quedar solo registrada; el sensor avisa de nuevo si el
   alcance de la ventana crece un 50 %. En escaneos aún más lentos puede no llegar a crecer tanto, y
   la siguiente alerta espera al recordatorio de 15 minutos.
