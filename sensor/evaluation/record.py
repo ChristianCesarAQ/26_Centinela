@@ -1,6 +1,7 @@
 """Graba tráfico etiquetado entre contenedores para evaluar el detector.
 
 Uso: python3 sensor/evaluation/record.py <partición> --seed N [--duration S]
+         [--legitimate-only | --decisions]
 
 Crea una red propia con servidores, equipos legítimos y equipos comprometidos, y guarda
 en ``data/`` las cabeceras de los paquetes y la actividad de cada equipo. Cada partición
@@ -27,6 +28,9 @@ SUBNET = "172.31.252"
 SERVERS = 3
 LEGITIMATE = {"office": 8, "service": 5, "admin": 4, "download": 3, "backup": 2}
 ATTACKERS = {"fast_scan": 3, "slow_scan": 3, "sweep": 3}
+# Composición para evaluar decisiones: abundan los casos ambiguos y no el tráfico corriente.
+DECISIONS = {"office": 5, "service": 2, "admin": 12, "monitor": 4}
+DECISIONS |= {"fast_scan": 2, "slow_scan": 5, "sweep": 5}
 # Bytes que se conservan de cada paquete: las cabeceras Ethernet, IP y TCP. El contenido no
 # interviene en la detección.
 HEADER_BYTES = 74
@@ -45,10 +49,9 @@ def docker(*arguments, check=True):
     return result.stdout
 
 
-def plan_hosts(seed, with_attacks):
+def plan_hosts(seed, groups):
     """Asigna perfil, dirección y semilla a cada equipo."""
     rng = random.Random(seed)
-    groups = LEGITIMATE | (ATTACKERS if with_attacks else {})
     profiles = [profile for profile, count in groups.items() for _ in range(count)]
     # Direcciones al azar para que el perfil no se deduzca de la IP.
     addresses = rng.sample(range(20, 250), len(profiles))
@@ -124,11 +127,17 @@ def main():
     parser.add_argument("split")
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--duration", type=int, default=240)
-    parser.add_argument("--legitimate-only", action="store_true")
+    composition = parser.add_mutually_exclusive_group()
+    composition.add_argument("--legitimate-only", action="store_true")
+    composition.add_argument("--decisions", action="store_true")
     options = parser.parse_args()
+    if options.decisions:
+        groups = DECISIONS
+    else:
+        groups = LEGITIMATE | ({} if options.legitimate_only else ATTACKERS)
 
     docker("build", "-q", "-t", IMAGE, str(HERE / "lab"))
-    hosts = plan_hosts(options.seed, not options.legitimate_only)
+    hosts = plan_hosts(options.seed, groups)
     DATA.mkdir(exist_ok=True)
     remove_lab()
     with tempfile.TemporaryDirectory() as directory:

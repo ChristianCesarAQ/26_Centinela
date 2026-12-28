@@ -130,6 +130,23 @@ class Host:
                 run("ssh", self.rng.choice(self.servers), commands)
             self.pause(3, 20)
 
+    def monitor(self):
+        """Monitorización: revisa a la vez los mismos servicios en gran parte de la red."""
+        targets = self.rng.sample(self.peers, self.rng.randint(12, min(30, len(self.peers))))
+        ports = self.rng.sample(MONITORED_PORTS, self.rng.randint(1, 4))
+        period = self.rng.uniform(30, 60)
+        while self.active:
+            checks = [
+                threading.Thread(target=run, args=("nc", "-z", "-w", "1", target, str(port)))
+                for target in targets
+                for port in ports
+            ]
+            for check in checks:
+                check.start()
+            for check in checks:
+                check.join()
+            self.pause(period * 0.9, period * 1.1)
+
     def download(self):
         """Descargas grandes."""
         while self.active:
@@ -211,7 +228,7 @@ def serve():
     servers[0].serve_forever()
 
 
-LEGITIMATE = ("office", "service", "admin", "download", "backup")
+LEGITIMATE = ("office", "service", "admin", "monitor", "download", "backup")
 ATTACKS = ("fast_scan", "slow_scan", "sweep")
 
 
