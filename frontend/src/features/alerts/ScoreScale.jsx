@@ -5,11 +5,12 @@ import { getBand } from "../../utils/scoring";
 const BAND_TEXT = {
   log: "solo registro",
   confirm: "requiere confirmación",
-  auto: "contención automática",
+  auto: "admite contención automática",
 };
 
 // Sitúa el score en las bandas de la política. Es orientativo: la decisión considera
-// también la confianza del análisis, la protección del host y el límite horario.
+// también la confianza del análisis, los puertos contactados, la protección del host y el
+// límite horario.
 export function ScoreScale({ score }) {
   const { confirm, auto } = SCORE_THRESHOLDS;
   const position = Math.min(1, Math.max(0, score)) * 100;
@@ -36,10 +37,11 @@ export function ScoreScale({ score }) {
         <span>
           Confirmación: {formatScore(confirm)} a {formatScore(auto)}
         </span>
-        <span>Automática: {formatScore(auto)} o más</span>
+        <span>Admite contención automática: {formatScore(auto)} o más</span>
       </div>
       <p className="mt-1 text-xs text-muted">
-        Score de anomalía del detector; no representa una probabilidad.
+        Score de anomalía del detector; no representa una probabilidad. La decisión depende también
+        de la confianza del análisis y de los puertos contactados.
       </p>
     </div>
   );

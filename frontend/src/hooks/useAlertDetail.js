@@ -3,6 +3,7 @@ import { getAlertDetail } from "../services/alertsService";
 
 const DETAIL_FIELDS = [
   "features",
+  "usual_max",
   "retrieved_context",
   "reasoning",
   "analysis_status",
