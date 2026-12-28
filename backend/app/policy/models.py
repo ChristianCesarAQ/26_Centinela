@@ -23,14 +23,15 @@ class DecisionType(StrEnum):
 class ActionProposal:
     """Solicitud de contención pendiente de evaluar.
 
-    ``host_id`` es el origen de la actividad. ``host_kind`` procede del inventario y
-    ``anomaly_score``, del sensor. El modelo de lenguaje solo aporta la confianza y el TTL; ``confidence`` es
-    None cuando no hubo valoración del modelo.
+    ``host_id`` es el origen de la actividad. ``host_kind`` procede del inventario;
+    ``anomaly_score`` y ``dst_ports_distinct``, del sensor. El modelo de lenguaje solo aporta
+    la confianza y el TTL; ``confidence`` es None cuando no hubo valoración del modelo.
     """
 
     action: str
     host_id: str
     anomaly_score: float
+    dst_ports_distinct: int
     confidence: float | None
     ttl_min: int | None
     reversible: bool
@@ -61,6 +62,9 @@ class PolicyConfig:
     high_confidence_min: float = 0.85
     medium_score_min: float = 0.40
     high_score_min: float = 0.70
+    # Con pocos puertos, un barrido y un equipo de monitorización son casi iguales, y la
+    # confianza del modelo no los distingue: véase docs/evaluacion.md.
+    autonomous_ports_min: int = 15
 
 
 @dataclass(frozen=True)

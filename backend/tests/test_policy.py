@@ -19,6 +19,7 @@ def proposal(**overrides):
         "action": "quarantine_host",
         "host_id": "client-a",
         "anomaly_score": 0.9,
+        "dst_ports_distinct": 121,
         "confidence": 0.9,
         "ttl_min": None,
         "reversible": True,
@@ -36,6 +37,23 @@ class PolicyEngineTests(unittest.TestCase):
         result = self.engine().evaluate(proposal())
         self.assertEqual(result.decision.type, DecisionType.AUTONOMOUS)
         self.assertEqual(result.decision.ttl_min, 30)
+
+    def test_few_ports_require_approval_however_confident_the_model_is(self):
+        for ports, expected in (
+            (14, DecisionType.APPROVAL_REQUIRED),
+            (15, DecisionType.AUTONOMOUS),
+        ):
+            with self.subTest(ports=ports):
+                result = self.engine().evaluate(
+                    proposal(anomaly_score=1.0, confidence=1.0, dst_ports_distinct=ports)
+                )
+                self.assertEqual(result.decision.type, expected)
+
+    def test_invalid_number_of_ports_is_rejected(self):
+        for ports in (-1, 1.5, True, None):
+            with self.subTest(ports=ports):
+                result = self.engine().evaluate(proposal(dst_ports_distinct=ports))
+                self.assertEqual(result.decision.type, DecisionType.REJECTED)
 
     def test_old_evidence_requires_approval(self):
         for minutes, expected in (

@@ -65,8 +65,8 @@ class PolicyEngine:
         3. Un origen ya aislado solo se registra.
         4. Sin valoración del modelo se exige aprobación humana, si el score es suficiente.
         5. Score y confianza altos permiten el aislamiento autónomo, salvo que la evidencia
-           sea antigua o se haya agotado el límite horario; en esos casos se exige
-           aprobación.
+           sea antigua, abarque pocos puertos o se haya agotado el límite horario; en esos
+           casos se exige aprobación.
         6. Score y confianza medios requieren aprobación.
         7. Cualquier otra combinación solo se registra.
         """
@@ -121,6 +121,16 @@ class PolicyEngine:
                 proposal.anomaly_score >= self.config.high_score_min
                 and proposal.confidence >= self.config.high_confidence_min
             ):
+                if proposal.dst_ports_distinct < self.config.autonomous_ports_min:
+                    return self._result(
+                        "Pocos puertos distintos: podría ser administración o monitorización; "
+                        "requiere aprobación de un administrador",
+                        proposal,
+                        now,
+                        len(recent_actions),
+                        DecisionType.APPROVAL_REQUIRED,
+                        ttl,
+                    )
                 max_age = timedelta(minutes=self.config.max_autonomous_age_min)
                 if now - self._aware(proposal.observed_at) > max_age:
                     return self._result(
@@ -183,6 +193,11 @@ class PolicyEngine:
             or self.config.autonomous_action_limit < 0
         ):
             raise ValueError("autonomous_action_limit no puede ser negativo")
+        if (
+            type(self.config.autonomous_ports_min) is not int
+            or self.config.autonomous_ports_min < 0
+        ):
+            raise ValueError("autonomous_ports_min no puede ser negativo")
         if type(self.config.action_window_hours) is not int or self.config.action_window_hours <= 0:
             raise ValueError("action_window_hours debe ser mayor que cero")
         if type(self.config.default_ttl_min) is not int or self.config.default_ttl_min < 1:
@@ -241,6 +256,8 @@ class PolicyEngine:
             0 <= proposal.anomaly_score <= 1
         ):
             return "El score de anomalía debe estar entre 0 y 1"
+        if type(proposal.dst_ports_distinct) is not int or proposal.dst_ports_distinct < 0:
+            return "El número de puertos debe ser un entero no negativo"
         if proposal.confidence is not None and (
             not self._is_finite_number(proposal.confidence) or not 0 <= proposal.confidence <= 1
         ):
