@@ -6,7 +6,7 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from app.agent.evaluate import load_cases, regressions, summarize
+from app.agent.evaluate import load_cases, model_influence, regressions, summarize
 from app.policy import DecisionType, PolicyConfig
 from tests.test_alerts import valid_alert
 
@@ -53,6 +53,14 @@ class DecisionEvaluationTests(unittest.TestCase):
         cases = cases_of(item(ATTACKER, 10, attack=5), item(ATTACKER, 13, attack=5))
         totals = summarize(cases, [[0.2, 0.2], [0.7, 0.9]], PolicyConfig())
         self.assertEqual(totals["attack"], Counter({APPROVAL: 1, AUTONOMOUS: 1}))
+
+    def test_model_influence_counts_only_the_decisions_it_changes(self):
+        cases = cases_of(item(ATTACKER, 10, attack=5), item(ADMIN, 11, ports=3))
+        changes = model_influence(cases, [[0.9, 0.7], [0.9, 0.2]], PolicyConfig())
+        self.assertEqual(
+            changes,
+            Counter({("attack", AUTONOMOUS, APPROVAL): 1, ("legitimate", APPROVAL, LOG): 1}),
+        )
 
     def test_every_legitimate_alert_counts(self):
         cases = cases_of(item(ADMIN, 10), item(ADMIN, 60))
