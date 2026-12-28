@@ -8,7 +8,7 @@ Uso, desde la carpeta backend/:
     python -m app.rag.evaluate
     python -m app.rag.evaluate --min-hit1 0.6
 
-Los resultados de referencia se documentan en app/rag/README.md.
+Los resultados de referencia se documentan en docs/evaluacion.md.
 """
 
 from __future__ import annotations
