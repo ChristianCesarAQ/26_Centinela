@@ -203,6 +203,24 @@ def summarize(
     return totals
 
 
+def model_influence(
+    cases: list[Case], confidences: list[list[float | None]], config: PolicyConfig
+) -> Counter[tuple[str, DecisionType, DecisionType]]:
+    """Cuenta las respuestas que cambian la decisión que tomarían las reglas por sí solas.
+
+    Equivale a fijar la confianza en 1: solo deciden el score y los puertos. Cada clave
+    indica si era un ataque, la decisión de las reglas y la decisión con el modelo.
+    """
+    changes: Counter[tuple[str, DecisionType, DecisionType]] = Counter()
+    for case, values in zip(cases, confidences, strict=True):
+        rules_only = decide(case, 1.0, config)
+        for value in values:
+            decision = decide(case, value, config)
+            if decision != rules_only:
+                changes["attack" if case.attack else "legitimate", rules_only, decision] += 1
+    return changes
+
+
 def regressions(
     cases: list[Case], confidences: list[list[float | None]], config: PolicyConfig
 ) -> list[str]:
@@ -224,14 +242,14 @@ def report(cases: list[Case], confidences: list[list[float | None]]) -> None:
     current = PolicyConfig()
     repeats = len(confidences[0])
 
-    def show(label: str, config: PolicyConfig) -> None:
-        totals = summarize(cases, confidences, config)
+    def show(label: str, config: PolicyConfig, values=confidences) -> None:
+        totals = summarize(cases, values, config)
         cells = (
             totals[kind][outcome] / repeats
             for kind in ("attack", "legitimate")
             for outcome in OUTCOMES
         )
-        mark = "  <- actual" if config == current else ""
+        mark = "  <- actual" if config == current and values is confidences else ""
         print(f"{label:<14}" + "".join(f"{cell:>9.1f}" for cell in cells) + mark)
 
     print(f"{len(cases)} alertas, {repeats} repeticiones. Media por repetición.")
@@ -252,6 +270,18 @@ def report(cases: list[Case], confidences: list[list[float | None]]) -> None:
                 autonomous_ports_min=0,
             )
             show(f"{medium:.2f} / {high:.2f}", config)
+
+    print(f"\nAportación del modelo de lenguaje a la decisión\n{groups}\n{header}")
+    show("con modelo", current)
+    accepted = [[1.0] * repeats for _ in cases]
+    show("solo reglas", current, accepted)
+    show("solo reglas *", dataclasses.replace(current, autonomous_ports_min=0), accepted)
+    print("* sin mínimo de puertos; con modelo equivale a la primera fila de la primera tabla")
+    changes = model_influence(cases, confidences, current)
+    print(f"El modelo cambia {changes.total()} de {len(cases) * repeats} decisiones")
+    for (kind, before, after), count in changes.items():
+        origin = "ataque" if kind == "attack" else "legítimo"
+        print(f"  {origin}: {before.value} -> {after.value}  n={count}")
 
     by_profile: dict[str, list[float]] = defaultdict(list)
     for case, values in zip(cases, confidences, strict=True):

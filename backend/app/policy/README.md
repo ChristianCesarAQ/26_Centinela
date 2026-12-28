@@ -1,68 +1,41 @@
 # Motor de políticas
 
-El motor de políticas es un guardrail determinista. Valida propuestas de
-contención antes de que otro componente pueda ejecutar una acción. No llama a
-Docker, MCP, LangGraph ni a un modelo de lenguaje.
+Decide qué se hace con una propuesta de aislamiento. Es código determinista: no consulta al modelo de
+lenguaje, la red, la base de datos ni Docker. Con los mismos datos devuelve siempre la misma decisión.
 
-## Flujo
+## Reglas
 
-```text
-propuesta estructurada
-        |
-        v
-validación de acción, host, score, TTL y reversibilidad
-        |
-        v
-tipo de origen: ¿puede aislarse?
-        |
-        v
-confianza + score + puertos + límite horario
-        |
-        v
-autonomous / approval_required / log_only / escalated / rejected
-```
+Se aplican en este orden:
 
-## Reglas actuales
+1. **Validez.** Se rechaza una acción distinta de `quarantine_host`, irreversible, con valores fuera
+   de rango o con una duración que no esté entre 1 y 30 minutos.
+2. **Tipo de origen.** Un equipo protegido, sin registrar o externo no se aísla: se escala si el score
+   llega a 0,40. Una confianza baja evita la escalada, salvo en un equipo protegido, porque un modelo
+   equivocado no debe ocultar que un equipo crítico está comprometido.
+3. **Ya aislado.** Si el origen ya está en cuarentena, solo se registra.
+4. **Evidencia.** Decide entre aislar, pedir aprobación o registrar.
 
-- Solo se permite `quarantine_host`.
-- `gateway`, `dns`, `backend` y `sensor` están protegidos y nunca se aíslan, igual
-  que los que marca el inventario.
-- Un origen protegido, ajeno al inventario o externo se escala a una persona si el
-  score es medio o alto. En los dos últimos casos, una confianza baja del modelo
-  basta para solo registrarlo; en un equipo protegido, no.
-- Si el origen ya está aislado, la alerta solo se registra.
-- El score de anomalía y la confianza deben estar entre `0` y `1`.
-- Los valores no numéricos, booleanos y no finitos se rechazan sin lanzar una
-  excepción durante la evaluación.
-- La acción debe ser reversible.
-- El TTL por defecto es de 30 minutos.
-- El TTL explícito debe estar entre 1 y 30 minutos.
-- Los hosts protegidos se comparan sin distinguir mayúsculas y minúsculas ni
-  espacios externos; una configuración sin hosts protegidos es inválida.
-- Score alto (`>= 0.70`) y confianza alta (`>= 0.85`) permiten una acción
-  autónoma si la actividad abarca al menos 15 puertos distintos y no se superaron 3 acciones
-  autónomas en la última hora. Con menos puertos se exige aprobación: un barrido y un equipo de
-  monitorización son casi iguales, y la confianza del modelo no los distingue
-  ([evaluación](../../../docs/evaluacion.md#de-la-alerta-a-la-decisión)).
-- Score y confianza medios (`>= 0.40` y `>= 0.60`) requieren aprobación.
-- Los demás casos se registran sin ejecutar una acción.
-- Si se alcanza el límite horario, una acción autónoma pasa a aprobación.
-- Si la observación tiene más de 15 minutos, una acción autónoma pasa a aprobación.
-- Sin valoración del modelo (`confidence=None`), un score medio o alto requiere
-  aprobación y uno bajo solo se registra; nunca hay acción autónoma.
+| Decisión | Condición |
+|---|---|
+| `autonomous` | Score ≥ 0,70, confianza ≥ 0,85 y al menos 15 puertos distintos |
+| `approval_required` | Score ≥ 0,40 y confianza ≥ 0,60, o sin valoración del modelo |
+| `log_only` | El resto |
+| `escalated` | El origen no puede aislarse y la evidencia merece atención |
+| `rejected` | La propuesta no es válida |
 
-Los umbrales y límites viven en `PolicyConfig` para que puedan cambiarse con
-una decisión explícita del equipo y puedan probarse sin modificar el motor.
-El procesador de alertas calcula el límite desde PostgreSQL con
-`PostgreSQLPolicyEvaluator`, así que lo siguiente solo aplica al usar
-`PolicyEngine` directamente.
-En ese caso el contador vive en la memoria del proceso y solo avanza al llamar a
-`record_autonomous_action()`; evaluar una propuesta no lo consume.
+Una decisión autónoma pasa a requerir aprobación si ya hubo tres en la última hora o si la
+observación tiene más de 15 minutos.
 
-## Contrato de entrada
+El mínimo de 15 puertos existe porque la confianza del modelo no distingue un barrido de un servidor
+de monitorización; véase la
+[evaluación](../../../docs/evaluacion.md#cuánto-tráfico-legítimo-se-aislaría-por-error).
+
+## Uso
 
 ```python
-ActionProposal(
+from app.policy import ActionProposal, PolicyEngine
+
+decision = PolicyEngine().evaluate(ActionProposal(
     action="quarantine_host",
     host_id="client-a",
     anomaly_score=0.91,
@@ -70,33 +43,24 @@ ActionProposal(
     confidence=0.90,
     ttl_min=30,
     reversible=True,
-    host_kind=HostKind.REGISTERED,
     observed_at=datetime.now(UTC),
-)
+))
+decision.decision.type     # autonomous
+decision.decision.reason   # motivo que se muestra en el panel
 ```
 
-## Decisiones
+Los límites están en `PolicyConfig` ([`models.py`](models.py)). Al modificarlos hay que repetir
+`./scripts/evaluate-decisions.sh --check`.
 
-`PolicyDecision.decision.type` puede ser:
+`PolicyEngine` no recuerda las decisiones anteriores entre procesos. En producción,
+`PostgreSQLPolicyEvaluator` obtiene de la base de datos las de la última hora y bloquea la consulta
+para que dos alertas simultáneas no ocupen el mismo cupo.
 
-- `autonomous`: una capa de actuación podría ejecutar la cuarentena.
-- `approval_required`: debe esperar aprobación administrativa.
-- `log_only`: se registra el evento sin aislar.
-- `escalated`: el origen no puede aislarse y debe intervenir una persona.
-- `rejected`: la propuesta viola una regla.
-
-El motor no ejecuta acciones. `app/mcp/actions.py` solo firma un comando si la
-decisión persistida es `autonomous` o la aprobó un administrador, y vuelve a
-comprobar que el host está registrado, no está protegido y no está ya aislado.
-
-`host_kind` procede del inventario (`app/alerts/hosts.py`); el modelo no puede
-influir en él.
+Los equipos protegidos son los marcados en `backend/inventory.json`, además de una lista mínima en
+`PolicyConfig`: basta una de las dos fuentes.
 
 ## Pruebas
 
-```powershell
-docker compose run --rm backend python -m unittest tests.test_policy -v
+```bash
+./scripts/test-backend.sh 26_centinela-backend tests.test_policy
 ```
-
-Las pruebas no descargan modelos ni requieren Docker Engine: solo validan la
-lógica determinista.

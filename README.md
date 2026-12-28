@@ -1,143 +1,130 @@
 # Centinela-IA
 
-Sistema de detección de anomalías de red y contención automatizada asistida por IA. Captura tráfico en tiempo real, puntúa comportamiento anómalo con un modelo entrenado solo con tráfico normal y, en su diseño completo, recupera contexto organizacional vía RAG, razona con un agente orquestado en LangGraph y ejecuta contención mediante un servidor MCP con comandos autenticados (ECDSA) sobre una VLAN de cuarentena.
+**Detects devices that scan an internal network and isolates them for a limited time. AI advises; fixed
+rules decide.**
 
-## Esquema de seguridad (diseño)
+[![CI](https://github.com/ChristianCesarAQ/26_Centinela/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ChristianCesarAQ/26_Centinela/actions/workflows/ci.yml)
 
-El diseño criptográfico usa el patrón híbrido estándar: **ECC (ECDSA, curva
-P-256)** para firmar y autenticar cada comando de contención antes de su
-ejecución (con protección anti-repetición vía timestamp + nonce), y **AES-256-GCM**
-para cifrar en reposo la bitácora de incidentes. La firma y los contratos MCP
-están implementados; la integración final de ejecución y reversión TTL continúa
-en desarrollo.
+[Español](README.es.md) · The interface, the code and the detailed documentation are in Spanish.
 
-## Integrantes
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/panel-oscuro.webp">
+  <img alt="Alert view: what happened, the decision taken, its reasoning and the evidence behind it" src="docs/img/panel-claro.webp">
+</picture>
 
-| Apellidos y nombres            |
-| ------------------------------ |
-| Aguirre Quispe Rosa María      |
-| Aguirre Quispe Christian Cesar |
-| Alviz Mamani Antonela Melani   |
-| Paredes Olanda Emerson Juan    |
+## The problem
 
-## Tecnologías utilizadas
+An attacker who gets into one computer usually explores the network from there to find the next target.
+A perimeter firewall does not see it, because that traffic never leaves. Someone has to notice it, work
+out whether it is an attack or a backup job, and disconnect the device without breaking anything else.
 
-| Componente                             | Tecnología                      | Versión                                          |
-| -------------------------------------- | ------------------------------- | ------------------------------------------------ |
-| Orquestación                           | Docker Compose                  | —                                                |
-| Sensor de tráfico                      | Python                          | 3.14-slim                                        |
-| Captura de paquetes                    | Scapy                           | 2.8.0                                            |
-| Backend / API                          | Python + FastAPI + Uvicorn      | Python 3.11-slim, FastAPI 0.141.1, Uvicorn 0.54.0 |
-| Detección de anomalías (en desarrollo) | scikit-learn (mezcla gaussiana) | 1.10.0                                           |
-| Frontend                               | React + Vite + Tailwind CSS     | React 19.2.8, Vite 8.3.0, Tailwind 4.3.3         |
-| Runtime frontend                       | Node.js                         | 22-slim                                          |
-| Generador de ataque                    | nmap sobre kali-rolling         | Nmap 7.99                                       |
-| Razonamiento (en desarrollo)           | LangGraph + RAG (Chroma)        | LangGraph 1.2.12, ChromaDB 1.5.9, Sentence Transformers 6.1.0, PyTorch 2.14.1+cpu, OpenAI 3.24.0 |
-| Actuación (en desarrollo)              | Servidor MCP + Docker SDK       | MCP 2.3.0, Docker SDK 7.2.0                      |
-| Seguridad (parcialmente implementada)  | ECC (ECDSA P-256) + AES-256-GCM | —                                                |
+Centinela does this in a container lab, from the packet to the quarantine, and records why it made each
+decision.
 
-## Estructura del proyecto
+## What makes it different
 
-```
-Centinela/
-├── backend/ # FastAPI + MCP server + agente LangGraph + RAG (Chroma)
-├── sensor/ # Captura de tráfico (Scapy), detector y su evaluación
-├── attacker/ # Contenedor con nmap para pruebas de ataque
-├── frontend/ # React + Vite + Tailwind (panel de alertas)
-├── docs/ # Documentacion técnica
-├── scripts/ # Instalación y pruebas
-└── docker-compose.yml
+- **The AI cannot act.** The language model returns a rating and an explanation. A deterministic policy
+  engine decides, and the model neither receives tools nor chooses which device is affected.
+  [Why](docs/adr/0001-la-ia-recomienda-las-reglas-deciden.md)
+- **It cannot be turned against its victims.** Only the source of the activity is isolated. Isolating the
+  target would let anyone disconnect a server just by scanning it.
+  [Why](docs/adr/0003-se-aisla-al-origen.md)
+- **Isolation is real, verified and temporary.** The container changes network, the result is read back,
+  and it returns after 30 minutes at most.
+- **It is measured, including what did not work.** The first model was worse than a simple rule and was
+  replaced, and the AI does not improve the decision over rules alone.
+  [Evaluation](docs/evaluacion.md)
+
+## How it works
+
+```mermaid
+flowchart LR
+  S[Sensor<br/>finds unusual activity] -->|alert| G[AI agent<br/>rates and explains]
+  R[(Policies and<br/>past incidents)] --> G
+  G -->|proposal| P{Policy engine<br/>decides}
+  P -->|clear case| Q[Quarantine<br/>30 min at most]
+  P -->|doubt| H[Administrator]
+  H -->|approves| Q
 ```
 
-## Requisitos previos
+The sensor learns only from normal traffic and measures ports, contacted devices and failed connections.
+Details in [arquitectura.md](docs/arquitectura.md).
 
-- Docker Desktop (o Docker Engine) instalado
-- Git
+## Results
 
-## Instalación
+| Question | Result |
+|---|---|
+| Does the detector beat a simple rule? | Yes on network sweeps: 15 of 15 against 10 of 15. Same result on port scans |
+| How much did it improve on the first model? | F1 from 0.42 to 0.96; false alarms from 40 to 0.6 per device-hour |
+| Would legitimate devices be isolated? | 0 of 75 legitimate alerts, down from 67. All 14 fast scans are still isolated automatically |
+| Does the AI improve the decision? | **No.** The same attacks are isolated without it. It adds an explanation for the reviewer |
+| How long does it take? | About 5 seconds from observation to isolation, most of it waiting for the language model |
+
+Measured with synthetic traffic in a lab. The numbers compare alternatives; they do not predict behaviour
+in a real network. Method, limits and commands to repeat it: [evaluacion.md](docs/evaluacion.md).
+
+## Quick start
+
+Requires Git and Docker. On Windows, use WSL or Git Bash.
 
 ```bash
 git clone https://github.com/ChristianCesarAQ/26_Centinela.git && cd 26_Centinela
-./scripts/setup.sh tu-correo@ejemplo.com
+./scripts/setup.sh you@example.com
 docker compose up -d --build
 ```
 
-`setup.sh` crea `.env` con claves aleatorias y genera las claves que firman las órdenes de
-contención, sin modificar lo que ya exista. En Windows debe ejecutarse desde WSL o Git Bash.
-La primera construcción descarga el modelo de embeddings y tarda varios minutos.
+The first build downloads an embedding model and takes several minutes. Then open http://localhost:5173
+with that email and the `BOOTSTRAP_ADMIN_PASSWORD` value from `.env`.
 
-El panel queda disponible en http://localhost:5173. La contraseña inicial es el valor de
-`BOOTSTRAP_ADMIN_PASSWORD` en `.env`.
+Without a language model, every relevant alert waits for your approval. To enable it, set `AGENT_MODEL` and
+`OPENAI_API_KEY` in `.env` and repeat `docker compose up -d`; a compatible local server also works.
+[All options](docs/configuracion.md)
 
-Para que el agente analice las alertas hay que definir en `.env` `AGENT_MODEL` y
-`OPENAI_API_KEY`, y repetir `docker compose up -d`. Sin un modelo, las alertas se registran
-igualmente y esperan la revisión de un administrador. La contención se simula mientras
-`MCP_DRY_RUN` sea `true`. El resto de opciones se describe en
-[docs/configuracion.md](docs/configuracion.md).
+## Try an attack
 
-Al arrancar, el backend valida la configuración y aplica las migraciones pendientes. La
-imagen del sensor entrena el modelo a partir de `sensor/data/baseline.jsonl`.
+1. Containment is simulated by default. To move containers for real, set `MCP_DRY_RUN=false` in `.env` and
+   run `docker compose up -d`.
+2. Scan one lab device from another:
 
-### Desarrollo del panel
+   ```bash
+   docker compose --profile attack up -d --build attacker
+   docker exec -it attacker ./scan.sh client-b
+   ```
 
-```bash
-docker compose -f docker-compose.yml -f compose.dev.yml up -d --build frontend
-```
+3. The alert appears in the panel within seconds, with `attacker` as its source. Open it to see the evidence
+   and the decision, and approve it if it is waiting for you.
+4. Under *Hosts*, `attacker` is in quarantine and `client-b` keeps working. Release it, or wait for the time to
+   expire.
 
-Sustituye el panel compilado por el servidor de desarrollo de Vite, que recarga la página al
-editar `frontend/src`.
+Only scan networks you are authorised to test.
 
-Las IPs de `vlan-corp` son fijas y deben coincidir con `backend/inventory.json`.
-Por eso `docker compose run backend ...` falla con *Address already in use* si
-el servicio `backend` está levantado: detenlo antes o usa `docker compose exec`.
+## From the lab to a real network
 
-Esto levanta:
+Detection and decision do not depend on Docker. The two ends change:
 
-- `backend` en http://localhost:8000 (API)
-- `frontend` en http://localhost:5173 (panel React)
-- `sensor` capturando trafico en la red `vlan-corp`
-- `client-a` y `client-b`, hosts de prueba
+| Piece | In the lab | In a real network |
+|---|---|---|
+| Capture | Docker bridge | Mirror port or TAP |
+| Device identity | Fixed IP | MAC address, switch port or 802.1X |
+| Isolation | Move the container to another network | NAC over RADIUS, switch or EDR |
 
-Verifica que todo esté arriba con:
+This part is design and has not been tested on physical equipment. What would be missing is explained in
+[redes-reales.md](docs/redes-reales.md).
 
-```bash
-docker compose ps
-curl http://localhost:8000/health
-curl http://localhost:8000/health/ready
-```
+## Limitations
 
-## Probar un ataque simulado
+- It is a lab, not a product. It does not replace a firewall, an IDS or an EDR.
+- It only detects network exploration, not stolen credentials or data exfiltration.
+- Very slow scans, under one port per second, may produce a single weak alert.
+- A forged source IP can cause the wrong device to be isolated; the network must prevent it.
+- The backend has access to the Docker socket, which amounts to controlling the host.
+  [Threat model](docs/modelo-amenazas.md)
 
-```bash
-docker compose --profile attack up -d --build attacker
-docker exec -it attacker ./scan.sh client-b
-```
+## Documentation
 
-El sensor lo detecta y la alerta aparece en el panel con `attacker` como origen. Con
-`MCP_DRY_RUN=false`, el equipo aislado es el atacante, no `client-b`. Para seguir la detección:
+[Architecture](docs/arquitectura.md) · [Decisions](docs/adr/README.md) · [Evaluation](docs/evaluacion.md) ·
+[Threat model](docs/modelo-amenazas.md) · [Real networks](docs/redes-reales.md) ·
+[Configuration](docs/configuracion.md)
 
-```bash
-docker compose logs -f sensor
-```
-
-## Evaluación
-
-```bash
-./scripts/evaluate-detector.sh    # ¿distingue los ataques del uso legítimo?
-./scripts/evaluate-decisions.sh   # ¿aísla a quien debe?
-```
-
-El primero compara el modelo con una regla simple sobre tráfico grabado y etiquetado. Con `--experiments`
-repite las pruebas con las que se eligió. El segundo mide la decisión final sobre alertas
-etiquetadas, con respuestas guardadas de un modelo de lenguaje real. El método, los resultados y sus límites están en [docs/evaluacion.md](docs/evaluacion.md).
-
-## Prueba de punta a punta
-
-```bash
-./scripts/test-e2e.sh
-```
-
-Levanta un entorno propio, independiente del laboratorio, y comprueba el recorrido completo con
-aislamiento real: detección, análisis, cuarentena del atacante y liberación automática. También
-verifica que un equipo protegido o externo se escala sin aislarlo y que ninguna alerta se pierde si el modelo de
-lenguaje deja de responder. El modelo es simulado, por lo que no evalúa la calidad del análisis.
+Version 1.0.0 was developed by a team; see the
+[contributors](https://github.com/ChristianCesarAQ/26_Centinela/graphs/contributors).

@@ -29,7 +29,7 @@ class RagConfig:
     collection: str = "conocimiento"
     top_k: int = 3  # máximo de documentos que recibe el agente
     rrf_k: int = 60  # valor habitual de Reciprocal Rank Fusion
-    threshold: float = 0.36  # similitud mínima; calibrada con una muestra reducida (ver README)
+    threshold: float = 0.36  # similitud mínima; calibrada con una muestra reducida
 
     def __post_init__(self) -> None:
         if not isinstance(self.model_name, str) or not self.model_name.strip():
