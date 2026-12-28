@@ -4,6 +4,7 @@ import json
 import unittest
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 from uuid import uuid4
 
 from cryptography.hazmat.primitives import serialization
@@ -35,6 +36,7 @@ from app.db.models import (
 from app.db.repository import (
     InvalidAlertTransition,
     UnknownSensorError,
+    is_contained,
     save_alert,
     transition_alert,
 )
@@ -44,6 +46,7 @@ from app.mcp import (
     CommandSigner,
     DryRunQuarantineExecutor,
     SignedCommandExecutor,
+    close_lost_containments,
     create_signed_action,
     execute_persisted_action,
     keep_action,
@@ -435,6 +438,48 @@ class PersistenceTests(DatabaseTestCase):
         self.assertEqual(action.status, "released")
         self.assertIsNone(action.expires_at)
         self.assertEqual(self.session.get(Alert, alert.alert_id).status, "reverted")
+
+    def test_repeated_release_failure_is_audited_once(self):
+        _, action = self._executed_action()
+        for minutes in (1, 2):
+            release_expired_actions(
+                self.session,
+                FailingQuarantine(),
+                clock=lambda minutes=minutes: action.expires_at + timedelta(minutes=minutes),
+            )
+        self.assertEqual(action.status, "executed")
+        self.assertEqual(self._audited("action_release_failed", action), 1)
+
+    def _audited(self, event_type, action):
+        return self.session.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(
+                AuditEvent.event_type == event_type,
+                AuditEvent.entity_id == str(action.action_id),
+            )
+        )
+
+    def test_lost_containment_is_closed_and_the_host_can_be_isolated_again(self):
+        alert, action = self._executed_action()
+        action.expires_at = None  # mantenida por un administrador
+        host_id = self.session.get(PolicyDecision, action.decision_id).target_host_id
+        self.assertTrue(is_contained(self.session, host_id))
+        executor = Mock(is_isolated=Mock(return_value=False))
+        self.assertEqual(close_lost_containments(self.session, executor), 1)
+        self.assertEqual(action.status, "released")
+        self.assertEqual(self.session.get(Alert, alert.alert_id).status, "reverted")
+        self.assertFalse(is_contained(self.session, host_id))
+        self.assertEqual(self._audited("containment_lost", action), 1)
+        executor.release_host.assert_not_called()
+
+    def test_containment_stays_open_unless_its_loss_is_confirmed(self):
+        _, action = self._executed_action()
+        for inspection in ({"return_value": True}, {"side_effect": ActionExecutionError("caído")}):
+            with self.subTest(inspection):
+                executor = Mock(is_isolated=Mock(**inspection))
+                self.assertEqual(close_lost_containments(self.session, executor), 0)
+                self.assertEqual(action.status, "executed")
 
     def test_history_returns_only_recent_alerts_of_the_same_origin(self):
         def save(source_ip, seconds, ports):

@@ -723,7 +723,7 @@ def release_containment(
     except ActionAuthorizationError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     if execution_error is not None:
-        log.error("No se pudo liberar la acción %s", action_id)
+        log.error("No se pudo liberar la acción %s: %s", action_id, execution_error)
         raise HTTPException(
             status_code=503, detail="No se pudo liberar el host; puede reintentarse"
         ) from execution_error
