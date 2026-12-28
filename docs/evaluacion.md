@@ -123,6 +123,12 @@ alarmas por equipo y hora, o si alguna alcanza el score de aislamiento autónomo
 - Las tres particiones proceden del mismo generador de tráfico. En otra red hay que capturar una
   línea base propia con `sensor/collect_baseline.py`; sin ella, estos resultados no son
   aplicables.
+- Se evalúa si el sensor alerta, no la decisión posterior del agente. La primera alerta de un
+  escaneo lento reúne pocos puertos y puede quedar solo registrada; el sensor avisa de nuevo si el
+  alcance de la ventana crece un 50 %. En escaneos aún más lentos puede no llegar a crecer tanto, y
+  la siguiente alerta espera al recordatorio de 15 minutos.
+- Los resultados de `test` se obtuvieron cuando el sensor repetía la alerta al triplicarse el
+  alcance. Con el criterio actual, los de `validation` no cambian.
 - La interfaz virtual agrupa segmentos TCP, de modo que los tamaños de paquete superan los de una
   red física.
 - No se evalúan ataques sin exploración, como el uso de credenciales robadas.

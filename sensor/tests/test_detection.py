@@ -167,6 +167,11 @@ class DetectorTests(unittest.TestCase):
         self._observe(1000, BYSTANDER)
         self.assertEqual(self.sent, [(ATTACKER, VICTIM, complete, 0.7)])
 
+    def test_slow_scan_is_notified_again_with_more_evidence(self):
+        for self.now in range(10):  # un puerto nuevo por segundo
+            self._observe(self.now + 1, VICTIM)
+        self.assertEqual([alert[2]["dst_ports_distinct"] for alert in self.sent], [4, 7])
+
     def test_normal_traffic_generates_no_alert(self):
         self.result = NORMAL
         for self.now in (0, SETTLE_SECONDS):

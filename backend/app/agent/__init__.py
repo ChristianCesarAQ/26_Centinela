@@ -8,6 +8,7 @@ from .models import (
     ContextDocument,
     HostInfo,
     LLMAssessment,
+    PreviousAlert,
     RetrievedContext,
 )
 from .ports import (
@@ -33,6 +34,7 @@ __all__ = [
     "HostInventory",
     "LLMAssessment",
     "PolicyEvaluator",
+    "PreviousAlert",
     "RetrievedContext",
     "build_graph",
 ]

@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -12,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.agent import AgentDependencies, AlertAgent, RetrievedContext
 from app.agent.adapters import (
+    PerCallAlertHistory,
     PostgreSQLAnalysisRecorder,
     PostgreSQLHostInventory,
     PostgreSQLPolicyEvaluator,
@@ -433,6 +435,31 @@ class PersistenceTests(DatabaseTestCase):
         self.assertEqual(action.status, "released")
         self.assertIsNone(action.expires_at)
         self.assertEqual(self.session.get(Alert, alert.alert_id).status, "reverted")
+
+    def test_history_returns_only_recent_alerts_of_the_same_origin(self):
+        def save(source_ip, seconds, ports):
+            end = FUTURE - timedelta(seconds=seconds)
+            alert = self._alert(
+                source_ip=source_ip,
+                window_start=end - timedelta(seconds=10),
+                observed_at=end,
+                window_end=end,
+            )
+            features = alert.features.model_copy(update={"dst_ports_distinct": ports})
+            alert = alert.model_copy(update={"features": features})
+            save_alert(self.session, alert)
+            return alert
+
+        for source_ip, seconds, ports in (
+            ("172.31.9.5", 2 * 3600, 1),
+            ("172.31.9.5", 60, 2),
+            ("172.31.9.5", 6, 4),
+            ("172.31.9.6", 5, 99),
+        ):
+            save(source_ip, seconds, ports)
+        current = save("172.31.9.5", 0, 9)
+        history = PerCallAlertHistory(lambda: nullcontext(self.session)).previous(current)
+        self.assertEqual([item.dst_ports_distinct for item in history], [4, 2])
 
     def test_alert_status_transition_is_recorded(self):
         alert = self._alert()

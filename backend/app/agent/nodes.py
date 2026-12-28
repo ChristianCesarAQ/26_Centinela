@@ -28,6 +28,7 @@ from .models import (
     AnalysisStatus,
     HostInfo,
     LLMAssessment,
+    PreviousAlert,
     RetrievedContext,
 )
 from .ports import AgentDependencies
@@ -101,20 +102,33 @@ class AlertNodes:
                 "errors": ["Modelo de lenguaje no configurado; se aplicaron solo las reglas"],
             }
         alert, context = state["alert"], state["context"]
+        previous, errors = self._previous_alerts(alert)
         user_prompt = build_user_prompt(
-            alert, state["host"], context, state["rag_available"], self.config
+            alert, state["host"], previous, context, state["rag_available"], self.config
         )
         try:
             raw = self.deps.model.complete(self.system_prompt, user_prompt)
         except Exception as error:
             log.warning("El modelo falló para %s: %s", alert.alert_id, type(error).__name__)
-            return _failed(f"El modelo no respondió ({type(error).__name__})")
+            return _failed(f"El modelo no respondió ({type(error).__name__})", *errors)
         try:
             assessment = self.parse_assessment(raw, context)
         except InvalidAssessment as error:
             log.warning("Respuesta inválida del modelo para %s: %s", alert.alert_id, error)
-            return _failed(f"Respuesta inválida del modelo: {error}")
-        return {"assessment": assessment}
+            return _failed(f"Respuesta inválida del modelo: {error}", *errors)
+        return {"assessment": assessment, "errors": errors}
+
+    def _previous_alerts(
+        self, alert: AnomalyAlert
+    ) -> tuple[tuple[PreviousAlert, ...] | None, list[str]]:
+        """Consulta el historial del origen; si falla, el análisis continúa sin él."""
+        if self.deps.history is None:
+            return None, []
+        try:
+            return self.deps.history.previous(alert), []
+        except Exception as error:
+            log.warning("Historial no disponible para %s: %s", alert.alert_id, type(error).__name__)
+            return None, [f"Historial de alertas no disponible ({type(error).__name__})"]
 
     def parse_assessment(self, raw: object, context: RetrievedContext) -> LLMAssessment:
         """Valida la respuesta y comprueba que los precedentes citados existen.
@@ -273,5 +287,5 @@ def _invalid_input(reason: str) -> dict:
     }
 
 
-def _failed(reason: str, **values) -> dict:
-    return {"status": AnalysisStatus.FAILED, "errors": [reason], **values}
+def _failed(reason: str, *earlier: str, **values) -> dict:
+    return {"status": AnalysisStatus.FAILED, "errors": [*earlier, reason], **values}
