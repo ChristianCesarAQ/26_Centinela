@@ -9,6 +9,42 @@ function lastSeenLabel(value) {
   return formatRelativeTime(value);
 }
 
+function HostActions({ host, onRelease, onKeep, busyAction, canRelease, canKeep }) {
+  if (!canRelease && !canKeep) {
+    return <span className="text-xs text-muted">Requiere administrador</span>;
+  }
+  const busy = busyAction !== null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {canKeep && (
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            if (window.confirm(`¿Mantener la contención de ${host.name} sin vencimiento?`)) {
+              onKeep(host.id);
+            }
+          }}
+        >
+          {busyAction === "keep" ? "Guardando…" : "Mantener"}
+        </Button>
+      )}
+      {canRelease && (
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            if (window.confirm(`¿Liberar de cuarentena a ${host.name}?`)) onRelease(host.id);
+          }}
+          className="border-danger/40 text-danger hover:bg-danger-soft"
+        >
+          {busyAction === "release" ? "Liberando…" : "Liberar"}
+        </Button>
+      )}
+    </span>
+  );
+}
+
 export function HostList({
   hosts,
   onRelease,
@@ -21,14 +57,9 @@ export function HostList({
   return (
     <section aria-labelledby="host-list-title">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <p className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-accent">
-            Inventario
-          </p>
-          <h2 id="host-list-title" className="text-base font-semibold">
-            Equipos de la red
-          </h2>
-        </div>
+        <h2 id="host-list-title" className="text-base font-semibold">
+          Equipos de la red
+        </h2>
         <span className="text-xs text-muted">Actualización automática cada 10 s</span>
       </div>
       <Card className="overflow-hidden border border-line">
@@ -40,29 +71,39 @@ export function HostList({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse text-left">
+            <table className="w-full border-collapse text-left">
               <thead className="bg-surface-2">
-                <tr className="text-xs uppercase tracking-wide text-muted">
-                  <th scope="col" className="px-4 py-3 font-medium">Host</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Dirección IP</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Alertas activas</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Estado</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Última actividad</th>
-                  <th scope="col" className="px-4 py-3 text-right font-medium">Acciones</th>
+                <tr className="text-xs text-muted">
+                  <th scope="col" className="px-3 py-3 font-medium md:px-4">Host</th>
+                  <th scope="col" className="hidden px-4 py-3 font-medium lg:table-cell">Dirección IP</th>
+                  <th scope="col" className="px-3 py-3 font-medium md:px-4">Alertas<span className="hidden lg:inline"> activas</span></th>
+                  <th scope="col" className="px-3 py-3 font-medium md:px-4">Estado</th>
+                  <th scope="col" className="hidden px-4 py-3 font-medium lg:table-cell">Última actividad</th>
+                  <th scope="col" className="hidden px-4 py-3 text-right font-medium lg:table-cell">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {hosts.map((host) => {
                   const quarantined = host.status === "quarantined";
                   const protectedHost = host.protected || host.status === "protected";
-                  const busy = busyId === host.id;
+                  // Se colocan bajo el estado cuando no hay ancho para una columna propia.
+                  const actions = quarantined && (
+                    <HostActions
+                      host={host}
+                      onRelease={onRelease}
+                      onKeep={onKeep}
+                      busyAction={busyId === host.id ? busyAction : null}
+                      canRelease={canRelease}
+                      canKeep={canKeep}
+                    />
+                  );
 
                   return (
                     <tr key={host.id} className="transition hover:bg-surface-2/70">
-                      <th scope="row" className="px-4 py-3.5 font-medium">
+                      <th scope="row" className="px-3 py-3.5 font-medium md:px-4">
                         <span className="flex items-center gap-2.5">
                           <span
-                            className={`grid size-8 place-items-center rounded-lg ${
+                            className={`hidden size-8 place-items-center rounded-lg md:grid ${
                               quarantined ? "bg-danger-soft text-danger" : "bg-accent/10 text-accent"
                             }`}
                           >
@@ -70,6 +111,9 @@ export function HostList({
                           </span>
                           <span>
                             <span className="block">{host.name}</span>
+                            <span className="block font-mono text-xs font-normal text-muted lg:hidden">
+                              {host.ip}
+                            </span>
                             {host.registered === false && (
                               <span className="mt-0.5 block text-xs font-normal text-muted">
                                 No registrado
@@ -78,63 +122,30 @@ export function HostList({
                           </span>
                         </span>
                       </th>
-                      <td className="px-4 py-3.5 font-mono text-[13px] text-muted">{host.ip}</td>
-                      <td className="px-4 py-3.5">
+                      <td className="hidden px-4 py-3.5 font-mono text-[13px] text-muted lg:table-cell">{host.ip}</td>
+                      <td className="px-3 py-3.5 md:px-4">
                         {host.activeAlerts > 0 ? (
                           <Chip tone="warn">{host.activeAlerts}</Chip>
                         ) : (
                           <span className="text-sm text-muted">0</span>
                         )}
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-3 py-3.5 md:px-4">
                         {quarantined ? (
-                          <Chip tone="danger">En cuarentena</Chip>
+                          <Chip tone="danger">
+                            {host.containmentSimulated ? "Cuarentena simulada" : "En cuarentena"}
+                          </Chip>
                         ) : protectedHost ? (
                           <Chip tone="muted">Protegido</Chip>
                         ) : (
                           <Chip tone="ok">Operativo</Chip>
                         )}
+                        {quarantined && <div className="mt-2 lg:hidden">{actions}</div>}
                       </td>
-                      <td className="px-4 py-3.5 text-sm text-muted">
+                      <td className="hidden px-4 py-3.5 text-sm text-muted lg:table-cell">
                         {lastSeenLabel(host.lastSeen)}
                       </td>
-                      <td className="px-4 py-3.5 text-right">
-                        {quarantined && (canRelease || canKeep) ? (
-                          <span className="inline-flex items-center gap-2">
-                            {canKeep && (
-                              <Button
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => {
-                                  if (window.confirm(`¿Mantener la contención de ${host.name} sin vencimiento?`)) {
-                                    onKeep(host.id);
-                                  }
-                                }}
-                              >
-                                {busy && busyAction === "keep" ? "Guardando…" : "Mantener"}
-                              </Button>
-                            )}
-                            {canRelease && (
-                              <Button
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => {
-                                  if (window.confirm(`¿Liberar de cuarentena a ${host.name}?`)) {
-                                    onRelease(host.id);
-                                  }
-                                }}
-                                className="border border-danger/40 text-danger hover:bg-danger-soft"
-                              >
-                                {busy && busyAction === "release" ? "Liberando…" : "Liberar"}
-                              </Button>
-                            )}
-                          </span>
-                        ) : quarantined ? (
-                          <span className="text-xs text-muted">Requiere administrador</span>
-                        ) : (
-                          <span className="text-xs text-muted">—</span>
-                        )}
-                      </td>
+                      <td className="hidden px-4 py-3.5 text-right lg:table-cell">{actions}</td>
                     </tr>
                   );
                 })}

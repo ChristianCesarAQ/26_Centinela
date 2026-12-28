@@ -6,7 +6,7 @@ export function ContainmentCountdown({ expiresAt }) {
   if (secondsLeft === null) return null;
 
   return (
-    <span className="text-[13.5px] text-muted md:ml-auto">
+    <span className="text-[13.5px] text-muted">
       {secondsLeft > 0 ? (
         <>
           Reversión automática en{" "}

@@ -18,6 +18,7 @@ test("getHosts maps backend fields and follows pagination", async () => {
     is_protected: hostId === 15,
     is_registered: hostId !== 15,
     active_alerts: hostId === 14 ? 2 : 0,
+    containment_simulated: hostId === 14 ? false : null,
     last_seen: "2026-11-14T20:00:00Z",
   });
   globalThis.fetch = async (url) => {
@@ -54,6 +55,7 @@ test("getHosts maps backend fields and follows pagination", async () => {
     name: "workstation-14",
     ip: "10.0.0.14",
     status: "quarantined",
+    containmentSimulated: false,
     protected: false,
     registered: true,
     activeAlerts: 2,

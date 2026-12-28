@@ -95,8 +95,8 @@ export function HostsPage() {
       )}
       {hosts.length > 0 && (
         <>
-          <section aria-label="Resumen de hosts" className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <MetricCard label="Hosts inventariados" value={counts.total} icon={DesktopTower} tone="accent" />
+          <section aria-label="Resumen de hosts" className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <MetricCard label="Inventariados" value={counts.total} icon={DesktopTower} tone="accent" />
             <MetricCard label="Operativos" value={counts.normal} icon={CheckCircle} tone="ok" />
             <MetricCard label="En cuarentena" value={counts.quarantined} icon={ShieldWarning} tone="danger" />
             <MetricCard label="Protegidos" value={counts.protected} icon={ShieldCheck} tone="warn" />
@@ -115,7 +115,7 @@ export function HostsPage() {
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Buscar host o dirección IP"
-                  className="h-10 w-full rounded-lg border border-line bg-bg pl-10 pr-3 text-sm outline-none transition placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/20"
+                  className="h-10 w-full rounded-lg border border-line bg-bg pl-10 pr-3 text-sm outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/20"
                 />
               </label>
               <FilterSelect label="Estado" value={status} onChange={setStatus}>
@@ -133,7 +133,7 @@ export function HostsPage() {
                 type="button"
                 onClick={clearFilters}
                 disabled={!hasFilters}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 max-sm:disabled:hidden"
               >
                 <X size={16} aria-hidden="true" />
                 Limpiar
@@ -169,14 +169,14 @@ const metricTones = {
 
 function MetricCard({ label, value, icon: Icon, tone }) {
   return (
-    <article className="rounded-xl border border-line bg-surface px-4 py-3.5">
+    <article className="rounded-xl border border-line bg-surface px-3.5 py-3">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-medium text-muted">{label}</p>
         <span className={`grid size-8 place-items-center rounded-lg ${metricTones[tone]}`}>
           <Icon size={18} weight="duotone" aria-hidden="true" />
         </span>
       </div>
-      <p className="mt-2 font-mono text-3xl font-medium leading-none tracking-tight">{value}</p>
+      <p className="mt-1 text-2xl leading-none font-semibold">{value}</p>
     </article>
   );
 }
@@ -184,7 +184,7 @@ function MetricCard({ label, value, icon: Icon, tone }) {
 function FilterSelect({ label, value, onChange, children }) {
   const id = `host-filter-${label.toLocaleLowerCase()}`;
   return (
-    <label htmlFor={id} className="flex h-10 items-center gap-2 rounded-lg border border-line bg-bg px-3">
+    <label htmlFor={id} className="flex h-10 items-center gap-2 rounded-lg border border-line bg-bg px-3 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
       <span className="shrink-0 text-xs text-muted">{label}</span>
       <select
         id={id}

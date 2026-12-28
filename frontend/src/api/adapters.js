@@ -7,6 +7,7 @@ export function hostFromApi(item) {
     name: item.hostname || item.ip_address,
     ip: item.ip_address,
     status: quarantined ? "quarantined" : item.status,
+    containmentSimulated: item.containment_simulated ?? null,
     protected: item.is_protected,
     registered: item.is_registered,
     activeAlerts: item.active_alerts,
@@ -45,6 +46,7 @@ export function alertFromApi(item, { hostsById = new Map(), actionsByAlert = new
     retrieved_context: null,
     action_id: action?.action_id ?? null,
     containment_expires_at: action?.expires_at ?? null,
+    containment_simulated: action?.simulated ?? null,
   };
 }
 
@@ -69,6 +71,7 @@ export function alertDetailFromApi(detail, { hostsById, contextDoc } = {}) {
       : null,
     action_id: action?.action_id ?? null,
     containment_expires_at: action?.expires_at ?? null,
+    containment_simulated: action?.simulated ?? null,
     history: detail.history,
     reviews: detail.reviews,
     audit_events: detail.audit_events,

@@ -21,6 +21,7 @@ export const mockHosts = [
     ip: "172.18.0.6",
     segments: ["vlan-quarantine"],
     status: "quarantined",
+    containmentSimulated: true,
     last_score: 0.91,
     whitelisted: false,
   },

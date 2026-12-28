@@ -83,6 +83,7 @@ export const mockAlerts = [
     priority: "normal",
     score: 0.91,
     status: "contained",
+    containment_simulated: true,
     detected_at: minutesAgo(14),
     features: {
       dst_ports_distinct: 1000,
