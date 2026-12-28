@@ -21,3 +21,5 @@ export const SEGMENTS = {
 export const USE_MOCK = import.meta.env?.VITE_USE_MOCK === "true";
 export const USE_MOCK_ALERTS = USE_MOCK;
 export const USE_MOCK_HOSTS = USE_MOCK;
+
+export const REPOSITORY_URL = "https://github.com/ChristianCesarAQ/26_Centinela";

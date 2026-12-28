@@ -9,7 +9,7 @@ import { KnowledgePage } from "./features/knowledge/KnowledgePage";
 import { LandingPage } from "./features/landing/LandingPage";
 
 function AlertsRoute() {
-  const { alertsState: s } = useOutletContext();
+  const { alertsState: s, simulatedMode } = useOutletContext();
   return (
     <AlertsPage
       alerts={s.alerts}
@@ -18,6 +18,7 @@ function AlertsRoute() {
       actionError={s.actionError}
       busyId={s.busyId}
       unreadError={s.unreadError}
+      simulatedMode={simulatedMode}
       onApprove={s.approve}
       onReject={s.reject}
       onKeep={s.keep}
@@ -39,7 +40,7 @@ function App() {
 
       <Route element={<ProtectedRoute />}>
         <Route path="/panel" element={<PanelLayout />}>
-          <Route index element={<Navigate to="hosts" replace />} />
+          <Route index element={<Navigate to="alerts" replace />} />
           <Route path="hosts" element={<HostsPage />} />
           <Route path="alerts" element={<AlertsRoute />} />
           <Route path="knowledge" element={<KnowledgePage />} />

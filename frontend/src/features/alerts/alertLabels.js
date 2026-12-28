@@ -18,6 +18,14 @@ export function statusInfo(status) {
   return ALERT_STATUS[status] ?? { label: status, tone: "muted" };
 }
 
+// Una contención simulada no aísla el equipo, y su estado debe reflejarlo.
+export function alertStatusInfo(alert) {
+  const info = statusInfo(alert.status);
+  return alert.status === "contained" && alert.containment_simulated
+    ? { ...info, label: `${info.label} (simulada)` }
+    : info;
+}
+
 export const DECISION_LABELS = {
   autonomous: "Contención autónoma",
   approval_required: "Requiere aprobación",

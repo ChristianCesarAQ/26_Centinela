@@ -3,6 +3,7 @@ import { useAuth } from "../../auth/useAuth";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { Chip } from "../../components/ui/Chip";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useKnowledge } from "../../hooks/useKnowledge";
 
 export function KnowledgePage() {
@@ -81,13 +82,11 @@ export function KnowledgePage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">Base de conocimiento</h1>
-          <p className="text-sm text-muted">
-            Runbooks, políticas y guías de respuesta usadas por el agente RAG.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <PageHeader
+          title="Base de conocimiento"
+          description="Políticas e incidentes anteriores que consulta el agente al analizar una alerta."
+        />
 
         {isAdmin && (
           <div className="flex flex-wrap gap-2">
@@ -107,7 +106,7 @@ export function KnowledgePage() {
             </Button>
           </div>
         )}
-      </header>
+      </div>
 
       {kb.error && (
         <div className="rounded-md border border-danger/40 bg-danger-soft/40 px-3.5 py-2.5 text-sm text-danger">
@@ -128,10 +127,9 @@ export function KnowledgePage() {
       )}
 
       <div className="grid gap-4 md:grid-cols-[320px_1fr]">
-        {/* Listado de documentos */}
         <Card className="overflow-hidden self-start">
           {kb.loading ? (
-            <div className="p-4 text-sm text-muted">Cargando documentos...</div>
+            <div className="p-4 text-sm text-muted">Cargando documentos…</div>
           ) : kb.documents.length === 0 ? (
             <div className="p-4 text-sm text-muted">
               No hay documentos en la base de conocimiento.
@@ -145,7 +143,7 @@ export function KnowledgePage() {
                   type="button"
                   onClick={() => handleSelect(doc.id)}
                   aria-current={selected ? "true" : undefined}
-                  className="block w-full cursor-pointer border-b border-bg px-3.5 py-3 text-left last:border-b-0 hover:bg-surface-2 aria-[current=true]:bg-accent-soft aria-[current=true]:shadow-[inset_3px_0_0_var(--accent)]"
+                  className="block w-full cursor-pointer border-b border-bg px-3.5 py-3 text-left last:border-b-0 hover:bg-surface-2 aria-[current=true]:bg-accent-soft"
                 >
                   <div className="font-medium">{doc.title || doc.id}</div>
                   <div className="mt-0.5 font-mono text-xs text-muted">{doc.id}</div>
@@ -161,7 +159,6 @@ export function KnowledgePage() {
           )}
         </Card>
 
-        {/* Detalle o formulario, según el modo */}
         <Card className="p-4">
           {mode === "create" || mode === "edit" ? (
             <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -187,7 +184,7 @@ export function KnowledgePage() {
                     placeholder="ej. runbook-escaneo-puertos"
                     value={draftId}
                     onChange={(e) => setDraftId(e.target.value)}
-                    className="w-full rounded-md border border-bg bg-surface px-3 py-2 font-mono text-sm"
+                    className="w-full rounded-md border border-line bg-surface px-3 py-2 font-mono text-sm"
                   />
                 </div>
               )}
@@ -203,7 +200,7 @@ export function KnowledgePage() {
                   placeholder="# Título del documento&#10;&#10;Escribe aquí el procedimiento o política..."
                   value={draftText}
                   onChange={(e) => setDraftText(e.target.value)}
-                  className="w-full rounded-md border border-bg bg-surface p-3 font-mono text-sm leading-relaxed"
+                  className="w-full rounded-md border border-line bg-surface p-3 font-mono text-sm leading-relaxed"
                 />
               </div>
 
@@ -217,13 +214,13 @@ export function KnowledgePage() {
                   Cancelar
                 </Button>
                 <Button type="submit" size="sm" disabled={kb.busy}>
-                  {kb.busy ? "Guardando..." : "Guardar documento"}
+                  {kb.busy ? "Guardando…" : "Guardar documento"}
                 </Button>
               </div>
             </form>
           ) : kb.loadingDetail ? (
             <div className="py-8 text-center text-sm text-muted">
-              Cargando contenido del documento...
+              Cargando contenido del documento…
             </div>
           ) : kb.selectedDoc ? (
             <div className="space-y-3.5">
@@ -234,9 +231,9 @@ export function KnowledgePage() {
                   </h2>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
                     <span className="font-mono">{kb.selectedDoc.id}</span>
-                    {kb.selectedDoc.date && <span>• {kb.selectedDoc.date}</span>}
-                    <span>• {kb.selectedDoc.characters} caracteres</span>
-                    <span>• {kb.selectedDoc.fragments} fragmentos</span>
+                    {kb.selectedDoc.date && <span>· {kb.selectedDoc.date}</span>}
+                    <span>· {kb.selectedDoc.characters} caracteres</span>
+                    <span>· {kb.selectedDoc.fragments} fragmentos</span>
                   </div>
                 </div>
 

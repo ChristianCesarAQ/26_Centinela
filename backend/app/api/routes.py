@@ -23,6 +23,7 @@ from app.auth.dependencies import (
     require_csrf,
     require_user,
 )
+from app.config import ContainmentSettings
 from app.db.database import get_engine
 from app.db.models import (
     Action,
@@ -49,6 +50,7 @@ from app.mcp import (
     SignedCommandExecutor,
     create_signed_action,
     execute_persisted_action,
+    is_simulated,
     keep_action,
     quarantine_executor_from_env,
     release_action,
@@ -62,6 +64,7 @@ from .schemas import (
     AlertStatus,
     AlertStatusResponse,
     AuditItem,
+    ContainmentMode,
     DecisionItem,
     HostDetail,
     HostItem,
@@ -168,7 +171,20 @@ def _action_item(session: Session, action: Action) -> ActionItem:
         ttl_min=ttl,
         expires_at=expires,
         result=action.result,
+        simulated=is_simulated(action),
     )
+
+
+def _host_state(host: Host, containments: list[Action]) -> dict:
+    """Estado del host y, si está en cuarentena, si el aislamiento es simulado."""
+    if host.is_protected:
+        return {"status": "protected"}
+    if not containments:
+        return {"status": "normal"}
+    return {
+        "status": "quarantine",
+        "containment_simulated": all(is_simulated(action) for action in containments),
+    }
 
 
 def _audit_item(event: AuditEvent) -> AuditItem:
@@ -211,19 +227,14 @@ def list_hosts(
             )
             or 0
         )
-        contained = (
-            session.scalar(
-                select(func.count())
-                .select_from(Action)
-                .join(PolicyDecision, PolicyDecision.decision_id == Action.decision_id)
-                .where(
-                    PolicyDecision.target_host_id == host.host_id,
-                    Action.status == "executed",
-                )
+        containments = session.scalars(
+            select(Action)
+            .join(PolicyDecision, PolicyDecision.decision_id == Action.decision_id)
+            .where(
+                PolicyDecision.target_host_id == host.host_id,
+                Action.status == "executed",
             )
-            or 0
-        )
-        status = "protected" if host.is_protected else "quarantine" if contained else "normal"
+        ).all()
         items.append(
             HostItem(
                 host_id=host.host_id,
@@ -231,9 +242,9 @@ def list_hosts(
                 hostname=host.hostname,
                 is_protected=host.is_protected,
                 is_registered=host.is_registered,
-                status=status,
                 active_alerts=active,
                 last_seen=host.last_seen,
+                **_host_state(host, containments),
             )
         )
     return _page(page, page_size, total, items)
@@ -254,17 +265,16 @@ def get_host(host_id: int, session: Session = Depends(get_session)):
         .order_by(desc(Action.requested_at))
         .limit(100)
     ).all()
-    contained = any(action.status == "executed" for action in actions)
-    status = "protected" if host.is_protected else "quarantine" if contained else "normal"
+    containments = [action for action in actions if action.status == "executed"]
     return HostDetail(
         host_id=host.host_id,
         ip_address=str(host.ip_address),
         hostname=host.hostname,
         is_protected=host.is_protected,
         is_registered=host.is_registered,
-        status=status,
         active_alerts=sum(alert.status in OPEN_STATUSES for alert in alerts),
         last_seen=host.last_seen,
+        **_host_state(host, containments),
         alerts=[_alert_item(session, alert) for alert in alerts],
         actions=[_action_item(session, action) for action in actions],
     )
@@ -653,6 +663,12 @@ def retry_alert_analysis(
             status_code=409, detail="La alerta no tiene un análisis fallido"
         ) from error
     return AlertStatusResponse(alert_id=reception.alert_id, alert_status=reception.status)
+
+
+@router.get("/containment", response_model=ContainmentMode)
+def containment_mode():
+    """Informa de si las próximas contenciones cambiarán la red o solo se simularán."""
+    return ContainmentMode(simulated=ContainmentSettings().dry_run)
 
 
 @router.get("/actions", response_model=PageResponse)

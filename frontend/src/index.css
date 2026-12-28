@@ -6,11 +6,11 @@
   --surface: #ffffff;
   --surface-2: #eaf0f3;
   --ink: #162631;
-  --muted: #5b6d79;
+  --muted: #566773;
   --line: #d7e0e5;
-  --accent: #087c9d;
+  --accent: #066c89;
   --accent-soft: #d9eef4;
-  --warn: #98630a;
+  --warn: #875707;
   --warn-soft: #f7ebd1;
   --danger: #a33e3a;
   --danger-soft: #f5e1df;
@@ -85,6 +85,11 @@ body {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   font-family: "IBM Plex Sans", sans-serif;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--surface);
 }
 
 @media (prefers-reduced-motion: no-preference) {

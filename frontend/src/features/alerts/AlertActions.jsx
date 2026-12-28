@@ -4,7 +4,7 @@ import { formatCountdown } from "../../utils/format";
 import { ContainmentCountdown } from "./ContainmentCountdown";
 
 const busyClass = "disabled:cursor-wait disabled:opacity-50";
-const rowClass = "mt-5 flex flex-wrap items-center gap-2.5 border-t border-line pt-4";
+const rowClass = "mt-4 flex flex-wrap items-center gap-2.5";
 
 export function AlertActions({
   alert,
@@ -31,7 +31,7 @@ export function AlertActions({
         <Button disabled={busy} className={busyClass} onClick={() => onReject(alert.id)}>
           Rechazar
         </Button>
-        <span className="text-[13.5px] text-muted md:ml-auto">
+        <span className="text-[13.5px] text-muted">
           Si se aprueba, se revierte sola en{" "}
           <b className="font-mono text-warn">
             {formatCountdown(
@@ -58,7 +58,7 @@ export function AlertActions({
         <Button disabled={busy} className={busyClass} onClick={() => onReject(alert.id)}>
           Descartar
         </Button>
-        <span className="text-[13.5px] text-muted md:ml-auto">
+        <span className="text-[13.5px] text-muted">
           El aislamiento está autorizado, pero no se ha completado
         </span>
       </div>
@@ -101,7 +101,7 @@ export function AlertActions({
         {hasAutoRevert ? (
           <ContainmentCountdown expiresAt={alert.containment_expires_at} />
         ) : (
-          <span className="text-[13.5px] text-muted md:ml-auto">
+          <span className="text-[13.5px] text-muted">
             Contención confirmada, sin reversión automática
           </span>
         )}
@@ -120,7 +120,7 @@ export function AlertActions({
         >
           Reintentar análisis
         </Button>
-        <span className="text-[13.5px] text-muted md:ml-auto">
+        <span className="text-[13.5px] text-muted">
           Se agotaron los intentos automáticos
         </span>
       </div>

@@ -103,6 +103,7 @@ export async function approveAlert(id, { csrfToken } = {}) {
     alert.containment_expires_at = new Date(
       Date.now() + CONTAINMENT_TTL_SECONDS * 1000,
     ).toISOString();
+    alert.containment_simulated = true;
     setMockHostStatus(alert.host_id, "quarantined");
     return structuredClone(alert);
   }
@@ -129,6 +130,7 @@ export async function containAlert(id, { csrfToken } = {}) {
     const alert = findAlert(id);
     requireStatus(alert, "approved");
     alert.status = "contained";
+    alert.containment_simulated = true;
     return structuredClone(alert);
   }
   await apiClient.alerts.contain(id, csrfToken);

@@ -30,6 +30,7 @@
 | POST | `/alerts/{id}/retry` | Repite un análisis fallido (administrador; requiere CSRF) | `202`, `{"alert_id", "alert_status"}` |
 | POST | `/alerts/{id}/keep` | Confirma una contención y cancela la reversión automática | `Alert` |
 | POST | `/alerts/{id}/revert` | Revierte la contención ahora | `Alert` |
+| GET | `/containment` | Modo de las próximas contenciones | `{"simulated": boolean}` |
 | GET | `/knowledge/documents` | Documentos que consulta el agente (solo lectura) | `KnowledgeDocument[]` |
 | GET | `/audit-log` | Bitácora encadenada | `AuditLog` |
 
@@ -129,6 +130,10 @@ Las alertas críticas sin atender encabezan `GET /alerts`.
 - `containment_expires_at`: fecha en que la contención se revierte sola (30 min tras
   contener). `null` si no hay contención activa o ya fue confirmada con `/keep`.
   El frontend calcula la cuenta regresiva con esta fecha, no con un contador propio.
+
+- `containment_simulated`: si la contención activa solo se simuló. Conserva el modo con el que
+  se ejecutó, aunque la configuración cambie después. En la API es `simulated` en cada acción
+  y `containment_simulated` en cada host en cuarentena; es `null` si no llegó a ejecutarse.
 
 ### KnowledgeDocument
 

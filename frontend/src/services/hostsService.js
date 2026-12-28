@@ -77,6 +77,7 @@ export function setMockHostStatus(hostId, status) {
       ? {
           ...host,
           status,
+          containmentSimulated: status === "quarantined" ? true : null,
           segments: status === "quarantined" ? [SEGMENTS.quarantine] : [SEGMENTS.corp],
         }
       : host,

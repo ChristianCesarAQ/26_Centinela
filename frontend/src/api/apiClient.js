@@ -219,6 +219,9 @@ export const apiClient = {
         requireCsrf: true,
       }),
   },
+  containment: {
+    mode: () => request("/containment"),
+  },
   auditEvents: {
     list: (options) =>
       request("/audit-events", { query: paginationQuery(options) }),

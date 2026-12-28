@@ -398,6 +398,13 @@ def _audit_release_failure_once(session: Session, action: Action) -> None:
         )
 
 
+def is_simulated(action: Action) -> bool | None:
+    """Indica si la acción se ejecutó en modo simulado; ``None`` si no llegó a ejecutarse."""
+    if action.executed_at is None:
+        return None
+    return _container_id(action.result) is None
+
+
 def _container_id(result: str | None) -> str | None:
     """Recupera el contenedor aislado a partir del resultado de la ejecución.
 

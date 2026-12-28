@@ -1,62 +1,75 @@
-// Textos de la portada. Solo deben describir capacidades implementadas.
+// Textos de la portada. Solo deben describir capacidades implementadas, y las cifras deben
+// coincidir con PolicyConfig (backend/app/policy/models.py) y con docs/evaluacion.md.
 
 export const FLOW_STEPS = [
   {
-    id: "observe",
-    title: "Observa la actividad",
-    text: "El sensor resume la actividad de red de cada equipo: puertos, destinos, paquetes SYN y tamaño medio.",
+    title: "Medir",
+    text: "El sensor resume cada segundo la actividad de cada equipo: puertos, destinos y conexiones fallidas.",
   },
   {
-    id: "score",
-    title: "Detecta desviaciones",
-    text: "Un modelo entrenado solo con tráfico normal mide cuánto se aleja cada equipo y le asigna un puntaje entre 0 y 1.",
+    title: "Detectar",
+    text: "Un modelo entrenado solo con tráfico normal puntúa entre 0 y 1 cuánto se aleja esa actividad de lo habitual.",
   },
   {
-    id: "context",
-    title: "Añade contexto",
-    text: "El agente consulta las políticas e incidentes previos de la organización antes de formular una respuesta.",
+    title: "Analizar",
+    text: "Un agente con un modelo de lenguaje compara la alerta con las políticas y los incidentes anteriores.",
   },
   {
-    id: "decide",
-    title: "Aplica las políticas",
-    text: "Un motor determinista valida cada acción. La lista blanca y los límites configurados no se pueden omitir.",
+    title: "Decidir",
+    text: "Un motor de reglas fijas, y no el modelo de lenguaje, elige la respuesta.",
   },
   {
-    id: "contain",
-    title: "Contiene y deja registro",
-    text: "Si se autoriza, el equipo pasa a cuarentena mediante comandos firmados. La contención vence y queda auditada.",
+    title: "Contener",
+    text: "El equipo de origen pasa a una red de cuarentena y vuelve a la suya al vencer el plazo.",
   },
 ];
 
-export const SECURITY_POINTS = [
+export const RESPONSES = [
   {
-    id: "signed",
-    title: "Integridad de las acciones",
-    text: "Los comandos de contención se firman con ECDSA e incluyen marca de tiempo y nonce para limitar falsificaciones y repeticiones.",
+    id: "auto",
+    title: "Aísla sin esperar",
+    text: "Score de 0,70 o más, confianza del análisis de 0,85 o más y al menos 15 puertos distintos. Tres por hora como máximo.",
   },
   {
-    id: "guardrails",
-    title: "Políticas independientes de la IA",
-    text: "Un motor determinista valida la lista blanca y el límite de acciones por hora antes de ejecutar una acción.",
+    id: "confirm",
+    title: "Pide aprobación",
+    text: "Score de 0,40 o más cuando falta alguna de esas condiciones. Decide un administrador.",
   },
   {
-    id: "ttl",
-    title: "Contención con vencimiento",
-    text: "La contención se revierte automáticamente, salvo que un administrador la confirme.",
+    id: "escalate",
+    title: "Avisa y no aísla",
+    text: "El origen es un equipo protegido, sin registrar o externo. La alerta queda con prioridad para una persona.",
   },
   {
-    id: "access",
-    title: "Acceso protegido",
-    text: "Autenticación con Argon2id, cookies HttpOnly, protección CSRF y permisos diferenciados para administración y análisis.",
+    id: "log",
+    title: "Solo registra",
+    text: "Score menor de 0,40 o análisis con una confianza menor de 0,60.",
+  },
+];
+
+export const SAFEGUARDS = [
+  {
+    title: "Simulada por defecto",
+    text: "La contención no cambia la red hasta que se configura de forma explícita, y el panel siempre indica el modo.",
   },
   {
-    id: "audit",
-    title: "Registro auditable",
-    text: "Cada revisión y cada acción quedan asociadas al usuario que las realizó.",
+    title: "Reversible",
+    text: "Vence a los 30 minutos como máximo, salvo que un administrador la mantenga.",
   },
   {
-    id: "knowledge",
-    title: "Contexto de tu organización",
-    text: "El agente consulta las políticas y los incidentes propios de la organización para aportar contexto a sus propuestas.",
+    title: "Órdenes firmadas",
+    text: "Cada orden se firma con ECDSA e incluye fecha y un identificador de un solo uso, para rechazar copias y falsificaciones.",
   },
+  {
+    title: "Con registro",
+    text: "La bitácora guarda cada alerta, decisión y contención, y quién la revisó.",
+  },
+];
+
+export const RESULTS = [
+  { label: "Escaneos rápidos detectados", value: "15 de 16" },
+  { label: "Escaneos lentos detectados", value: "9 de 9" },
+  { label: "Barridos de red detectados", value: "15 de 15" },
+  { label: "Falsas alarmas por equipo y hora", value: "0,6" },
+  { label: "Alertas legítimas aisladas sin aprobación", value: "0 de 75" },
 ];

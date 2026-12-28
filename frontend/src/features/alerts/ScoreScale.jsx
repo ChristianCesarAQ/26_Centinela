@@ -16,7 +16,7 @@ export function ScoreScale({ score }) {
   const position = Math.min(1, Math.max(0, score)) * 100;
 
   return (
-    <div className="my-4">
+    <div className="mt-3">
       <div
         role="img"
         aria-label={`Puntaje ${formatScore(score)}: ${BAND_TEXT[getBand(score)]}`}
@@ -40,8 +40,8 @@ export function ScoreScale({ score }) {
         <span>Admite contención automática: {formatScore(auto)} o más</span>
       </div>
       <p className="mt-1 text-xs text-muted">
-        Score de anomalía del detector; no representa una probabilidad. La decisión depende también
-        de la confianza del análisis y de los puertos contactados.
+        No representa una probabilidad. La decisión depende también de la confianza del análisis y
+        de los puertos contactados.
       </p>
     </div>
   );

@@ -60,7 +60,10 @@ test("un host protegido sin hostname se muestra por su IP", () => {
 
 test("la alerta toma el nombre del host y la expiración de su acción", () => {
   const actionsByAlert = new Map([
-    [apiAlert.alert_id, { action_id: 14, expires_at: "2026-11-14T10:30:00Z" }],
+    [
+      apiAlert.alert_id,
+      { action_id: 14, expires_at: "2026-11-14T10:30:00Z", simulated: true },
+    ],
   ]);
   const alert = alertFromApi(apiAlert, { hostsById, actionsByAlert });
   assert.equal(alert.id, apiAlert.alert_id);
@@ -70,6 +73,7 @@ test("la alerta toma el nombre del host y la expiración de su acción", () => {
   assert.equal(alert.is_read, true);
   assert.equal(alert.action_id, 14);
   assert.equal(alert.containment_expires_at, "2026-11-14T10:30:00Z");
+  assert.equal(alert.containment_simulated, true);
   assert.equal(alert.features, null);
 });
 
