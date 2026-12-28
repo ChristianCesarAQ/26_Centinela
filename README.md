@@ -1,6 +1,6 @@
 # Centinela-IA
 
-Sistema de detección de anomalías de red y contención automatizada asistida por IA. Captura tráfico en tiempo real, puntúa comportamiento anómalo con Isolation Forest y, en su diseño completo, recupera contexto organizacional vía RAG, razona con un agente orquestado en LangGraph y ejecuta contención mediante un servidor MCP con comandos autenticados (ECDSA) sobre una VLAN de cuarentena.
+Sistema de detección de anomalías de red y contención automatizada asistida por IA. Captura tráfico en tiempo real, puntúa comportamiento anómalo con un modelo entrenado solo con tráfico normal y, en su diseño completo, recupera contexto organizacional vía RAG, razona con un agente orquestado en LangGraph y ejecuta contención mediante un servidor MCP con comandos autenticados (ECDSA) sobre una VLAN de cuarentena.
 
 ## Esquema de seguridad (diseño)
 
@@ -28,7 +28,7 @@ en desarrollo.
 | Sensor de tráfico                      | Python                          | 3.14-slim                                        |
 | Captura de paquetes                    | Scapy                           | 2.8.0                                            |
 | Backend / API                          | Python + FastAPI + Uvicorn      | Python 3.11-slim, FastAPI 0.141.1, Uvicorn 0.54.0 |
-| Detección de anomalías (en desarrollo) | scikit-learn (Isolation Forest) | 1.10.0                                           |
+| Detección de anomalías (en desarrollo) | scikit-learn (mezcla gaussiana) | 1.10.0                                           |
 | Frontend                               | React + Vite + Tailwind CSS     | React 19.2.8, Vite 8.3.0, Tailwind 4.3.3         |
 | Runtime frontend                       | Node.js                         | 22-slim                                          |
 | Generador de ataque                    | nmap sobre kali-rolling         | Nmap 7.99                                       |
@@ -41,7 +41,7 @@ en desarrollo.
 ```
 Centinela/
 ├── backend/ # FastAPI + MCP server + agente LangGraph + RAG (Chroma)
-├── sensor/ # Captura de trafico (scapy) + Isolation Forest
+├── sensor/ # Captura de tráfico (Scapy), detector y su evaluación
 ├── attacker/ # Contenedor con nmap para pruebas de ataque
 ├── frontend/ # React + Vite + Tailwind (panel de alertas)
 ├── docs/ # Documentacion técnica
@@ -76,7 +76,7 @@ igualmente y esperan la revisión de un administrador. La contención se simula 
 [docs/configuracion.md](docs/configuracion.md).
 
 Al arrancar, el backend valida la configuración y aplica las migraciones pendientes. La
-imagen del sensor entrena el modelo Isolation Forest a partir de `sensor/data/baseline.jsonl`.
+imagen del sensor entrena el modelo a partir de `sensor/data/baseline.jsonl`.
 
 ### Desarrollo del panel
 
@@ -126,8 +126,8 @@ docker compose logs -f sensor
 ./scripts/evaluate-detector.sh
 ```
 
-Compara el modelo con una regla simple sobre tráfico grabado y etiquetado. El método, los
-resultados y sus límites están en [docs/evaluacion.md](docs/evaluacion.md).
+Compara el modelo con una regla simple sobre tráfico grabado y etiquetado. Con `--experiments`
+repite las pruebas con las que se eligió. El método, los resultados y sus límites están en [docs/evaluacion.md](docs/evaluacion.md).
 
 ## Prueba de punta a punta
 
