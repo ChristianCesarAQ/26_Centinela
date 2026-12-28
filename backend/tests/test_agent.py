@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -23,6 +23,7 @@ from app.agent import (
     AnalysisStatus,
     ContextDocument,
     HostInfo,
+    PreviousAlert,
     RetrievedContext,
 )
 from app.agent.adapters import (
@@ -175,7 +176,14 @@ class FailingRecorder:
 
 class AgentTestCase(unittest.TestCase):
     def make_agent(
-        self, retriever=None, model=None, policy=None, inventory=None, recorder=None, config=None
+        self,
+        retriever=None,
+        model=None,
+        policy=None,
+        inventory=None,
+        recorder=None,
+        config=None,
+        history=None,
     ):
         self.retriever = retriever or FakeRetriever()
         self.model = model or FakeModel()
@@ -189,6 +197,7 @@ class AgentTestCase(unittest.TestCase):
             inventory=self.inventory,
             recorder=self.recorder,
             clock=lambda: NOW,
+            history=history,
         )
         return AlertAgent(deps, config)
 
@@ -234,6 +243,27 @@ class FlowTests(AgentTestCase):
         measured["features"]["failed_connections"] = 119
         self.run_alert(measured)
         self.assertIn("No logró establecer 119 conexiones", self.retriever.queries[-1])
+
+    def test_model_receives_the_previous_activity_of_the_origin(self):
+        alert = valid_alert()
+        previous = PreviousAlert(
+            observed_at=alert.observed_at - timedelta(seconds=6),
+            anomaly_score=0.64,
+            dst_ports_distinct=4,
+            dst_ips_distinct=1,
+            failed_connections=4,
+        )
+        cases = (
+            ({"return_value": (previous,)}, "Hace 6 s: 4 puertos, 1 equipos, 4 conexiones", 0),
+            ({"return_value": ()}, "Sin alertas de este origen", 0),
+            ({"side_effect": ConnectionError}, "No se pudo consultar", 1),
+        )
+        for behaviour, expected, errors in cases:
+            with self.subTest(expected):
+                record = self.run_alert(alert, history=mock.Mock(previous=mock.Mock(**behaviour)))
+                self.assertIn(expected, self.model.prompts[0][1])
+                self.assertEqual(record.status, AnalysisStatus.COMPLETED)
+                self.assertEqual(len(record.errors), errors)
 
     def test_model_receives_alert_and_context(self):
         self.run_alert()

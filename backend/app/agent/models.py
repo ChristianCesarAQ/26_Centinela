@@ -58,6 +58,18 @@ class HostInfo(BaseModel):
     kind: HostKind
 
 
+class PreviousAlert(BaseModel):
+    """Resumen de una alerta anterior del mismo origen."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    observed_at: datetime
+    anomaly_score: float
+    dst_ports_distinct: int
+    dst_ips_distinct: int
+    failed_connections: int | None = None
+
+
 class LLMAssessment(BaseModel):
     """Única respuesta admisible del modelo de lenguaje.
 

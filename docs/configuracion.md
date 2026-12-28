@@ -47,7 +47,7 @@ veces. Después queda como «Análisis fallido» y puede reintentarse desde el p
 
 | Variable | Por defecto | Descripción |
 |---|---|---|
-| `MCP_TTL_CHECK_INTERVAL_S` | `30` | Segundos entre las revisiones que liberan las contenciones vencidas |
+| `MCP_TTL_CHECK_INTERVAL_S` | `30` | Segundos entre las revisiones que liberan las contenciones vencidas y cierran las que ya no están vigentes |
 | `MCP_CORPORATE_NETWORK` | `vlan-corp` | Red de Docker en la que están los equipos vigilados |
 | `MCP_QUARANTINE_NETWORK` | `vlan-quarantine` | Red de Docker a la que se trasladan los equipos aislados |
 | `INTERNAL_NETWORKS` | Rangos privados (RFC 1918 y RFC 4193) | Redes propias en notación CIDR, separadas por comas. Un origen interno que falta en el inventario se escala con prioridad alta; uno externo, con prioridad normal |

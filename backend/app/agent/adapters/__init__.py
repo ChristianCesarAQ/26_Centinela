@@ -1,5 +1,6 @@
 """Implementaciones de los puertos del orquestador sobre PostgreSQL, el LLM y el RAG."""
 
+from .history import PerCallAlertHistory
 from .inventory import PerCallHostInventory, PostgreSQLHostInventory, StaticHostInventory
 from .llm import OpenAIChatModel
 from .policy import PostgreSQLPolicyEvaluator
@@ -15,6 +16,7 @@ __all__ = [
     "KnowledgeBaseRetriever",
     "LoggingAnalysisRecorder",
     "OpenAIChatModel",
+    "PerCallAlertHistory",
     "PerCallHostInventory",
     "PostgreSQLAnalysisRecorder",
     "PostgreSQLHostInventory",

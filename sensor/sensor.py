@@ -11,7 +11,9 @@ from model import score_vector
 
 SETTLE_SECONDS = 3
 REMINDER_SECONDS = 15 * 60
-REACH_GROWTH = 3
+# Un escaneo de un puerto por segundo llena la ventana con unos diez: exigir que el alcance se
+# duplicara impediría avisar de nuevo.
+REACH_GROWTH = 1.5
 
 
 class Detector:

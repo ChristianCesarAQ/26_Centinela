@@ -25,7 +25,7 @@ registrar_resultado ◄───────────────────
 |---|---|
 | `recibir_alerta` | Valida el contrato `AnomalyAlert` (instancia, JSON o dict) y resuelve el origen en el inventario |
 | `consultar_rag` | Describe la alerta en lenguaje natural y busca incidentes y políticas |
-| `analizar` | Envía alerta + contexto al modelo y valida la respuesta con `LLMAssessment` |
+| `analizar` | Envía al modelo la alerta, las anteriores del mismo origen en la última hora y el contexto, y valida la respuesta con `LLMAssessment` |
 | `generar_propuesta` | Construye la `ActionProposal` con datos confiables |
 | `evaluar_politica` | Llama al Policy Engine; es el único destino de una propuesta |
 | `registrar_resultado` | Construye un `AnalysisRecord` y lo entrega al registrador |
@@ -57,6 +57,7 @@ registrar_resultado ◄───────────────────
 | Alerta que no cumple el contrato | `invalid_input`; no se consulta el RAG ni el modelo |
 | Inventario no disponible | `failed`; no se consulta el RAG ni el modelo |
 | RAG no disponible | Sigue sin contexto. La confianza se limita a `degraded_confidence_cap` (0,84), así que como mucho se pide aprobación |
+| Historial de alertas no disponible | Sigue sin él; el modelo lo sabe y el error queda registrado |
 | RAG sin precedentes relevantes | Normal: el modelo recibe "no se encontraron precedentes" |
 | El modelo lanza una excepción | `failed`, sin propuesta |
 | Respuesta inválida del modelo | `failed`, sin propuesta |
@@ -77,6 +78,7 @@ adaptadores de PostgreSQL; los demás sirven para pruebas y demostraciones.
 | `AssessmentModel` | `OpenAIChatModel` (SDK de OpenAI o servidor compatible) | Igual |
 | `PolicyEvaluator` | `PostgreSQLPolicyEvaluator` (límite horario desde `policy_decisions`) | `PolicyEngine` (contador en memoria) |
 | `HostInventory` | `PostgreSQLHostInventory` | `StaticHostInventory` (mapa IP → nombre) |
+| `AlertHistory` | `PerCallAlertHistory` | Opcional: sin él, el modelo no recibe la actividad previa |
 | `AnalysisRecorder` | `PostgreSQLAnalysisRecorder` | `LoggingAnalysisRecorder` / `InMemoryAnalysisRecorder` |
 
 ### A quién se aísla

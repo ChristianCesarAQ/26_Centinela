@@ -54,7 +54,7 @@ PolicyEngine
 | `actions.py`   | Crea acciones persistidas y sincroniza su resultado con PostgreSQL |
 | `execution.py` | Valida comandos y delega únicamente a adaptadores permitidos       |
 | `server.py`   | Expone la herramienta MCP `quarantine_host` por el transporte configurado |
-| `worker.py`   | Revierte contenciones cuyo TTL ya terminó                         |
+| `worker.py`   | Revierte contenciones vencidas y cierra las que ya no están vigentes |
 | `keygen.py`   | Genera el par de claves PEM durante la instalación                |
 | `__init__.py` | API pública del paquete MCP                                        |
 
@@ -259,8 +259,17 @@ python -m app.mcp.worker
 
 Busca acciones `executed` cuyo TTL expiró, revierte el contenedor a
 `vlan-corp`, cambia la acción a `released` y la alerta a `reverted`. Si Docker
-falla, conserva la acción `executed`, audita el error y reintentará en el
-siguiente ciclo.
+falla, conserva la acción `executed`, audita el primer error y reintenta en
+cada ciclo.
+
+Antes de revisar los vencimientos comprueba que cada contención siga vigente. Si el
+contenedor ya no existe o vuelve a estar en `vlan-corp` (por ejemplo, porque se recreó),
+cierra la acción, pasa la alerta a `reverted` y registra `containment_lost` en la
+auditoría. No vuelve a aislar al host: si reincide, una alerta nueva dará lugar a otra
+decisión. Hasta el siguiente ciclo (`MCP_TTL_CHECK_INTERVAL_S`) el host consta como aislado.
+
+El modo simulado no consulta Docker ni libera un host aislado de verdad: devuelve un error
+y la contención sigue abierta. Las contenciones simuladas se cierran al activar el modo real.
 
 ## Controles manuales de contención
 

@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from docker.errors import DockerException
+from docker.errors import DockerException, NotFound
 
 from app.mcp import (
     ActionExecutionError,
@@ -68,10 +68,14 @@ class FakeDocker:
 
         container.reload = reload
         reload()
+
+        def get(container_id):
+            if container_id != container.id:
+                raise NotFound("no existe")
+            return container
+
         self.networks = SimpleNamespace(get=networks.__getitem__)
-        self.containers = SimpleNamespace(
-            list=lambda: [container], get=lambda container_id: container
-        )
+        self.containers = SimpleNamespace(list=lambda: [container], get=get)
 
 
 class DockerQuarantineExecutorTests(unittest.TestCase):
@@ -146,6 +150,33 @@ class DockerQuarantineExecutorTests(unittest.TestCase):
         DockerQuarantineExecutor(client).release_host("172.30.0.12", "abc123")
         self.assertEqual(client.attached, {"vlan-corp": {"IPAddress": "172.30.0.12"}})
 
+    def test_simulated_containment_needs_no_docker_changes(self):
+        client = FakeDocker({"vlan-corp": {"IPAddress": "172.30.0.12"}})
+        DockerQuarantineExecutor(client).release_host("172.30.0.12")
+        self.assertEqual(client.corporate.calls + client.quarantine.calls, [])
+
+    def test_isolation_reflects_the_real_network(self):
+        corporate = {"vlan-corp": {"IPAddress": "172.30.0.12"}}
+        quarantine = {"vlan-quarantine": {"IPAddress": "172.20.0.5"}}
+        cases = (
+            ("en cuarentena", quarantine, "abc123", True),
+            ("sin redes", {}, "abc123", True),
+            ("devuelto a mano", corporate, "abc123", False),
+            ("en ambas redes", corporate | quarantine, "abc123", False),
+            ("contenedor recreado", corporate, "anterior", False),
+            ("contención simulada", corporate, None, False),
+        )
+        for name, networks, container_id, expected in cases:
+            with self.subTest(name):
+                executor = DockerQuarantineExecutor(FakeDocker(networks))
+                self.assertIs(executor.is_isolated(container_id), expected)
+
+    def test_unreachable_docker_does_not_mean_the_host_is_free(self):
+        client = FakeDocker({})
+        client.containers.get = Mock(side_effect=DockerException("sin conexión"))
+        with self.assertRaises(ActionExecutionError):
+            DockerQuarantineExecutor(client).is_isolated("abc123")
+
 
 class MCPExecutionTests(unittest.TestCase):
     def setUp(self):
@@ -175,6 +206,10 @@ class MCPExecutionTests(unittest.TestCase):
     def test_dry_run_can_release_a_host(self):
         result = DryRunQuarantineExecutor().release_host("172.19.0.6")
         self.assertIn("release_host", result)
+
+    def test_dry_run_does_not_claim_to_release_an_isolated_container(self):
+        with self.assertRaises(ActionExecutionError):
+            DryRunQuarantineExecutor().release_host("172.19.0.6", "abc123")
 
     def test_expired_command_is_rejected_before_execution(self):
         signed = self.signer.sign(

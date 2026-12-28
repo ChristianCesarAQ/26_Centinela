@@ -33,8 +33,11 @@ class QuarantineExecutor(Protocol):
         """Reincorpora el host a la red corporativa.
 
         ``container_id`` identifica al host mientras dura la cuarentena, cuando su IP
-        ya no es la del inventario.
+        ya no es la del inventario. Es None si la contención fue simulada.
         """
+
+    def is_isolated(self, container_id: str | None) -> bool:
+        """Indica si la contención registrada sigue vigente en la red."""
 
 
 @dataclass(frozen=True)
@@ -84,13 +87,21 @@ class SignedCommandExecutor:
 
 
 class DryRunQuarantineExecutor:
-    """Simula la contención sin modificar redes ni contenedores."""
+    """Simula la contención sin consultar ni modificar redes o contenedores."""
 
     def quarantine_host(self, target_ip: str, ttl_min: int) -> str:
         return f"dry_run: quarantine_host({target_ip}, ttl_min={ttl_min})"
 
     def release_host(self, target_ip: str, container_id: str | None = None) -> str:
+        if container_id is not None:
+            # Darla por liberada dejaría al host en cuarentena sin que nadie lo supiera.
+            raise ActionExecutionError(
+                "El host está aislado de verdad y el modo simulado no puede liberarlo"
+            )
         return f"dry_run: release_host({target_ip})"
+
+    def is_isolated(self, container_id: str | None) -> bool:
+        return True
 
 
 class DockerQuarantineExecutor:
@@ -166,36 +177,12 @@ class DockerQuarantineExecutor:
         return f"container={container.id}; target_ip={target_ip}; ttl_min={ttl_min}"
 
     def release_host(self, target_ip: str, container_id: str | None = None) -> str:
+        if container_id is None:
+            return f"release_host({target_ip}): la contención era simulada"
         corporate, quarantine = self._require_client()
-        if container_id is not None:
-            try:
-                from docker.errors import NotFound
-            except ModuleNotFoundError:
-                NotFound = None
-            try:
-                matches = [self._client.containers.get(container_id)]
-            except Exception as error:
-                if NotFound is None or not isinstance(error, NotFound):
-                    raise
-                raise ActionExecutionError("El contenedor de la acción ya no existe") from error
-        else:
-            matches = []
-            try:
-                for container in self._client.containers.list():
-                    networks = container.attrs.get("NetworkSettings", {}).get("Networks", {})
-                    if self._quarantine_network not in networks:
-                        continue
-                    if networks[self._quarantine_network].get("IPAddress") == target_ip:
-                        matches.append(container)
-            except Exception as error:
-                raise ActionExecutionError(
-                    "No se pudo inspeccionar los contenedores Docker"
-                ) from error
-        if len(matches) != 1:
-            raise ActionExecutionError(
-                "No se encontró exactamente un contenedor en cuarentena para el host"
-            )
-        container = matches[0]
+        container = self._find(container_id)
+        if container is None:
+            raise ActionExecutionError("El contenedor de la acción ya no existe")
         networks = container.attrs.get("NetworkSettings", {}).get("Networks", {})
         if (
             self._corporate_network in networks
@@ -228,6 +215,30 @@ class DockerQuarantineExecutor:
                 "La reversión Docker no pudo completarse de forma segura"
             ) from error
         return f"container={container.id}; released=true"
+
+    def is_isolated(self, container_id: str | None) -> bool:
+        if container_id is None:
+            return False
+        self._require_client()
+        container = self._find(container_id)
+        try:
+            return container is not None and self._corporate_network not in _attached_networks(
+                container
+            )
+        except Exception as error:
+            raise ActionExecutionError("No se pudo consultar la red del contenedor") from error
+
+    def _find(self, container_id: str):
+        """Busca el contenedor aislado; devuelve None solo si Docker confirma que no existe."""
+        # Importación diferida: la simulación no necesita el SDK.
+        from docker.errors import NotFound
+
+        try:
+            return self._client.containers.get(container_id)
+        except NotFound:
+            return None
+        except Exception as error:
+            raise ActionExecutionError("No se pudo consultar el contenedor en Docker") from error
 
     @staticmethod
     def _verify_only_in(container, network: str) -> None:

@@ -129,6 +129,17 @@ compose start llm >/dev/null 2>&1
 wait_alert $net.13 contained 60
 ok "se analiza y contiene cuando el modelo vuelve"
 
+echo "Se recrea el contenedor de un equipo aislado"
+compose up -d --force-recreate --no-deps client-c >/dev/null 2>&1
+wait_alert $net.13 reverted 45
+lost=$(query "SELECT count(*) FROM audit_events WHERE event_type = 'containment_lost'")
+[ "$lost" = 1 ] || fail "la contención perdida no consta en la auditoría"
+ok "la contención se cierra al comprobar que ya no está vigente"
+port_scan client-c 14
+wait_alert $net.13 contained 30
+[ "$(networks_of client-c)" = "e2e-vlan-quarantine " ] || fail "el equipo no volvió a aislarse"
+ok "si reincide, vuelve a quedar aislado"
+
 echo "Vence la contención"
 wait_alert $net.66 reverted 90
 [ "$(networks_of attacker)" = "e2e-vlan-corp " ] || fail "el atacante no volvió a su red"

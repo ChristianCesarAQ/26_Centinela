@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.agent import AgentDependencies, AlertAgent
 from app.agent.adapters import (
     KnowledgeBaseRetriever,
+    PerCallAlertHistory,
     PerCallHostInventory,
     PostgreSQLAnalysisRecorder,
     PostgreSQLPolicyEvaluator,
@@ -161,6 +162,7 @@ class AlertProcessor:
                 inventory=PerCallHostInventory(self._sessions),
                 recorder=PostgreSQLAnalysisRecorder(session),
                 clock=self._clock,
+                history=PerCallAlertHistory(self._sessions),
             )
         )
 

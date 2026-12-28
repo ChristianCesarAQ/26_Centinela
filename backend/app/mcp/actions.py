@@ -8,6 +8,7 @@ transaccional pertenece al llamador.
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
@@ -28,6 +29,8 @@ from app.db.repository import is_contained, transition_alert
 from .contracts import ActionCommand, ActionCommandType, SignedActionCommand
 from .execution import ActionExecutionError, ExecutionResult, SignedCommandExecutor
 from .signing import CommandSigner
+
+log = logging.getLogger("app.mcp.actions")
 
 
 class ActionAuthorizationError(ValueError):
@@ -293,40 +296,18 @@ def release_expired_actions(
     """Libera las contenciones con el TTL vencido y devuelve cuántas se revirtieron.
 
     Si el adaptador falla, la acción conserva el estado ``executed`` y el siguiente
-    ciclo la reintenta. Cada intento fallido queda en la auditoría.
+    ciclo la reintenta. La auditoría recoge el primer fallo y no cada reintento.
     """
     now = clock().astimezone(UTC)
-    actions = session.scalars(
-        select(Action)
-        .where(
-            Action.status == "executed",
-            Action.expires_at.is_not(None),
-            Action.expires_at <= now,
-        )
-        .with_for_update()
-    ).all()
     released = 0
-    for action in actions:
-        decision = session.get(PolicyDecision, action.decision_id)
-        if decision is None:
-            continue
-        alert = session.scalar(
-            select(Alert).where(Alert.alert_id == decision.alert_id).with_for_update()
-        )
-        host = session.get(Host, decision.target_host_id)
-        if alert is None or alert.status != "contained" or host is None:
-            continue
-        container_id = _container_id(action.result)
+    for action, decision, alert, host in _active_containments(
+        session, Action.expires_at.is_not(None), Action.expires_at <= now
+    ):
         try:
-            result = releaser.release_host(str(host.ip_address), container_id)
-        except ActionExecutionError:
-            session.add(
-                AuditEvent(
-                    event_type="action_release_failed",
-                    entity_type="action",
-                    entity_id=str(action.action_id),
-                )
-            )
+            result = releaser.release_host(str(host.ip_address), _container_id(action.result))
+        except ActionExecutionError as error:
+            log.warning("No se pudo liberar la acción %s: %s", action.action_id, error)
+            _audit_release_failure_once(session, action)
             continue
         _mark_action_released(
             session,
@@ -342,6 +323,79 @@ def release_expired_actions(
         released += 1
     session.flush()
     return released
+
+
+def close_lost_containments(
+    session: Session,
+    executor,
+    clock=lambda: datetime.now(UTC),
+) -> int:
+    """Cierra las contenciones que ya no están vigentes en la red y devuelve cuántas.
+
+    Un host puede volver a la red sin intervención del sistema, por ejemplo si se recrea
+    su contenedor. Mientras constara como aislado, sus ataques solo se registrarían. No se
+    vuelve a aislar aquí: requeriría una decisión nueva, que llegará si reincide.
+    """
+    now = clock().astimezone(UTC)
+    closed = 0
+    for action, decision, alert, _ in _active_containments(session):
+        try:
+            if executor.is_isolated(_container_id(action.result)):
+                continue
+        except ActionExecutionError as error:
+            log.warning("No se pudo comprobar la acción %s: %s", action.action_id, error)
+            continue
+        _mark_action_released(
+            session,
+            action,
+            decision,
+            alert,
+            f"{action.result}; lost=true",
+            now,
+            user_id=None,
+            event_type="containment_lost",
+            reason="El host ya no estaba aislado en la red; contención cerrada",
+        )
+        closed += 1
+    return closed
+
+
+def _active_containments(session: Session, *filters):
+    """Recorre las contenciones activas con su decisión, alerta y host, bloqueadas."""
+    actions = session.scalars(
+        select(Action).where(Action.status == "executed", *filters).with_for_update()
+    ).all()
+    for action in actions:
+        decision = session.get(PolicyDecision, action.decision_id)
+        if decision is None:
+            continue
+        alert = session.scalar(
+            select(Alert).where(Alert.alert_id == decision.alert_id).with_for_update()
+        )
+        host = session.get(Host, decision.target_host_id)
+        if alert is None or alert.status != "contained" or host is None:
+            continue
+        yield action, decision, alert, host
+
+
+def _audit_release_failure_once(session: Session, action: Action) -> None:
+    reported = session.scalar(
+        select(AuditEvent.audit_id)
+        .where(
+            AuditEvent.event_type == "action_release_failed",
+            AuditEvent.entity_id == str(action.action_id),
+            AuditEvent.user_id.is_(None),
+        )
+        .limit(1)
+    )
+    if reported is None:
+        session.add(
+            AuditEvent(
+                event_type="action_release_failed",
+                entity_type="action",
+                entity_id=str(action.action_id),
+            )
+        )
 
 
 def _container_id(result: str | None) -> str | None:

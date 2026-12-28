@@ -44,8 +44,8 @@ El backend omite el análisis LLM para scores menores a 0,40: registra la alerta
 `logged` con una razón explícita. Todas las alertas se registran, sean cuales sean su
 origen y su destino.
 El sensor emite una alerta por origen a los 3 segundos de cada episodio anómalo, que
-termina tras 10 segundos sin anomalías. Mientras dura, solo la repite si el alcance se
-triplica o cada 15 minutos.
+termina tras 10 segundos sin anomalías. Mientras dura, solo la repite si el alcance
+crece un 50 % o cada 15 minutos.
 Las alertas críticas sin atender encabezan `GET /alerts`.
 
 ### Host

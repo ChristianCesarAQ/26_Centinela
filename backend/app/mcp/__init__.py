@@ -2,6 +2,7 @@
 
 from .actions import (
     ActionAuthorizationError,
+    close_lost_containments,
     create_signed_action,
     execute_persisted_action,
     keep_action,
@@ -31,6 +32,7 @@ __all__ = [
     "InvalidCommandSignature",
     "SignedActionCommand",
     "SignedCommandExecutor",
+    "close_lost_containments",
     "create_signed_action",
     "execute_persisted_action",
     "keep_action",

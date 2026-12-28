@@ -12,9 +12,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol
 
+from app.alerts import AnomalyAlert
 from app.policy import ActionProposal, PolicyDecision
 
-from .models import AnalysisRecord, HostInfo, RetrievedContext
+from .models import AnalysisRecord, HostInfo, PreviousAlert, RetrievedContext
 
 
 class ContextRetriever(Protocol):
@@ -36,6 +37,11 @@ class HostInventory(Protocol):
         """Identifica el host según una fuente ajena al modelo y a la alerta."""
 
 
+class AlertHistory(Protocol):
+    def previous(self, alert: AnomalyAlert) -> tuple[PreviousAlert, ...]:
+        """Alertas recientes del mismo origen, de la más nueva a la más antigua."""
+
+
 class AnalysisRecorder(Protocol):
     def record(self, record: AnalysisRecord) -> None: ...
 
@@ -52,3 +58,4 @@ class AgentDependencies:
     inventory: HostInventory
     recorder: AnalysisRecorder
     clock: Callable[[], datetime] = field(default=utc_now)
+    history: AlertHistory | None = None
