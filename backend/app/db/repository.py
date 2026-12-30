@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from ipaddress import ip_address
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -76,6 +76,18 @@ def upsert_host(session: Session, ip: str, seen_at) -> int:
     return session.execute(stmt).scalar_one()
 
 
+def _touch_host(session: Session, ip: str, seen_at: datetime) -> None:
+    """Registra la actividad de un host conocido.
+
+    No da de alta la IP: el origen podría ser externo o tener la dirección falsificada.
+    """
+    session.execute(
+        update(Host)
+        .where(Host.ip_address == ip)
+        .values(last_seen=func.greatest(Host.last_seen, seen_at))
+    )
+
+
 def recent_autonomous_decision_times(session: Session, since: datetime) -> list[datetime]:
     """Fechas de las decisiones autónomas que computan para el límite horario."""
     return list(
@@ -116,7 +128,13 @@ def save_alert(
     if sensor_id is None:
         raise UnknownSensorError(f"Sensor no registrado: {alert.sensor_id}")
 
-    host_id = upsert_host(session, str(ip_address(alert.target_ip)), alert.observed_at)
+    source_ip, target_ip = (str(ip_address(ip)) for ip in (alert.source_ip, alert.target_ip))
+    # Siempre en el mismo orden, para que dos alertas cruzadas no se bloqueen entre sí.
+    for ip in sorted((source_ip, target_ip)):
+        if ip == target_ip:
+            host_id = upsert_host(session, ip, alert.observed_at)
+        else:
+            _touch_host(session, ip, alert.observed_at)
 
     inserted = session.execute(
         pg_insert(Alert)
@@ -124,7 +142,7 @@ def save_alert(
             alert_id=alert.alert_id,
             sensor_id=sensor_id,
             host_id=host_id,
-            source_ip=str(ip_address(alert.source_ip)),
+            source_ip=source_ip,
             observed_at=alert.observed_at,
             window_start=alert.window_start,
             window_end=alert.window_end,
