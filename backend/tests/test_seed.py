@@ -18,7 +18,7 @@ class InventoryFileTests(unittest.TestCase):
     def test_shipped_inventory_protects_infrastructure(self):
         inventory = load_inventory(DEFAULT_INVENTORY_FILE)
         protected = {entry.hostname for entry in inventory.hosts if entry.protected}
-        self.assertEqual(protected, {"gateway", "backend", "mcp-worker"})
+        self.assertEqual(protected, {"gateway", "backend"})
         self.assertIn("sensor-lab", {entry.name for entry in inventory.sensors})
 
     def test_normalizes_ip(self):

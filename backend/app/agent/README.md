@@ -1,7 +1,7 @@
 # Agente de análisis
 
 Convierte una alerta en una propuesta y la somete al motor de políticas. **No ejecuta acciones** ni
-importa Docker o MCP: termina cuando la decisión queda registrada.
+importa el código de contención: termina cuando la decisión queda registrada.
 
 ## Flujo
 

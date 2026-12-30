@@ -508,21 +508,21 @@ class PolicyTests(AgentTestCase):
 
 
 class IsolationTests(unittest.TestCase):
-    def test_agent_code_does_not_import_mcp_or_docker(self):
+    def test_agent_code_does_not_import_containment(self):
         imported = set()
         for path in AGENT_DIR.rglob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Import):
-                    imported.update(alias.name.split(".")[0] for alias in node.names)
+                    imported.update(alias.name for alias in node.names)
                 elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                    imported.add(node.module.split(".")[0])
-        self.assertNotIn("mcp", imported)
+                    imported.add(node.module)
+        self.assertNotIn("app.containment", imported)
         self.assertNotIn("docker", imported)
 
     def test_importing_agent_loads_no_actuation_or_heavy_modules(self):
         code = (
             "import sys, app.agent, app.agent.adapters; "
-            "print(','.join(m for m in ('mcp', 'docker', 'chromadb', 'openai') if m in sys.modules))"
+            "print(','.join(m for m in ('app.containment', 'docker', 'chromadb', 'openai') if m in sys.modules))"
         )
         result = subprocess.run(
             [sys.executable, "-c", code],

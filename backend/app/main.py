@@ -14,6 +14,7 @@ from app.api import health_router, ingest_router, knowledge_router, rag_router
 from app.api import router as api_router
 from app.auth import auth_router
 from app.config import AgentSettings, AuthSettings
+from app.containment import ContainmentMonitor
 from app.db.database import get_engine
 from app.rag import KnowledgeBase, RagConfig
 
@@ -50,8 +51,11 @@ async def lifespan(app: FastAPI):
     except Exception:
         log.exception("No se pudo iniciar la base de conocimiento (RAG)")
     processor = build_processor(app.state.kb)
+    monitor = ContainmentMonitor(lambda: Session(get_engine()))
     processor.start()
+    monitor.start()
     yield
+    monitor.stop()
     processor.stop()
 
 

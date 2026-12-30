@@ -1,13 +1,12 @@
-"""Genera el par de claves ECDSA P-256 que firma los comandos MCP.
+"""Genera el par de claves ECDSA P-256 que firma las órdenes de contención.
 
 Se ejecuta durante la instalación, antes de levantar el backend:
 
-    docker compose run --rm mcp-keygen
+    docker compose run --rm keygen
 
-El servicio monta ./secrets en /keys y escribe mcp-private-key.pem y
-mcp-public-key.pem, que el backend lee desde /run/secrets. Un par existente se
-conserva salvo que se solicite su rotación con --force. La clave privada nunca se
-muestra en pantalla.
+Escribe en ./secrets la clave privada, que solo recibe el backend, y la pública, que solo
+recibe el servicio de contención. Un par existente se conserva salvo que se solicite su
+rotación con --force. La clave privada nunca se muestra en pantalla.
 """
 
 from __future__ import annotations
@@ -19,8 +18,8 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-PRIVATE_KEY_FILE = "mcp-private-key.pem"
-PUBLIC_KEY_FILE = "mcp-public-key.pem"
+PRIVATE_KEY_FILE = "containment-private-key.pem"
+PUBLIC_KEY_FILE = "containment-public-key.pem"
 
 
 def generate_key_pair() -> tuple[bytes, bytes]:
@@ -75,8 +74,8 @@ def write_key_pair(directory: Path, force: bool = False) -> bool:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        prog="python -m app.mcp.keygen",
-        description="Genera las claves ECDSA P-256 que firman los comandos MCP.",
+        prog="python -m app.containment.keygen",
+        description="Genera las claves ECDSA P-256 que firman las órdenes de contención.",
     )
     parser.add_argument(
         "directory", type=Path, help="directorio donde se escriben los archivos PEM"
@@ -84,23 +83,22 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="reemplaza el par existente; las acciones pendientes firmadas con "
-        "la clave anterior dejarán de verificarse",
+        help="reemplaza el par existente; después hay que reiniciar backend y containment",
     )
     args = parser.parse_args(argv)
 
     try:
         created = write_key_pair(args.directory, force=args.force)
     except OSError as error:
-        raise SystemExit(f"No se generaron las claves MCP: {error}") from error
+        raise SystemExit(f"No se generaron las claves: {error}") from error
     if created:
         print(
-            f"Claves MCP generadas en {args.directory}: {PRIVATE_KEY_FILE} "
+            f"Claves generadas en {args.directory}: {PRIVATE_KEY_FILE} "
             f"(privada, no la compartas) y {PUBLIC_KEY_FILE}"
         )
     else:
         print(
-            f"Claves MCP: ya existen en {args.directory} (no se reemplazan; "
+            f"Las claves ya existen en {args.directory} (no se reemplazan; "
             "usa --force para rotarlas)"
         )
 

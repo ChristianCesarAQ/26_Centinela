@@ -37,4 +37,5 @@ docker run --rm --network "container:$postgres" \
   -v "$root/backend/app:/app/app:ro" \
   -v "$root/backend/alembic:/app/alembic:ro" \
   -v "$root/backend/tests:/app/tests:ro" \
+  -v "$root/containment:/containment:ro" \
   "$image" sh -c 'alembic upgrade head && exec python -m unittest "$@"' sh "$@"

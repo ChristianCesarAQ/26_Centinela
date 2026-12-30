@@ -9,8 +9,6 @@ from types import SimpleNamespace
 from unittest import mock
 from uuid import UUID
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
@@ -36,12 +34,7 @@ from app.db.models import (
     User,
 )
 from app.db.repository import save_alert
-from app.mcp import (
-    ActionExecutionError,
-    CommandSigner,
-    DryRunQuarantineExecutor,
-    SignedCommandExecutor,
-)
+from tests.containment_lab import ContainmentLab
 from tests.database import FUTURE, DatabaseTestCase
 
 SENSOR_KEY = "clave-de-sensor-exclusiva-para-pruebas"
@@ -76,30 +69,6 @@ class ScriptedModel:
         return answer
 
 
-class FailingQuarantine:
-    def quarantine_host(self, target_ip, ttl_min):
-        raise ActionExecutionError("Docker no disponible")
-
-
-class IsolatingQuarantine:
-    """Responde como el ejecutor Docker cuando el aislamiento es real."""
-
-    def quarantine_host(self, target_ip, ttl_min):
-        return f"container=abc123; target_ip={target_ip}; ttl_min={ttl_min}"
-
-
-def containment(adapter):
-    key = ec.generate_private_key(ec.SECP256R1())
-    signer = CommandSigner(
-        private_key_pem=key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    return lambda: (signer, SignedCommandExecutor(signer, adapter))
-
-
 class AlertFlowTestCase(DatabaseTestCase):
     def setUp(self):
         super().setUp()
@@ -119,7 +88,7 @@ class AlertFlowTestCase(DatabaseTestCase):
         alert = self._alert(**{"source_ip": SOURCE, "target_ip": TARGET, **overrides})
         return self.client.post("/alerts", content=alert.model_dump_json())
 
-    def _processor(self, model=None, kb=EMPTY_KB, adapter=None, **overrides):
+    def _processor(self, model=None, kb=EMPTY_KB, lab=None, **overrides):
         self.opened = []
 
         def session_factory():
@@ -130,7 +99,7 @@ class AlertFlowTestCase(DatabaseTestCase):
             "knowledge_base": kb,
             "model": model,
             "lease": LEASE,
-            "containment": containment(adapter or DryRunQuarantineExecutor()),
+            "containment": lambda: (lab or ContainmentLab()).gateway,
             "clock": lambda: self.now,
             **overrides,
         }
@@ -219,7 +188,7 @@ class ProcessingTests(AlertFlowTestCase):
     def test_containment_targets_the_source(self):
         self._post()
         self._processor(ScriptedModel(VALID_ANSWER)).process_next()
-        self.assertIn(f"quarantine_host({SOURCE}", self._actions()[0].result)
+        self.assertIn(f"target_ip={SOURCE}", self._actions()[0].result)
 
     def test_later_alerts_of_a_contained_origin_are_only_logged(self):
         self._register_host("172.31.5.2", "otro-cliente")
@@ -237,7 +206,7 @@ class ProcessingTests(AlertFlowTestCase):
 
     def test_failed_containment_keeps_the_decision_and_is_not_analyzed_again(self):
         self._post()
-        processor = self._processor(ScriptedModel(VALID_ANSWER), adapter=FailingQuarantine())
+        processor = self._processor(ScriptedModel(VALID_ANSWER), lab=ContainmentLab(failing=True))
         processor.process_next()
         self.assertEqual(self._status(), "approved")
         self.assertEqual([action.status for action in self._actions()], ["failed"])
@@ -316,7 +285,7 @@ class RetryTests(AlertFlowTestCase):
     def test_unavailable_containment_postpones_the_analysis(self):
         self._post()
         model = ScriptedModel(VALID_ANSWER)
-        unavailable = mock.Mock(side_effect=FileNotFoundError("mcp-private-key.pem"))
+        unavailable = mock.Mock(side_effect=FileNotFoundError("containment-private-key.pem"))
         self._processor(model, containment=unavailable).process_next()
         self.assertEqual(model.calls, 0)
         self.assertEqual(self._status(), "received")
@@ -375,12 +344,10 @@ class OperatorTestCase(AlertFlowTestCase):
         return self.client.post(f"/alerts/{alert_id}/{action}", json={})
 
     @contextmanager
-    def _containment(self, adapter):
-        signer, _ = containment(adapter)()
-        with (
-            mock.patch.object(routes.CommandSigner, "from_env", return_value=signer),
-            mock.patch.object(routes, "quarantine_executor_from_env", return_value=adapter),
-        ):
+    def _containment(self, lab=None):
+        """Atiende las rutas con el servicio indicado; por defecto, uno que funciona."""
+        gateway = (lab or ContainmentLab()).gateway
+        with mock.patch.object(routes, "gateway_from_env", return_value=gateway):
             yield
 
 
@@ -422,16 +389,18 @@ class ContainmentRetryTests(OperatorTestCase):
     def _approved_alert(self):
         """Alerta aprobada cuya contención falló."""
         alert_id = self._post().json()["alert_id"]
-        self._processor(ScriptedModel(VALID_ANSWER), adapter=FailingQuarantine()).process_next()
+        self._processor(
+            ScriptedModel(VALID_ANSWER), lab=ContainmentLab(failing=True)
+        ).process_next()
         self.assertEqual(self._status(), "approved")
         return alert_id
 
     def test_failed_containment_can_be_repeated(self):
         alert_id = self._approved_alert()
-        with self._containment(FailingQuarantine()):
+        with self._containment(ContainmentLab(failing=True)):
             self.assertEqual(self._post_action(alert_id, "contain").status_code, 503)
         self.assertEqual(self._status(), "approved")
-        with self._containment(DryRunQuarantineExecutor()):
+        with self._containment():
             self.assertEqual(self._post_action(alert_id, "contain").status_code, 200)
             self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
         self.assertEqual(self._status(), "contained")
@@ -442,23 +411,45 @@ class ContainmentRetryTests(OperatorTestCase):
     def test_approval_interrupted_before_containment_can_be_completed(self):
         alert_id = self._post().json()["alert_id"]
         self._processor(model=None).process_next()
-        with mock.patch.object(routes.CommandSigner, "from_env", side_effect=FileNotFoundError):
-            self.assertEqual(self._post_action(alert_id, "approve").status_code, 503)
+        with (
+            self._containment(),
+            mock.patch.object(routes, "contain", side_effect=RuntimeError("interrumpido")),
+            self.assertRaises(RuntimeError),
+        ):
+            self._post_action(alert_id, "approve")
         self.assertEqual(self._status(), "approved")
-        with self._containment(DryRunQuarantineExecutor()):
+        with self._containment():
             self.assertEqual(self._post_action(alert_id, "contain").status_code, 200)
         self.assertEqual(self._status(), "contained")
+
+    def test_nothing_is_approved_without_the_signing_key(self):
+        alert_id = self._post().json()["alert_id"]
+        self._processor(model=None).process_next()
+        with mock.patch.object(routes, "gateway_from_env", side_effect=FileNotFoundError):
+            self.assertEqual(self._post_action(alert_id, "approve").status_code, 503)
+        self.assertEqual(self._status(), "pending_approval")
 
     def test_failed_containment_can_be_discarded(self):
         alert_id = self._approved_alert()
         self.assertEqual(self._post_action(alert_id, "reject").status_code, 200)
         self.assertEqual(self._status(), "rejected")
-        self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
+        with self._containment():
+            self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
+
+    def test_order_in_progress_cannot_be_discarded(self):
+        alert_id = self._post().json()["alert_id"]
+        self._processor(
+            ScriptedModel(VALID_ANSWER), lab=ContainmentLab(outage="mute")
+        ).process_next()
+        self.assertEqual([action.status for action in self._actions()], ["pending"])
+        self.assertEqual(self._post_action(alert_id, "reject").status_code, 409)
+        self.assertEqual(self._status(), "approved")
 
     def test_pending_alert_cannot_skip_the_review(self):
         alert_id = self._post().json()["alert_id"]
         self._processor(model=None).process_next()
-        self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
+        with self._containment():
+            self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
         self.assertEqual(self._actions(), [])
 
     def test_contained_origin_is_not_approved_twice(self):
@@ -468,7 +459,7 @@ class ContainmentRetryTests(OperatorTestCase):
         processor = self._processor(model=None)
         processor.process_next()
         processor.process_next()
-        with self._containment(DryRunQuarantineExecutor()):
+        with self._containment():
             self.assertEqual(self._post_action(first, "approve").status_code, 200)
             self.assertEqual(self._post_action(second, "approve").status_code, 409)
         self.assertEqual(self.session.get(Alert, UUID(second)).status, "pending_approval")
@@ -478,11 +469,11 @@ class ContainmentRetryTests(OperatorTestCase):
         first = self._post().json()["alert_id"]
         second = self._post(target_ip="172.31.5.2").json()["alert_id"]
         model = ScriptedModel(VALID_ANSWER, VALID_ANSWER)
-        processor = self._processor(model, adapter=FailingQuarantine())
+        processor = self._processor(model, lab=ContainmentLab(failing=True))
         processor.process_next()
         processor.process_next()
         self.assertEqual(self.session.get(Alert, UUID(second)).status, "approved")
-        with self._containment(DryRunQuarantineExecutor()):
+        with self._containment():
             self.assertEqual(self._post_action(first, "contain").status_code, 200)
             self.assertEqual(self._post_action(second, "contain").status_code, 409)
         self.assertEqual([a.status for a in self._actions()].count("executed"), 1)
@@ -490,7 +481,7 @@ class ContainmentRetryTests(OperatorTestCase):
     def test_analyst_cannot_repeat_a_containment(self):
         alert_id = self._approved_alert()
         self._authenticate("analyst")
-        with self._containment(DryRunQuarantineExecutor()):
+        with self._containment():
             self.assertEqual(self._post_action(alert_id, "contain").status_code, 403)
         self.assertEqual(self._status(), "approved")
 
@@ -500,7 +491,7 @@ class ContainmentRetryTests(OperatorTestCase):
             update(Host).where(Host.ip_address == SOURCE).values(is_registered=False)
         )
         self.session.commit()
-        with self._containment(DryRunQuarantineExecutor()):
+        with self._containment():
             self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
         self.assertEqual(self._status(), "approved")
 
@@ -516,7 +507,7 @@ class EscalationTests(OperatorTestCase):
         alert_id = self._escalated_alert()
         self.assertEqual(self._status(), "escalated")
         self.assertIsNone(self._decision().target_host_id)
-        with self._containment(DryRunQuarantineExecutor()):
+        with self._containment():
             self.assertEqual(self._post_action(alert_id, "approve").status_code, 409)
             self.assertEqual(self._post_action(alert_id, "contain").status_code, 409)
         self.assertEqual(self._actions(), [])
@@ -583,12 +574,12 @@ class EscalationTests(OperatorTestCase):
     def test_containment_tells_whether_the_host_is_really_isolated(self):
         self._register_host("172.31.5.2", "otro-cliente")
         expected = {SOURCE: True, "172.31.5.2": False, TARGET: None}
-        for source, adapter in (
-            (SOURCE, DryRunQuarantineExecutor()),
-            ("172.31.5.2", IsolatingQuarantine()),
+        for source, lab in (
+            (SOURCE, ContainmentLab(simulate=True)),
+            ("172.31.5.2", ContainmentLab()),
         ):
             alert_id = self._post(source_ip=source).json()["alert_id"]
-            self._processor(ScriptedModel(VALID_ANSWER), adapter=adapter).process_next()
+            self._processor(ScriptedModel(VALID_ANSWER), lab=lab).process_next()
             action = self.client.get(f"/alerts/{alert_id}").json()["actions"][0]
             self.assertIs(action["simulated"], expected[source])
         hosts = self.client.get("/hosts", params={"page_size": 100}).json()["items"]
@@ -596,14 +587,18 @@ class EscalationTests(OperatorTestCase):
         for address, simulated in expected.items():
             self.assertIs(listed[address], simulated)
         failed = self._post(source_ip=TARGET, target_ip=SOURCE).json()["alert_id"]
-        self._processor(ScriptedModel(VALID_ANSWER), adapter=FailingQuarantine()).process_next()
+        self._processor(
+            ScriptedModel(VALID_ANSWER), lab=ContainmentLab(failing=True)
+        ).process_next()
         action = self.client.get(f"/alerts/{failed}").json()["actions"][0]
         self.assertIsNone(action["simulated"])
 
-    def test_containment_mode_follows_the_configuration(self):
-        for value, simulated in (("true", True), ("false", False)):
-            with mock.patch.dict(os.environ, {"MCP_DRY_RUN": value}):
+    def test_containment_mode_is_the_one_reported_by_the_service(self):
+        for simulated in (True, False):
+            with self._containment(ContainmentLab(simulate=simulated)):
                 self.assertEqual(self.client.get("/containment").json(), {"simulated": simulated})
+        with self._containment(ContainmentLab(outage="down")):
+            self.assertEqual(self.client.get("/containment").status_code, 503)
 
 
 class ConcurrentClaimTests(DatabaseTestCase):
