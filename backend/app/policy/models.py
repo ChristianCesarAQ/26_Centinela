@@ -9,6 +9,17 @@ from enum import StrEnum
 from app.alerts import HostKind
 
 
+class ContainmentAction(StrEnum):
+    """Contención que corresponde a cada origen."""
+
+    QUARANTINE_HOST = "quarantine_host"  # aislar un equipo propio
+    BLOCK_IP = "block_ip"  # bloquear una dirección externa en el firewall
+
+    @classmethod
+    def for_origin(cls, kind: HostKind) -> ContainmentAction:
+        return cls.BLOCK_IP if kind is HostKind.EXTERNAL else cls.QUARANTINE_HOST
+
+
 class DecisionType(StrEnum):
     """Grado de autorización que el motor concede a una propuesta."""
 

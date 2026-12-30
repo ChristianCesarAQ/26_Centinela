@@ -17,6 +17,7 @@ from app.alerts import HostKind
 
 from .models import (
     ActionProposal,
+    ContainmentAction,
     Decision,
     DecisionType,
     PolicyConfig,
@@ -30,9 +31,6 @@ ESCALATION_REASONS = {
     ),
     HostKind.UNREGISTERED: (
         "El origen es un equipo interno que no figura en el inventario; es necesario identificarlo"
-    ),
-    HostKind.EXTERNAL: (
-        "El origen es externo y no puede aislarse; se recomienda bloquearlo en el firewall"
     ),
 }
 
@@ -60,9 +58,10 @@ class PolicyEngine:
         """Evalúa la propuesta; el orden de las reglas define su precedencia.
 
         1. Una propuesta inválida se rechaza.
-        2. Un origen que no puede aislarse (protegido, ajeno al inventario o externo) se
-           escala a una persona. El modelo no puede evitarlo si el origen está protegido.
-        3. Un origen ya aislado solo se registra.
+        2. Un origen que no puede contenerse (protegido o ajeno al inventario) se escala a
+           una persona. El modelo no puede evitarlo si el origen está protegido.
+        3. Un origen ya contenido solo se registra. Bloquear uno externo siempre exige
+           aprobación: su dirección puede estar falsificada y pertenecer a un tercero.
         4. Sin valoración del modelo se exige aprobación humana, si el score es suficiente.
         5. Score y confianza altos permiten el aislamiento autónomo, salvo que la evidencia
            sea antigua, abarque pocos puertos o se haya agotado el límite horario; en esos
@@ -84,7 +83,7 @@ class PolicyEngine:
 
             ttl = proposal.ttl_min or self.config.default_ttl_min
             kind = self._effective_kind(proposal)
-            if kind is not HostKind.REGISTERED:
+            if kind in ESCALATION_REASONS:
                 relevant = self._deserves_attention(proposal, kind)
                 return self._result(
                     ESCALATION_REASONS[kind]
@@ -97,11 +96,24 @@ class PolicyEngine:
                 )
             if proposal.already_contained:
                 return self._result(
-                    "El origen ya está aislado; solo se registra el evento",
+                    "El origen ya está contenido; solo se registra el evento",
                     proposal,
                     now,
                     len(recent_actions),
                     DecisionType.LOG_ONLY,
+                )
+            if kind is HostKind.EXTERNAL:
+                relevant = self._deserves_attention(proposal, kind)
+                return self._result(
+                    "El origen es externo; bloquearlo en el firewall requiere aprobación porque "
+                    "su dirección puede estar falsificada"
+                    if relevant
+                    else "Confianza o score bajos; solo se registra el evento",
+                    proposal,
+                    now,
+                    len(recent_actions),
+                    DecisionType.APPROVAL_REQUIRED if relevant else DecisionType.LOG_ONLY,
+                    ttl if relevant else None,
                 )
 
             if proposal.confidence is None:
@@ -244,12 +256,12 @@ class PolicyEngine:
             return "La acción debe ser texto"
         if not isinstance(proposal.host_id, str):
             return "El host objetivo debe ser texto"
-        if proposal.action != "quarantine_host":
-            return "La acción no está permitida por el motor de políticas"
         if not proposal.host_id.strip():
             return "El host objetivo es obligatorio"
         if not isinstance(proposal.host_kind, HostKind):
             return "El tipo de host no es válido"
+        if proposal.action != ContainmentAction.for_origin(proposal.host_kind):
+            return "La acción no está permitida para ese origen"
         if type(proposal.already_contained) is not bool:
             return "El estado de contención debe ser booleano"
         if not self._is_finite_number(proposal.anomaly_score) or not (

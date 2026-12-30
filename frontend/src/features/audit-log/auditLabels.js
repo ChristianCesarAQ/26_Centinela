@@ -10,7 +10,7 @@ export const EVENT_LABELS = {
   alert_resolved: "Alerta atendida",
   analysis_failed: "Análisis fallido",
   analysis_retried: "Análisis reintentado",
-  containment_lost: "Contención perdida: el equipo ya no estaba aislado",
+  containment_lost: "Contención perdida: ya no estaba activa en la red",
   containment_retried: "Contención reintentada",
   auth_google_login: "Inicio de sesión con Google",
   auth_google_registered: "Registro con Google",

@@ -111,6 +111,18 @@ def is_contained(session: Session, host_id: int) -> bool:
     return active is not None
 
 
+def is_blocked(session: Session, ip: str) -> bool:
+    """Indica si alguna alerta mantiene bloqueada una dirección externa."""
+    active = session.scalar(
+        select(Action.action_id)
+        .join(PolicyDecision, PolicyDecision.decision_id == Action.decision_id)
+        .join(Alert, Alert.alert_id == PolicyDecision.alert_id)
+        .where(Alert.source_ip == ip, Action.action_type == "block_ip", Action.status == "executed")
+        .limit(1)
+    )
+    return active is not None
+
+
 def save_alert(
     session: Session,
     alert: AnomalyAlert,

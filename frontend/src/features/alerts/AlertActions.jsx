@@ -26,7 +26,7 @@ export function AlertActions({
           className={busyClass}
           onClick={() => onApprove(alert.id)}
         >
-          Aprobar contención
+          {alert.blocks_ip ? "Aprobar bloqueo" : "Aprobar contención"}
         </Button>
         <Button disabled={busy} className={busyClass} onClick={() => onReject(alert.id)}>
           Rechazar
@@ -59,7 +59,7 @@ export function AlertActions({
           Descartar
         </Button>
         <span className="text-[13.5px] text-muted">
-          El aislamiento está autorizado, pero no se ha completado
+          La contención está autorizada, pero no se ha completado
         </span>
       </div>
     );

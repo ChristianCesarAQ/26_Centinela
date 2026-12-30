@@ -79,7 +79,6 @@ class PolicyEngineTests(unittest.TestCase):
         for kind, reason in (
             (HostKind.PROTECTED, "protegido"),
             (HostKind.UNREGISTERED, "inventario"),
-            (HostKind.EXTERNAL, "firewall"),
         ):
             for confidence in (0.9, None):
                 with self.subTest(kind=kind, confidence=confidence):
@@ -91,11 +90,38 @@ class PolicyEngineTests(unittest.TestCase):
         for kind, expected in (
             (HostKind.PROTECTED, DecisionType.ESCALATED),
             (HostKind.UNREGISTERED, DecisionType.LOG_ONLY),
-            (HostKind.EXTERNAL, DecisionType.LOG_ONLY),
         ):
             with self.subTest(kind=kind):
                 result = self.engine().evaluate(proposal(host_kind=kind, confidence=0.1))
                 self.assertEqual(result.decision.type, expected)
+
+    def test_external_origin_always_requires_approval_to_be_blocked(self):
+        for confidence, expected in (
+            (1.0, DecisionType.APPROVAL_REQUIRED),
+            (None, DecisionType.APPROVAL_REQUIRED),
+            (0.1, DecisionType.LOG_ONLY),
+        ):
+            with self.subTest(confidence=confidence):
+                result = self.engine().evaluate(
+                    proposal(
+                        action="block_ip",
+                        host_id="203.0.113.25",
+                        host_kind=HostKind.EXTERNAL,
+                        anomaly_score=1.0,
+                        confidence=confidence,
+                    )
+                )
+                self.assertEqual(result.decision.type, expected)
+
+    def test_action_must_correspond_to_the_origin(self):
+        for action, kind in (
+            ("block_ip", HostKind.REGISTERED),
+            ("block_ip", HostKind.PROTECTED),
+            ("quarantine_host", HostKind.EXTERNAL),
+        ):
+            with self.subTest(action=action, kind=kind):
+                result = self.engine().evaluate(proposal(action=action, host_kind=kind))
+                self.assertEqual(result.decision.type, DecisionType.REJECTED)
 
     def test_low_score_is_not_escalated(self):
         result = self.engine().evaluate(proposal(host_kind=HostKind.PROTECTED, anomaly_score=0.39))
@@ -110,7 +136,7 @@ class PolicyEngineTests(unittest.TestCase):
     def test_contained_origin_is_only_logged(self):
         result = self.engine().evaluate(proposal(already_contained=True))
         self.assertEqual(result.decision.type, DecisionType.LOG_ONLY)
-        self.assertIn("ya está aislado", result.decision.reason)
+        self.assertIn("ya está contenido", result.decision.reason)
 
     def test_medium_confidence_requires_approval(self):
         result = self.engine().evaluate(proposal(confidence=0.70))

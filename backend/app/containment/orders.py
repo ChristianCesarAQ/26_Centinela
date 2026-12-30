@@ -43,6 +43,9 @@ class OrderSigner:
     def isolate(self, containment_id: str, ip: str, ttl_min: int) -> str:
         return self._sign(op="isolate", containment=containment_id, ip=ip, ttl_min=ttl_min)
 
+    def block(self, containment_id: str, ip: str, ttl_min: int) -> str:
+        return self._sign(op="block", containment=containment_id, ip=ip, ttl_min=ttl_min)
+
     def keep(self, containment_id: str) -> str:
         return self._sign(op="keep", containment=containment_id)
 

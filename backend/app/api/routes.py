@@ -50,6 +50,7 @@ from app.db.models import (
 from app.db.repository import (
     InvalidAlertTransition,
     UnknownAlertError,
+    is_blocked,
     is_contained,
     transition_alert,
 )
@@ -117,6 +118,7 @@ def _decision(session: Session, alert_id: UUID) -> DecisionItem | None:
         decision_id=value.decision_id,
         decision_type=value.decision_type,
         confidence=value.confidence,
+        proposed_action=value.proposed_action,
         ttl_min=value.ttl_min,
         reason=value.reason,
         evaluated_at=value.evaluated_at,
@@ -492,6 +494,8 @@ def approve_alert(
                 raise HTTPException(status_code=409, detail="La alerta ya fue procesada")
             if decision.target_host_id and is_contained(session, decision.target_host_id):
                 raise HTTPException(status_code=409, detail="El origen ya está aislado")
+            if decision.proposed_action == "block_ip" and is_blocked(session, str(alert.source_ip)):
+                raise HTTPException(status_code=409, detail="El origen ya está bloqueado")
             session.add(
                 DecisionReview(
                     decision_id=decision.decision_id,

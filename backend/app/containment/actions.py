@@ -16,6 +16,7 @@ from typing import NamedTuple
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.alerts import HostKind
 from app.db.models import (
     Action,
     Alert,
@@ -24,7 +25,8 @@ from app.db.models import (
     Host,
     PolicyDecision,
 )
-from app.db.repository import is_contained, transition_alert
+from app.db.repository import is_blocked, is_contained, transition_alert
+from app.policy import ContainmentAction
 
 from .client import (
     ContainmentError,
@@ -44,8 +46,8 @@ _CLOSED = {
         "action_manually_released",
         "Contención liberada manualmente por un administrador",
     ),
-    "expired": ("action_released", "TTL de contención expirado; host liberado"),
-    "lost": ("containment_lost", "El host ya no estaba aislado en la red; contención cerrada"),
+    "expired": ("action_released", "TTL de contención expirado; origen liberado"),
+    "lost": ("containment_lost", "La contención ya no estaba activa en la red; se cierra"),
 }
 
 
@@ -80,7 +82,7 @@ def contain(
 
 
 def deliver(session: Session, action_id: int, order: str, gateway: ContainmentGateway) -> str:
-    """Envía una orden de aislamiento y devuelve el estado en que queda la acción.
+    """Envía una orden de contención y devuelve el estado en que queda la acción.
 
     Puede repetirse: el servicio no ejecuta dos veces la misma orden. Propaga los fallos que
     no permiten saber si se ejecutó.
@@ -108,18 +110,18 @@ def create_action(
 
     Vuelve a comprobar la autorización contra PostgreSQL en lugar de confiar en el
     llamador: la decisión debe ser autónoma o, con ``allow_reviewed``, contar con una
-    revisión humana aprobada. Una decisión solo admite otra acción si la anterior falló, y
-    un host protegido o ajeno al inventario nunca puede ser su objetivo.
+    revisión humana aprobada. Una decisión solo admite otra acción si la anterior falló.
+    Nunca se aísla un host protegido o ajeno al inventario, ni se bloquea una dirección que
+    no sea externa.
     """
     decision = session.scalar(
         select(PolicyDecision)
-        .join(Host, Host.host_id == PolicyDecision.target_host_id)
         .join(Alert, Alert.alert_id == PolicyDecision.alert_id)
         .where(PolicyDecision.decision_id == decision_id)
         .with_for_update()
     )
     if decision is None:
-        raise ActionAuthorizationError("Decisión u host objetivo inexistente")
+        raise ActionAuthorizationError("Decisión inexistente")
     approved_review = session.scalar(
         select(DecisionReview.review_id).where(
             DecisionReview.decision_id == decision_id,
@@ -142,18 +144,15 @@ def create_action(
     )
     if existing is not None:
         raise ActionAuthorizationError("La decisión ya tiene una acción")
-    host = session.get(Host, decision.target_host_id)
-    if host is None or host.is_protected or not host.is_registered:
-        raise ActionAuthorizationError("El host objetivo está protegido o no está registrado")
-    if is_contained(session, host.host_id):
-        raise ActionAuthorizationError("El host objetivo ya está aislado")
     containment_id = token_urlsafe(32)
-    order = gateway.signer.isolate(
-        containment_id, str(host.ip_address), decision.ttl_min or DEFAULT_TTL_MIN
-    )
+    ttl_min = decision.ttl_min or DEFAULT_TTL_MIN
+    if decision.proposed_action == ContainmentAction.BLOCK_IP:
+        order = gateway.signer.block(containment_id, _address_to_block(session, alert), ttl_min)
+    else:
+        order = gateway.signer.isolate(containment_id, _host_to_isolate(session, decision), ttl_min)
     action = Action(
         decision_id=decision.decision_id,
-        action_type="quarantine_host",
+        action_type=decision.proposed_action,
         status="pending",
         command_nonce=containment_id,
         command_timestamp=datetime.now(UTC),
@@ -162,6 +161,29 @@ def create_action(
     session.add(action)
     session.flush()
     return action
+
+
+def _host_to_isolate(session: Session, decision: PolicyDecision) -> str:
+    host = session.scalar(
+        select(Host).where(Host.host_id == decision.target_host_id).with_for_update()
+    )
+    if host is None or host.is_protected or not host.is_registered:
+        raise ActionAuthorizationError("El host objetivo está protegido o no está registrado")
+    if is_contained(session, host.host_id):
+        raise ActionAuthorizationError("El host objetivo ya está aislado")
+    return str(host.ip_address)
+
+
+def _address_to_block(session: Session, alert: Alert) -> str:
+    ip = str(alert.source_ip)
+    registered = session.scalar(
+        select(Host.host_id).where(Host.ip_address == ip, Host.is_registered.is_(True))
+    )
+    if alert.origin_kind != HostKind.EXTERNAL or registered is not None:
+        raise ActionAuthorizationError("La dirección de origen no es externa")
+    if is_blocked(session, ip):
+        raise ActionAuthorizationError("La dirección de origen ya está bloqueada")
+    return ip
 
 
 def release_action(
@@ -267,11 +289,17 @@ def is_simulated(action: Action) -> bool | None:
     """Indica si la acción se ejecutó en modo simulado; ``None`` si no llegó a ejecutarse."""
     if action.executed_at is None:
         return None
-    return "container=" not in (action.result or "")
+    result = action.result or ""
+    return "container=" not in result and "firewall=" not in result
 
 
 def _describe(status: ContainmentStatus) -> str:
-    target = "dry_run: simulada" if status.simulated else f"container={status.container_id}"
+    if status.simulated:
+        target = "dry_run: simulada"
+    elif status.kind == "block":
+        target = "firewall=bloqueada"
+    else:
+        target = f"container={status.container_id}"
     return f"{target}; target_ip={status.ip}; ttl_min={status.ttl_min}"
 
 

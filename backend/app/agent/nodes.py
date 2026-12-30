@@ -20,7 +20,7 @@ from ipaddress import ip_address
 from pydantic import ValidationError
 
 from app.alerts import AnomalyAlert
-from app.policy import ActionProposal, DecisionType, PolicyDecision
+from app.policy import ActionProposal, ContainmentAction, DecisionType, PolicyDecision
 
 from .config import AgentConfig
 from .models import (
@@ -160,10 +160,10 @@ class AlertNodes:
         confidence = assessment.confidence if assessment else None
         if confidence is not None and not state["rag_available"]:
             confidence = min(confidence, self.config.degraded_confidence_cap)
-        # El contrato fija la acción y el modelo solo gradúa la confianza y el TTL. El
-        # objetivo y su protección proceden del inventario; el score, de la alerta.
+        # El modelo solo gradúa la confianza y el TTL. La acción, el objetivo y su protección
+        # proceden del inventario; el score, de la alerta.
         proposal = ActionProposal(
-            action="quarantine_host",
+            action=ContainmentAction.for_origin(host.kind).value,
             host_id=host.name or alert.source_ip,
             anomaly_score=alert.anomaly_score,
             dst_ports_distinct=alert.features.dst_ports_distinct,

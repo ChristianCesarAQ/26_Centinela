@@ -33,12 +33,12 @@ export const RESPONSES = [
   {
     id: "confirm",
     title: "Pide aprobación",
-    text: "Score de 0,40 o más cuando falta alguna de esas condiciones. Decide un administrador.",
+    text: "Score de 0,40 o más cuando falta alguna de esas condiciones, o si el origen es externo: aprobarlo lo bloquea en el firewall.",
   },
   {
     id: "escalate",
     title: "Avisa y no aísla",
-    text: "El origen es un equipo protegido, sin registrar o externo. La alerta queda con prioridad para una persona.",
+    text: "El origen es un equipo protegido o sin registrar. La alerta queda con prioridad para una persona.",
   },
   {
     id: "log",

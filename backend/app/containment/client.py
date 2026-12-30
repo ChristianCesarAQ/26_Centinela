@@ -58,6 +58,7 @@ class ContainmentStatus(BaseModel):
     ttl_min: int
     simulated: bool
     state: State
+    kind: Literal["isolate", "block"] = "isolate"
     container_id: str | None = None
     isolated_at: datetime | None = None
     expires_at: datetime | None = None

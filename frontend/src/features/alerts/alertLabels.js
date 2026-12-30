@@ -53,6 +53,7 @@ export const RECOMMENDED_ACTIONS = {
     "Revisa el equipo cuanto antes: sus servicios, sus sesiones abiertas y los cambios recientes. Si está comprometido, retíralo de la red de forma controlada.",
   unregistered:
     "Localiza el equipo por su IP. Si es legítimo, añádelo al inventario; si no, desconéctalo de la red.",
+  // Solo en alertas anteriores a la versión 2: ahora Centinela propone el bloqueo.
   external:
     "Bloquea la IP de origen en el firewall y comprueba qué servicios del destino están expuestos.",
 };

@@ -115,6 +115,12 @@ export function AlertDetail({
               )}
             </p>
             <p className="max-w-[75ch] text-sm text-muted">{decision.reason}</p>
+            {alert.blocks_ip && (
+              <p className="mt-2 text-sm">
+                <span className="text-muted">Dirección que se bloquea: </span>
+                <span className="font-mono text-xs">{alert.source_ip}</span>
+              </p>
+            )}
             {alert.action_host && (
               <p className="mt-2 text-sm">
                 <span className="text-muted">Equipo que se aísla: </span>

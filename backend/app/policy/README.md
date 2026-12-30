@@ -1,19 +1,22 @@
 # Motor de políticas
 
-Decide qué se hace con una propuesta de aislamiento. Es código determinista: no consulta al modelo de
+Decide qué se hace con una propuesta de contención. Es código determinista: no consulta al modelo de
 lenguaje, la red, la base de datos ni Docker. Con los mismos datos devuelve siempre la misma decisión.
 
 ## Reglas
 
 Se aplican en este orden:
 
-1. **Validez.** Se rechaza una acción distinta de `quarantine_host`, irreversible, con valores fuera
-   de rango o con una duración que no esté entre 1 y 30 minutos.
-2. **Tipo de origen.** Un equipo protegido, sin registrar o externo no se aísla: se escala si el score
+1. **Validez.** Se rechaza una acción que no corresponda al origen (`quarantine_host` para un equipo
+   interno, `block_ip` para uno externo), irreversible, con valores fuera de rango o con una duración que
+   no esté entre 1 y 30 minutos.
+2. **Tipo de origen.** Un equipo protegido o sin registrar no se aísla: se escala si el score
    llega a 0,40. Una confianza baja evita la escalada, salvo en un equipo protegido, porque un modelo
    equivocado no debe ocultar que un equipo crítico está comprometido.
-3. **Ya aislado.** Si el origen ya está en cuarentena, solo se registra.
-4. **Evidencia.** Decide entre aislar, pedir aprobación o registrar.
+3. **Ya contenido.** Si el origen ya está aislado o bloqueado, solo se registra.
+4. **Origen externo.** Bloquearlo siempre requiere aprobación
+   ([ADR 9](../../../docs/adr/0009-bloqueo-en-el-firewall.md)).
+5. **Evidencia.** Decide entre aislar, pedir aprobación o registrar.
 
 | Decisión | Condición |
 |---|---|

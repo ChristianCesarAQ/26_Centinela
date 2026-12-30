@@ -10,10 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agent.adapters import PostgreSQLAnalysisRecorder, PostgreSQLHostInventory
-from app.agent.models import AnalysisRecord, AnalysisStatus
+from app.agent.models import AnalysisRecord, AnalysisStatus, HostInfo
 from app.db.models import Alert, AlertFeatures, AuditEvent, Host, Sensor
 from app.db.repository import UnknownSensorError, save_alert, transition_alert
-from app.policy import DecisionType, PolicyConfig
+from app.policy import ContainmentAction, DecisionType, PolicyConfig
 
 from . import queue
 from .hosts import AlertPriority, alert_priority
@@ -49,7 +49,7 @@ def receive_alert(
     if not save_alert(session, alert, origin.kind, priority):
         raise DuplicateAlertError("La alerta ya existe o duplica una ventana registrada")
     if not relevant:
-        _record_low_score(session, alert, origin.name, policy)
+        _record_low_score(session, alert, origin, policy)
         return Reception(alert.alert_id, "logged")
     queue.enqueue(session, alert.alert_id, datetime.now(UTC))
     return Reception(alert.alert_id, "received")
@@ -104,7 +104,7 @@ def _require_active_sensor(session: Session, name: str) -> None:
 
 
 def _record_low_score(
-    session: Session, alert: AnomalyAlert, origin_name: str | None, policy: PolicyConfig
+    session: Session, alert: AnomalyAlert, origin: HostInfo, policy: PolicyConfig
 ) -> None:
     now = datetime.now(UTC)
     reason = (
@@ -119,9 +119,9 @@ def _record_low_score(
             started_at=now,
             finished_at=now,
             host_ip=alert.source_ip,
-            host_name=origin_name,
+            host_name=origin.name,
             anomaly_score=alert.anomaly_score,
-            action="quarantine_host",
+            action=ContainmentAction.for_origin(origin.kind).value,
             confidence=0.0,
             rationale=reason,
             decision_type=DecisionType.LOG_ONLY,
