@@ -29,10 +29,21 @@ class _Order(BaseModel):
     containment: str = Field(min_length=32, max_length=64)
 
 
-class IsolateOrder(_Order):
-    op: Literal["isolate"]
+class _StartOrder(_Order):
     ip: Annotated[str, AfterValidator(lambda value: str(ip_address(value)))]
     ttl_min: int = Field(gt=0, le=MAX_TTL_MIN)
+
+
+class IsolateOrder(_StartOrder):
+    """Aísla un equipo de la red propia."""
+
+    op: Literal["isolate"]
+
+
+class BlockOrder(_StartOrder):
+    """Bloquea una dirección externa en el firewall."""
+
+    op: Literal["block"]
 
 
 class KeepOrder(_Order):
@@ -43,7 +54,8 @@ class ReleaseOrder(_Order):
     op: Literal["release"]
 
 
-Order = IsolateOrder | KeepOrder | ReleaseOrder
+StartOrder = IsolateOrder | BlockOrder
+Order = StartOrder | KeepOrder | ReleaseOrder
 _ORDER = TypeAdapter(Annotated[Order, Field(discriminator="op")])
 
 

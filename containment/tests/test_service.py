@@ -2,6 +2,7 @@
 
 import json
 import logging
+import sqlite3
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -12,12 +13,24 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 import api
-from inventory import load_isolatable
+from inventory import load_limits
 from mechanism import DockerNetworks, MechanismError
-from orders import IsolateOrder, KeepOrder, ReleaseOrder
+from orders import BlockOrder, IsolateOrder, KeepOrder, ReleaseOrder
+from perimeter import PerimeterFirewall
 from registry import Registry, State
 from service import ContainmentService, OrderRejected, UnknownContainment
-from support import HOST, ID, NOW, PUBLIC_KEY, FakeDocker, key_pair, sign
+from support import (
+    HOST,
+    ID,
+    NOW,
+    OUTSIDER,
+    PUBLIC_KEY,
+    FakeDocker,
+    key_pair,
+    limits,
+    sign,
+    start_firewall,
+)
 
 logging.disable(logging.CRITICAL)  # los fallos provocados son parte de las pruebas
 
@@ -27,6 +40,10 @@ CORPORATE = {"vlan-corp": HOST}
 
 def isolate(containment=ID, ip=HOST, ttl_min=30):
     return IsolateOrder(op="isolate", containment=containment, ip=ip, ttl_min=ttl_min)
+
+
+def block(containment=ID, ip=OUTSIDER, ttl_min=30):
+    return BlockOrder(op="block", containment=containment, ip=ip, ttl_min=ttl_min)
 
 
 def release(containment=ID):
@@ -44,6 +61,8 @@ class ServiceTestCase(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "containments.db"
+        self.socket = Path(temp.name) / "control.sock"
+        self.firewall = start_firewall(self, self.socket)
         self.service = self.start()
 
     def start(self, simulate=False):
@@ -52,8 +71,11 @@ class ServiceTestCase(unittest.TestCase):
         self.addCleanup(registry.close)
         return ContainmentService(
             registry,
-            DockerNetworks(lambda: self.docker, "vlan-corp", "vlan-quarantine"),
-            frozenset({HOST, "172.30.0.13"}),
+            {
+                "isolate": DockerNetworks(lambda: self.docker, "vlan-corp", "vlan-quarantine"),
+                "block": PerimeterFirewall(self.socket),
+            },
+            limits(HOST, "172.30.0.13", protected=("172.30.0.2",)),
             simulate=simulate,
             clock=lambda: self.now,
         )
@@ -127,6 +149,55 @@ class OrderTests(ServiceTestCase):
         self.docker.failing = set()
         self.assertEqual(self.service.apply(release()).state, State.RELEASED)
         self.assertIsNone(self.service.get(ID).error)
+
+
+class BlockTests(ServiceTestCase):
+    def test_external_address_is_blocked_and_unblocked(self):
+        self.assertEqual(self.service.apply(block()).state, State.ISOLATED)
+        self.assertEqual(self.firewall.blocked, {OUTSIDER})
+        self.now += timedelta(minutes=30)
+        self.service.review()
+        self.assertEqual(self.service.get(ID).state, State.EXPIRED)
+        self.assertEqual(self.firewall.blocked, set())
+        self.assertEqual(self.docker.calls, [])
+
+    def test_own_network_is_never_blocked(self):
+        for ip in (HOST, "172.30.0.2", "10.1.2.3", "127.0.0.1", "169.254.1.1", "224.0.0.1", "::1"):
+            with self.subTest(ip), self.assertRaises(OrderRejected):
+                self.service.apply(block(ip=ip))
+        self.assertEqual(self.firewall.blocked, set())
+
+    def test_external_address_is_never_isolated(self):
+        with self.assertRaises(OrderRejected):
+            self.service.apply(isolate(ip=OUTSIDER))
+
+    def test_failed_block_leaves_no_rule(self):
+        self.firewall.failing = {"add"}
+        self.assertEqual(self.service.apply(block()).state, State.FAILED)
+        self.assertEqual(self.firewall.blocked, set())
+
+    def test_unreachable_firewall_does_not_close_the_block(self):
+        self.service.apply(block())
+        self.socket.unlink()
+        self.service.review()
+        self.assertEqual(self.service.get(ID).state, State.ISOLATED)
+        with self.assertRaises(MechanismError):
+            self.service.apply(release())
+
+    def test_block_lost_when_the_firewall_restarts_is_closed(self):
+        self.service.apply(block())
+        self.firewall.blocked.clear()
+        self.service.review()
+        self.assertEqual(self.service.get(ID).state, State.LOST)
+
+    def test_registry_created_before_blocks_is_still_valid(self):
+        self.service.apply(isolate())
+        with sqlite3.connect(self.path) as registry:
+            registry.execute("ALTER TABLE containments DROP COLUMN kind")
+        service = self.start()
+        self.assertEqual(service.get(ID).kind, "isolate")
+        self.assertEqual(service.apply(release()).state, State.RELEASED)
+        self.assert_free()
 
 
 class ReviewTests(ServiceTestCase):
@@ -217,12 +288,14 @@ class InventoryTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "inventory.json"
             path.write_text(json.dumps({"hosts": hosts, "sensors": []}))
-            return load_isolatable(path)
+            return load_limits(path, ())
 
     def test_only_unprotected_hosts_can_be_isolated(self):
         gateway = {"ip": "172.30.0.1", "hostname": "gateway", "protected": True}
         client = {"ip": HOST, "hostname": "client-b"}
-        self.assertEqual(self.load(gateway, client), {HOST})
+        loaded = self.load(gateway, client)
+        self.assertTrue(loaded.can_isolate(HOST))
+        self.assertFalse(loaded.can_isolate(gateway["ip"]))
 
     def test_misspelled_protection_is_an_error(self):
         for entry in ({"protcted": True}, {"protected": "true"}):

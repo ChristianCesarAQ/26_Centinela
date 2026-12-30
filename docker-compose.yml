@@ -31,10 +31,14 @@ services:
       vlan-corp:
         ipv4_address: 172.30.0.13
 
+  # Equipo accesible desde la red externa. La ruta de vuelta pasa por el firewall; sin ella
+  # respondería por la puerta de enlace de Docker.
   client-d:
     image: alpine:3.25
     container_name: client-d
-    command: sleep infinity
+    command: sh -c "ip route add 203.0.113.0/24 via 172.30.0.254 && exec sleep infinity"
+    init: true
+    cap_add: [ NET_ADMIN ]
     networks:
       vlan-corp:
         ipv4_address: 172.30.0.14
@@ -117,8 +121,10 @@ services:
       CONTAINMENT_DRY_RUN:
       CONTAINMENT_CORPORATE_NETWORK:
       CONTAINMENT_QUARANTINE_NETWORK:
+      INTERNAL_NETWORKS:
     volumes:
       - containment-data:/data
+      - firewall-control:/run/firewall:ro
       - ./backend/inventory.json:/app/inventory.json:ro
       - type: bind
         source: ./secrets/containment-public-key.pem
@@ -157,6 +163,28 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - docker-api
+
+  # Firewall perimetral: une la red externa con la corporativa y descarta el tráfico de las
+  # direcciones bloqueadas. Se controla por un socket local, inaccesible desde ambas redes.
+  # No traduce direcciones, para que el sensor observe la IP externa real.
+  firewall:
+    build: ./firewall
+    container_name: firewall
+    init: true
+    read_only: true
+    security_opt: [ "no-new-privileges:true" ]
+    cap_drop: [ ALL ]
+    cap_add: [ NET_ADMIN ] # reglas de nftables de su propio espacio de red
+    restart: on-failure
+    sysctls:
+      net.ipv4.ip_forward: 1
+    volumes:
+      - firewall-control:/run/firewall
+    networks:
+      internet:
+        ipv4_address: 203.0.113.254
+      vlan-corp:
+        ipv4_address: 172.30.0.254
 
   # Mantiene creada la red de cuarentena: Compose omite las que no usa ningún servicio.
   quarantine:
@@ -224,6 +252,18 @@ services:
       vlan-corp:
         ipv4_address: 172.30.0.66
 
+  # Atacante situado fuera de la red. Solo llega a ella a través del firewall.
+  outsider:
+    build: ./attacker
+    container_name: outsider
+    profiles: [ "attack" ]
+    command: sh -c "ip route add 172.30.0.0/24 via 203.0.113.254 && exec sleep infinity"
+    init: true
+    cap_add: [ NET_ADMIN ]
+    networks:
+      internet:
+        ipv4_address: 203.0.113.66
+
   frontend:
     build: ./frontend
     container_name: frontend
@@ -257,6 +297,11 @@ networks:
     driver_opts:
       macvlan_mode: private
     internal: true # impide también la salida a Internet
+  # Red externa simulada, con un rango reservado para documentación (RFC 5737).
+  internet:
+    ipam:
+      config:
+        - subnet: 203.0.113.0/24
   vlan-mgmt:
     driver: bridge
   # Entre el backend y el servicio de contención.
@@ -267,6 +312,7 @@ networks:
     internal: true
 
 volumes:
+  firewall-control:                    # socket de control del firewall
   containment-data:                    # contenciones activas y su vencimiento
   chroma-data:
   knowledge-data:

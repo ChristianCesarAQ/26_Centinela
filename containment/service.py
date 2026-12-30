@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 
+from inventory import Limits
 from mechanism import Mechanism, MechanismError
-from orders import IsolateOrder, KeepOrder, Order
+from orders import KeepOrder, Order, ReleaseOrder, StartOrder
 from registry import Containment, Registry, State
 
 log = logging.getLogger("containment.service")
@@ -30,20 +31,22 @@ class ContainmentService:
 
     ``simulate`` solo afecta a los aislamientos nuevos: un equipo aislado de verdad se
     libera aunque después se active la simulación.
+
+    ``mechanisms`` asocia cada tipo de orden, ``isolate`` o ``block``, con quien la ejecuta.
     """
 
     def __init__(
         self,
         registry: Registry,
-        mechanism: Mechanism,
-        isolatable: frozenset[str],
+        mechanisms: Mapping[str, Mechanism],
+        limits: Limits,
         *,
         simulate: bool,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._registry = registry
-        self._mechanism = mechanism
-        self._isolatable = isolatable
+        self._mechanisms = mechanisms
+        self._limits = limits
         self._clock = clock
         # Las órdenes y la revisión periódica no pueden actuar a la vez sobre un equipo.
         self._lock = threading.Lock()
@@ -55,8 +58,8 @@ class ContainmentService:
 
     def apply(self, order: Order) -> Containment:
         with self._lock:
-            if isinstance(order, IsolateOrder):
-                return self._isolate(order)
+            if not isinstance(order, (KeepOrder, ReleaseOrder)):
+                return self._start(order)
             containment = self._find(order.containment)
             if containment.state is not State.ISOLATED:
                 return containment
@@ -73,19 +76,22 @@ class ContainmentService:
                 except MechanismError as error:
                     log.warning("Contención de %s sin revisar: %s", containment.ip, error)
 
-    def _isolate(self, order: IsolateOrder) -> Containment:
+    def _start(self, order: StartOrder) -> Containment:
         existing = self._registry.get(order.containment)
         if existing is not None:
-            if existing.ip != order.ip:
+            if (existing.kind, existing.ip) != (order.op, order.ip):
                 raise OrderRejected("El identificador pertenece a otra contención")
             return existing
-        if order.ip not in self._isolatable:
+        if order.op == "isolate" and not self._limits.can_isolate(order.ip):
             raise OrderRejected("El equipo está protegido o no está registrado")
+        if order.op == "block" and not self._limits.can_block(order.ip):
+            raise OrderRejected("La dirección pertenece a la red propia y no puede bloquearse")
         if any(active.ip == order.ip for active in self._registry.active()):
-            raise OrderRejected("El equipo ya está aislado")
+            raise OrderRejected("La dirección ya tiene una contención activa")
 
         containment = Containment(
             id=order.containment,
+            kind=order.op,
             ip=order.ip,
             ttl_min=order.ttl_min,
             simulated=self.simulate,
@@ -94,23 +100,25 @@ class ContainmentService:
         )
         try:
             if not self.simulate:
-                containment = containment.update(container_id=self._mechanism.locate(order.ip))
+                mechanism = self._mechanisms[order.op]
+                containment = containment.update(container_id=mechanism.locate(order.ip))
                 # Se registra antes de actuar: si el proceso se interrumpe, la revisión
                 # encuentra el equipo y resuelve su estado.
                 self._registry.save(containment)
-                self._mechanism.isolate(containment.container_id, order.ip)
+                mechanism.isolate(containment.container_id, order.ip)
         except MechanismError as error:
-            log.error("No se pudo aislar %s: %s", order.ip, error)
+            log.error("No se pudo contener %s (%s): %s", order.ip, order.op, error)
             return self._registry.save(self._failed(containment, str(error)))
-        log.info("Aislado %s durante %s min", order.ip, order.ttl_min)
+        log.info("Contenido %s (%s) durante %s min", order.ip, order.op, order.ttl_min)
         return self._registry.save(self._isolated(containment))
 
     def _review(self, containment: Containment) -> None:
-        if not containment.simulated and not self._mechanism.is_isolated(containment.container_id):
+        mechanism = self._mechanisms[containment.kind]
+        if not containment.simulated and not mechanism.is_isolated(containment.container_id):
             if containment.state is State.APPLYING:
                 self._registry.save(self._failed(containment, "El aislamiento se interrumpió"))
                 return
-            log.warning("%s volvió a la red sin intervención del servicio", containment.ip)
+            log.warning("La contención de %s terminó por causas ajenas al servicio", containment.ip)
             self._registry.save(containment.update(state=State.LOST, closed_at=self._clock()))
             return
         if containment.state is State.APPLYING:
@@ -121,7 +129,7 @@ class ContainmentService:
     def _release(self, containment: Containment, state: State) -> Containment:
         if not containment.simulated:
             try:
-                self._mechanism.release(containment.container_id, containment.ip)
+                self._mechanisms[containment.kind].release(containment.container_id, containment.ip)
             except MechanismError as error:
                 self._registry.save(containment.update(error=str(error)))
                 raise

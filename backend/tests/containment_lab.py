@@ -4,6 +4,7 @@ Las pruebas atraviesan el contrato completo entre ambos servicios: firma, HTTP y
 """
 
 import sys
+from ipaddress import ip_address
 from pathlib import Path
 
 import httpx2
@@ -11,11 +12,13 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
+from app.config import NetworkSettings
 from app.containment import ContainmentClient, ContainmentGateway, OrderSigner
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "containment"))
 
 import api
+import inventory
 import mechanism
 import registry
 import service
@@ -58,8 +61,16 @@ class ContainmentLab:
         key = ec.generate_private_key(ec.SECP256R1())
         self.outage = outage
         self.network = FakeNetwork(failing)
+        self.perimeter = FakeNetwork(failing)
         self.service = service.ContainmentService(
-            registry.Registry(":memory:"), self.network, frozenset(hosts), simulate=simulate
+            registry.Registry(":memory:"),
+            {"isolate": self.network, "block": self.perimeter},
+            inventory.Limits(
+                registered=frozenset(map(ip_address, hosts)),
+                protected=frozenset(),
+                internal=NetworkSettings().internal_networks,
+            ),
+            simulate=simulate,
         )
         self._witness = witness.Witness(":memory:")
         self._verifier = OrderVerifier(

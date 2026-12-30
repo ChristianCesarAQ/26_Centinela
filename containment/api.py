@@ -14,9 +14,10 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from config import Settings
-from inventory import load_isolatable
+from inventory import load_limits
 from mechanism import DockerNetworks, MechanismError
 from orders import InvalidOrder, OrderVerifier
+from perimeter import PerimeterFirewall
 from registry import Containment, Registry
 from service import ContainmentService, OrderRejected, UnknownContainment
 from witness import Anchor, AnchorConflict, Witness
@@ -59,12 +60,15 @@ def docker_connector(url: str):
 def build_service(settings: Settings) -> ContainmentService:
     return ContainmentService(
         Registry(settings.registry_path),
-        DockerNetworks(
-            docker_connector(settings.docker_url),
-            settings.corporate_network,
-            settings.quarantine_network,
-        ),
-        load_isolatable(settings.inventory_path),
+        {
+            "isolate": DockerNetworks(
+                docker_connector(settings.docker_url),
+                settings.corporate_network,
+                settings.quarantine_network,
+            ),
+            "block": PerimeterFirewall(settings.firewall_socket),
+        },
+        load_limits(settings.inventory_path, settings.internal_networks),
         simulate=settings.dry_run,
     )
 
