@@ -26,7 +26,8 @@ lenguaje.
 | Ataque | Protección actual | Riesgo que queda |
 |---|---|---|
 | Escanear un servidor para que lo aíslen | Se aísla al origen, nunca al destino ([ADR 3](adr/0003-se-aisla-al-origen.md)) | — |
-| Falsificar la IP de origen para aislar a un tercero | Equipos protegidos, tres aislamientos autónomos por hora y liberación automática | **No se impide.** Corresponde al switch: DHCP Snooping e IP Source Guard |
+| Falsificar la IP de origen para aislar a un tercero | Equipos protegidos, tres aislamientos autónomos por hora y liberación automática. Bloquear una IP externa siempre exige aprobación ([ADR 9](adr/0009-bloqueo-en-el-firewall.md)) | **No se impide.** Corresponde al switch: DHCP Snooping e IP Source Guard |
+| Bloquear la propia red en el firewall | El servicio de contención rechaza las direcciones registradas y las de `INTERNAL_NETWORKS` | Una red propia que falte en esa lista |
 | Aislar un equipo esencial | Los protegidos se escalan, nunca se aíslan; se comprueba al decidir, al firmar y, con un inventario propio, al ejecutar | Un equipo esencial sin marcar en el inventario |
 | Manipular al modelo con instrucciones en los datos | Solo recibe cifras, direcciones y documentos internos; formato estricto, sin herramientas y con reglas que no controla | Un documento manipulado puede alterar la confianza o la justificación. No se ha medido con ataques dirigidos |
 | Que el modelo invente datos | Se rechazan precedentes inexistentes, campos desconocidos y valores fuera de rango | La justificación es texto libre y puede contener errores |
@@ -51,7 +52,7 @@ lenguaje.
 ## Riesgos abiertos
 
 1. **El backend puede firmar órdenes.** Quien lo controle podría aislar equipos registrados que no
-   estén protegidos, o mantenerlos aislados. No podría aislar los protegidos ni usar Docker
+   estén protegidos, o mantenerlos aislados, y bloquear direcciones externas legítimas. No podría aislar los protegidos ni usar Docker
    ([ADR 6](adr/0006-servicio-de-contencion-separado.md)).
 2. **El filtro de Docker es una pieza crítica.** Tiene acceso al socket, y un fallo suyo daría control
    sobre el anfitrión. Quien controle el servicio de contención podría además mover cualquier contenedor

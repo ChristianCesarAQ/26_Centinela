@@ -12,3 +12,4 @@ Cada archivo explica una decisión: qué problema había, qué se eligió, qué 
 | [6](0006-servicio-de-contencion-separado.md) | Servicio de contención separado | Aceptada |
 | [7](0007-entrada-cifrada-para-los-sensores.md) | Entrada cifrada y separada para los sensores | Aceptada |
 | [8](0008-auditoria-encadenada-con-testigo.md) | Auditoría encadenada, con un testigo externo | Aceptada |
+| [9](0009-bloqueo-en-el-firewall.md) | Los orígenes externos se bloquean en un firewall, con aprobación | Aceptada |

@@ -38,8 +38,9 @@ flowchart LR
   R[(Políticas e<br/>incidentes previos)] --> G
   G -->|propuesta| P{Motor de políticas<br/>decide}
   P -->|caso claro| Q[Cuarentena<br/>30 min como máximo]
-  P -->|duda| H[Administrador]
+  P -->|duda u origen externo| H[Administrador]
   H -->|aprueba| Q
+  H -->|aprueba, si es externo| F[Bloqueo en el firewall<br/>30 min como máximo]
 ```
 
 El sensor aprende solo de tráfico normal y mide puertos, equipos contactados y conexiones fallidas. Los detalles
@@ -90,6 +91,14 @@ Sin un modelo de lenguaje, cada alerta relevante espera tu aprobación. Para act
    decisión, y apruébala si espera por ti.
 4. En *Hosts*, `attacker` está en cuarentena y `client-b` sigue funcionando. Libéralo o espera a que venza el plazo.
 
+Para probar un ataque desde fuera de la red, usa `outsider`, que solo llega a ella a través del firewall. La alerta
+espera tu aprobación y, al darla, el firewall bloquea su dirección:
+
+```bash
+docker compose --profile attack up -d --build outsider
+docker exec -it outsider ./scan.sh 172.30.0.14
+```
+
 Escanea solo redes en las que tengas autorización.
 
 ## Del laboratorio a una red real
@@ -101,6 +110,7 @@ La detección y la decisión no dependen de Docker. Cambian los dos extremos:
 | Captura | Puente de Docker | Puerto espejo o TAP |
 | Identidad del equipo | IP fija | MAC, puerto del switch o 802.1X |
 | Aislamiento | Mover el contenedor de red | NAC por RADIUS, switch o EDR |
+| Bloqueo de un origen externo | Contenedor con `nftables` | API del firewall perimetral |
 
 Esta parte es diseño y no se ha probado en equipos físicos. Lo que faltaría se explica en
 [redes-reales.md](docs/redes-reales.md).

@@ -17,7 +17,7 @@ Eso convierte la defensa en un arma: para dejar un servidor sin conexión bastar
 | Interno, registrado y no protegido | Puede aislarse, de forma autónoma o con aprobación |
 | Protegido | Se escala con prioridad crítica: puede estar comprometido |
 | Interno sin registrar | Se escala con prioridad alta: hay que identificarlo |
-| Externo | Se escala y se recomienda bloquearlo en el firewall |
+| Externo | Se propone bloquearlo en el firewall ([decisión 9](0009-bloqueo-en-el-firewall.md)); hasta la versión 1.1.0 se escalaba |
 
 El destino no se aísla. Si acaba comprometido y empieza a explorar la red, será el origen de otra
 alerta.
@@ -34,4 +34,4 @@ alerta.
 - El inventario pasa a ser una pieza de seguridad: un equipo esencial debe figurar como protegido.
 - Falsificar la dirección de origen sigue siendo posible
   ([modelo de amenazas](../modelo-amenazas.md#ataques-contra-el-propio-sistema)).
-- Frenar un origen externo exige integrar un firewall, que hoy no existe.
+- Frenar un origen externo exige un mecanismo distinto del aislamiento.

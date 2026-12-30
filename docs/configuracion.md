@@ -25,7 +25,7 @@ Son las que incluye `.env.example`.
 | `SENSOR_API_KEY` | Para recibir alertas | Credencial compartida entre el sensor y la API; mínimo 32 caracteres. Sin ella, la API rechaza las alertas |
 | `AGENT_MODEL` | Para el análisis con IA | Nombre exacto del modelo de lenguaje. Sin él, las alertas se resuelven con reglas y requieren revisión humana |
 | `OPENAI_API_KEY` | Para el análisis con IA | Credencial del proveedor. Un servidor local compatible puede aceptar cualquier texto |
-| `CONTAINMENT_DRY_RUN` | No | `true` (por defecto) simula la contención; `false` cambia de red los contenedores |
+| `CONTAINMENT_DRY_RUN` | No | `true` (por defecto) simula la contención; `false` cambia de red los contenedores y bloquea direcciones en el firewall |
 
 ## Opciones avanzadas
 
@@ -49,7 +49,7 @@ veces. Después queda como «Análisis fallido» y puede reintentarse desde el p
 |---|---|---|
 | `CONTAINMENT_CORPORATE_NETWORK` | `vlan-corp` | Red de Docker en la que están los equipos vigilados |
 | `CONTAINMENT_QUARANTINE_NETWORK` | `vlan-quarantine` | Red de Docker a la que se trasladan los equipos aislados |
-| `INTERNAL_NETWORKS` | Rangos privados (RFC 1918 y RFC 4193) | Redes propias en notación CIDR, separadas por comas. Un origen interno que falta en el inventario se escala con prioridad alta; uno externo, con prioridad normal |
+| `INTERNAL_NETWORKS` | Rangos privados (RFC 1918 y RFC 4193) | Redes propias en notación CIDR, separadas por comas. Un origen interno que falta en el inventario se escala con prioridad alta; uno externo, con prioridad normal, y puede bloquearse. Las direcciones de estas redes nunca se bloquean |
 
 ### Acceso al panel
 
@@ -100,6 +100,7 @@ panel, en el `8000`, no las acepta.
 |---|---|---|
 | `frontend` | Sin privilegios | Ninguna; sistema de archivos de solo lectura |
 | `containment` | Sin privilegios | Ninguna; sistema de archivos de solo lectura |
+| `firewall` | `root` | Solo `NET_ADMIN`, para sus propias reglas; sistema de archivos de solo lectura |
 | `docker-proxy` | `root` | Ninguna; sistema de archivos de solo lectura |
 | `backend` | `root` | Ninguna |
 | `sensor` | `root` | Solo `NET_RAW` |
