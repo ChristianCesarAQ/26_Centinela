@@ -11,6 +11,9 @@ mkdir -p "$E2E_SECRETS"
 {
   echo "POSTGRES_PASSWORD=e2e"
   echo "SENSOR_API_KEY=$(openssl rand -hex 32)"
+  echo "CONTAINMENT_DRY_RUN=false"
+  echo "CONTAINMENT_CORPORATE_NETWORK=e2e-vlan-corp"
+  echo "CONTAINMENT_QUARANTINE_NETWORK=e2e-vlan-quarantine"
 } > "$work/env"
 
 compose() {
@@ -22,7 +25,7 @@ finish() {
   status=$?
   trap - EXIT
   if [ "$status" -ne 0 ]; then
-    compose logs --tail 40 backend mcp-worker sensor >&2 || true
+    compose logs --tail 40 backend containment docker-proxy sensor >&2 || true
   fi
   compose --profile setup down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -74,9 +77,10 @@ port_scan() {
 }
 
 echo "Preparación"
-compose run --rm --build mcp-keygen >/dev/null 2>&1 || fail "no se generaron las claves"
+compose run --rm --build keygen >/dev/null 2>&1 || fail "no se generaron las claves"
 compose up -d --build --wait --quiet-pull \
-  sensor mcp-worker llm attacker client-a client-b client-c client-d router outsider >"$work/up.log" 2>&1 || {
+  backend sensor containment quarantine llm attacker client-a client-b client-c client-d router outsider \
+  >"$work/up.log" 2>&1 || {
   tail -n 30 "$work/up.log" >&2
   fail "los servicios no arrancaron"
 }
@@ -140,11 +144,67 @@ wait_alert $net.13 contained 30
 [ "$(networks_of client-c)" = "e2e-vlan-quarantine " ] || fail "el equipo no volvió a aislarse"
 ok "si reincide, vuelve a quedar aislado"
 
-echo "Vence la contención"
-wait_alert $net.66 reverted 90
-[ "$(networks_of attacker)" = "e2e-vlan-corp " ] || fail "el atacante no volvió a su red"
-reachable 66 || fail "el atacante no recuperó su dirección"
+echo "Vence la contención con el backend y la base de datos detenidos"
+# Se usa la contención recién creada: la primera puede haber vencido durante los casos previos.
+compose stop -t 1 backend postgres >/dev/null 2>&1
+[ "$(networks_of client-c)" = "e2e-vlan-quarantine " ] || fail "el equipo ya no estaba aislado"
+deadline=$(($(date +%s) + 75))
+until [ "$(networks_of client-c)" = "e2e-vlan-corp " ]; do
+  [ "$(date +%s)" -lt "$deadline" ] || fail "el equipo no volvió a su red"
+  sleep 1
+done
+reachable 13 || fail "el equipo no recuperó su dirección"
 ok "el equipo vuelve a la red con la misma dirección"
+compose up -d --wait backend >/dev/null 2>&1 || fail "el backend no volvió a arrancar"
+wait_alert $net.13 reverted 30
+wait_alert $net.66 reverted 30
+ok "el panel refleja la liberación cuando el backend vuelve"
+
+echo "Se compromete el backend"
+# Con la clave privada se puede firmar cualquier orden, pero no eludir los límites del servicio.
+result=$(compose exec -T backend python -c '
+import sys
+from app.containment import ContainmentError, gateway_from_env
+gateway = gateway_from_env()
+try:
+    gateway.client.send(gateway.signer.isolate("x" * 43, sys.argv[1], 30))
+    print("ejecutada")
+except ContainmentError as error:
+    print(error)' 172.31.250.2)
+case $result in *protegido*) ;; *) fail "el servicio aceptó aislar un equipo protegido: $result" ;; esac
+ok "el servicio se niega a aislar un equipo protegido"
+if compose exec -T backend sh -c 'ls /var/run/docker.sock' >/dev/null 2>&1; then
+  fail "el backend tiene acceso al socket de Docker"
+fi
+if compose exec -T backend python -c 'import socket; socket.create_connection(("docker-proxy", 2375), 2)' \
+  >/dev/null 2>&1; then
+  fail "el backend alcanza el filtro de Docker"
+fi
+ok "el backend no tiene acceso a Docker"
+
+echo "Se compromete el servicio de contención"
+allowed=$(compose exec -T containment python -c '
+import docker
+client = docker.APIClient("tcp://docker-proxy:2375", version="auto")
+target = client.containers()[0]["Id"]
+attempts = {
+    "inspeccionar": lambda: client.inspect_container(target),
+    "ejecutar": lambda: client.exec_create(target, "id"),
+    "crear": lambda: client.create_container("alpine:3.25"),
+    "eliminar": lambda: client.remove_container(target, force=True),
+    "usar otra red": lambda: client.connect_container_to_network(target, "bridge"),
+}
+allowed = []
+for name, attempt in attempts.items():
+    try:
+        attempt()
+        allowed.append(name)
+    except docker.errors.APIError as error:
+        if error.response.status_code not in (403, 405):
+            allowed.append(f"{name} ({error.response.status_code})")
+print(", ".join(allowed) or "ninguna")')
+[ "$allowed" = ninguna ] || fail "el filtro de Docker permite: $allowed"
+ok "el filtro de Docker solo permite mover contenedores entre las dos redes"
 
 echo "Tiempos del primer caso, desde la observación"
 query "SELECT '  recepción ' || round(extract(epoch FROM a.received_at - a.observed_at), 2)

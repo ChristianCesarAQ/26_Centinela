@@ -13,6 +13,14 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: pip
+    directory: /containment
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      containment:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
     directory: /sensor
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
@@ -36,7 +44,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: docker
-    directories: [/backend, /sensor, /frontend, /attacker]
+    directories: [/backend, /containment, /sensor, /frontend, /attacker]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     ignore:

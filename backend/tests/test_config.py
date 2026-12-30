@@ -43,13 +43,13 @@ class DatabaseSettingsTests(unittest.TestCase):
 class DefaultsTests(unittest.TestCase):
     def test_defaults_are_the_restrictive_option(self):
         with environment():
-            self.assertTrue(ContainmentSettings().dry_run)
+            self.assertIsNone(ContainmentSettings().private_key_path)
             self.assertFalse(AuthSettings().allow_registration)
             self.assertIsNone(AuthSettings().sensor_api_key)
 
     def test_empty_variables_count_as_undefined(self):
-        with environment(MCP_DRY_RUN="", SENSOR_API_KEY="", AGENT_TEMPERATURE=""):
-            self.assertTrue(ContainmentSettings().dry_run)
+        with environment(CONTAINMENT_URL="", SENSOR_API_KEY="", AGENT_TEMPERATURE=""):
+            self.assertEqual(ContainmentSettings().url, "http://containment:8000")
             self.assertIsNone(AuthSettings().sensor_api_key)
             self.assertIsNone(AgentSettings().temperature)
 
@@ -76,9 +76,8 @@ class NetworkSettingsTests(unittest.TestCase):
 class ValidationTests(unittest.TestCase):
     def test_invalid_values_are_rejected(self):
         cases = (
-            (ContainmentSettings, {"MCP_DRY_RUN": "yes"}),
-            (ContainmentSettings, {"MCP_DRY_RUN": "0"}),
-            (ContainmentSettings, {"MCP_TTL_CHECK_INTERVAL_S": "0"}),
+            (AuthSettings, {"AUTH_COOKIE_SECURE": "yes"}),
+            (AuthSettings, {"AUTH_COOKIE_SECURE": "0"}),
             (NetworkSettings, {"INTERNAL_NETWORKS": "10.0.0.1/8"}),
             (NetworkSettings, {"INTERNAL_NETWORKS": "red-interna"}),
             (AuthSettings, {"AUTH_ALLOW_REGISTRATION": "quizas"}),
@@ -138,7 +137,9 @@ class SecretTests(unittest.TestCase):
 class StartupCheckTests(unittest.TestCase):
     def test_every_error_is_reported_with_its_variable_and_without_its_value(self):
         with (
-            environment(SENSOR_API_KEY=SECRET, AUTH_SESSION_TTL_HOURS="0", MCP_DRY_RUN=SECRET),
+            environment(
+                SENSOR_API_KEY=SECRET, AUTH_SESSION_TTL_HOURS="0", AUTH_COOKIE_SECURE=SECRET
+            ),
             self.assertRaises(SystemExit) as caught,
         ):
             config.main()
@@ -147,7 +148,7 @@ class StartupCheckTests(unittest.TestCase):
             "POSTGRES_PASSWORD",
             "SENSOR_API_KEY",
             "AUTH_SESSION_TTL_HOURS",
-            "MCP_DRY_RUN",
+            "AUTH_COOKIE_SECURE",
         ):
             self.assertIn(f"{name}:", message)
         self.assertNotIn(SECRET, message)

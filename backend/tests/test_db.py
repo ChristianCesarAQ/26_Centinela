@@ -4,12 +4,9 @@ import json
 import unittest
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
-from unittest.mock import Mock
 from uuid import uuid4
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.agent import AgentDependencies, AlertAgent, RetrievedContext
@@ -27,32 +24,17 @@ from app.db.models import (
     Alert,
     AlertFeatures,
     AlertStatusHistory,
-    AuditEvent,
     Host,
     PolicyDecision,
     Sensor,
-    User,
 )
 from app.db.repository import (
     InvalidAlertTransition,
     UnknownSensorError,
-    is_contained,
     save_alert,
     transition_alert,
 )
 from app.db.seed import Inventory, apply_inventory
-from app.mcp import (
-    ActionExecutionError,
-    CommandSigner,
-    DryRunQuarantineExecutor,
-    SignedCommandExecutor,
-    close_lost_containments,
-    create_signed_action,
-    execute_persisted_action,
-    keep_action,
-    release_action,
-    release_expired_actions,
-)
 from app.policy import DecisionType
 from tests.database import FUTURE, DatabaseTestCase
 from tests.test_alerts import valid_alert
@@ -76,25 +58,6 @@ class HighConfidenceModel:
                 "rationale": "Escaneo de puertos.",
             }
         )
-
-
-class FailingQuarantine:
-    def quarantine_host(self, target_ip, ttl_min):
-        raise ActionExecutionError("Docker no disponible")
-
-    def release_host(self, target_ip, container_id=None):
-        raise ActionExecutionError("Docker no disponible")
-
-
-def make_signer():
-    key = ec.generate_private_key(ec.SECP256R1())
-    return CommandSigner(
-        private_key_pem=key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
 
 
 class PersistenceTests(DatabaseTestCase):
@@ -287,199 +250,6 @@ class PersistenceTests(DatabaseTestCase):
         stored = self.session.get(AgentAnalysis, record.analysis_id)
         self.assertIsNone(stored.decision_id)
         self.assertEqual(self.session.get(Alert, alert.alert_id).status, "received")
-
-    def test_signed_action_is_persisted_executed_and_contains_alert(self):
-        alert, action = self._executed_action()
-        self.assertIn("dry_run", action.result)
-        self.assertEqual(action.status, "executed")
-        self.assertEqual(action.expires_at, alert.observed_at + timedelta(minutes=31))
-        self.assertEqual(self.session.get(Alert, alert.alert_id).status, "contained")
-
-    def _executed_action(self, ttl_min=30):
-        alert = self._alert()
-        self._register_host(alert.source_ip, "origen")
-        save_alert(self.session, alert)
-        decision = PolicyDecision(
-            alert_id=alert.alert_id,
-            target_host_id=self.session.scalar(
-                select(Host.host_id).where(Host.ip_address == alert.source_ip)
-            ),
-            proposed_action="quarantine_host",
-            confidence=0.95,
-            reversible=True,
-            ttl_min=ttl_min,
-            decision_type="autonomous",
-            reason="prueba",
-            autonomous_actions_in_window=0,
-        )
-        self.session.add(decision)
-        self.session.flush()
-        transition_alert(self.session, alert.alert_id, "approved", "prueba")
-        signer = make_signer()
-        action, signed = create_signed_action(
-            self.session, decision.decision_id, signer, clock=lambda: alert.observed_at
-        )
-        execute_persisted_action(
-            self.session,
-            signed,
-            SignedCommandExecutor(
-                signer,
-                DryRunQuarantineExecutor(),
-                clock=lambda: alert.observed_at + timedelta(minutes=1),
-            ),
-        )
-        return alert, action
-
-    def _admin_user(self):
-        user = User(
-            username="action-admin",
-            email="action-admin@example.test",
-            password_hash="!",
-            role="admin",
-        )
-        self.session.add(user)
-        self.session.flush()
-        return user
-
-    def test_keep_action_disables_ttl_and_worker_skips_it(self):
-        _, action = self._executed_action()
-        admin = self._admin_user()
-        kept = keep_action(
-            self.session,
-            action.action_id,
-            admin.user_id,
-            clock=lambda: action.expires_at - timedelta(seconds=1),
-        )
-        self.assertIsNone(kept.expires_at)
-        self.assertEqual(kept.status, "executed")
-        self.assertEqual(
-            self.session.scalar(
-                select(func.count())
-                .select_from(AuditEvent)
-                .where(
-                    AuditEvent.event_type == "action_ttl_disabled",
-                    AuditEvent.entity_id == str(action.action_id),
-                )
-            ),
-            1,
-        )
-        self.assertEqual(
-            release_expired_actions(
-                self.session,
-                DryRunQuarantineExecutor(),
-                clock=lambda: action.executed_at + timedelta(days=1),
-            ),
-            0,
-        )
-        self.assertEqual(action.status, "executed")
-
-    def test_manual_release_updates_action_alert_and_audit(self):
-        alert, action = self._executed_action()
-        admin = self._admin_user()
-        released, error = release_action(
-            self.session,
-            action.action_id,
-            DryRunQuarantineExecutor(),
-            admin.user_id,
-        )
-        self.assertIsNone(error)
-        self.assertEqual(released.status, "released")
-        self.assertIsNone(released.expires_at)
-        self.assertEqual(self.session.get(Alert, alert.alert_id).status, "reverted")
-        event = self.session.scalar(
-            select(AuditEvent).where(
-                AuditEvent.event_type == "action_manually_released",
-                AuditEvent.entity_id == str(action.action_id),
-            )
-        )
-        self.assertEqual(event.user_id, admin.user_id)
-        history = self.session.scalar(
-            select(AlertStatusHistory).where(
-                AlertStatusHistory.alert_id == alert.alert_id,
-                AlertStatusHistory.new_status == "reverted",
-            )
-        )
-        self.assertEqual(history.changed_by, admin.user_id)
-
-    def test_failed_manual_release_keeps_action_retryable(self):
-        _, action = self._executed_action()
-        admin = self._admin_user()
-        original_result = action.result
-        released, error = release_action(
-            self.session,
-            action.action_id,
-            FailingQuarantine(),
-            admin.user_id,
-        )
-        self.assertIsNotNone(error)
-        self.assertEqual(released.status, "executed")
-        self.assertEqual(released.result, original_result)
-        self.assertEqual(
-            self.session.scalar(
-                select(func.count())
-                .select_from(AuditEvent)
-                .where(
-                    AuditEvent.event_type == "action_release_failed",
-                    AuditEvent.user_id == admin.user_id,
-                    AuditEvent.entity_id == str(action.action_id),
-                )
-            ),
-            1,
-        )
-
-    def test_expired_action_is_released_and_alert_transitioned(self):
-        alert, action = self._executed_action()
-        released = release_expired_actions(
-            self.session,
-            DryRunQuarantineExecutor(),
-            clock=lambda: action.expires_at + timedelta(seconds=1),
-        )
-        self.assertEqual(released, 1)
-        self.assertEqual(action.status, "released")
-        self.assertIsNone(action.expires_at)
-        self.assertEqual(self.session.get(Alert, alert.alert_id).status, "reverted")
-
-    def test_repeated_release_failure_is_audited_once(self):
-        _, action = self._executed_action()
-        for minutes in (1, 2):
-            release_expired_actions(
-                self.session,
-                FailingQuarantine(),
-                clock=lambda minutes=minutes: action.expires_at + timedelta(minutes=minutes),
-            )
-        self.assertEqual(action.status, "executed")
-        self.assertEqual(self._audited("action_release_failed", action), 1)
-
-    def _audited(self, event_type, action):
-        return self.session.scalar(
-            select(func.count())
-            .select_from(AuditEvent)
-            .where(
-                AuditEvent.event_type == event_type,
-                AuditEvent.entity_id == str(action.action_id),
-            )
-        )
-
-    def test_lost_containment_is_closed_and_the_host_can_be_isolated_again(self):
-        alert, action = self._executed_action()
-        action.expires_at = None  # mantenida por un administrador
-        host_id = self.session.get(PolicyDecision, action.decision_id).target_host_id
-        self.assertTrue(is_contained(self.session, host_id))
-        executor = Mock(is_isolated=Mock(return_value=False))
-        self.assertEqual(close_lost_containments(self.session, executor), 1)
-        self.assertEqual(action.status, "released")
-        self.assertEqual(self.session.get(Alert, alert.alert_id).status, "reverted")
-        self.assertFalse(is_contained(self.session, host_id))
-        self.assertEqual(self._audited("containment_lost", action), 1)
-        executor.release_host.assert_not_called()
-
-    def test_containment_stays_open_unless_its_loss_is_confirmed(self):
-        _, action = self._executed_action()
-        for inspection in ({"return_value": True}, {"side_effect": ActionExecutionError("caído")}):
-            with self.subTest(inspection):
-                executor = Mock(is_isolated=Mock(**inspection))
-                self.assertEqual(close_lost_containments(self.session, executor), 0)
-                self.assertEqual(action.status, "executed")
 
     def test_history_returns_only_recent_alerts_of_the_same_origin(self):
         def save(source_ip, seconds, ports):

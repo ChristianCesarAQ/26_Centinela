@@ -30,6 +30,10 @@ random_key() {
 
 if [ -e .env ]; then
   echo ".env ya existe: se conserva sin cambios."
+  if grep -q '^MCP_' .env; then
+    echo "Aviso: las variables MCP_* ya no se utilizan. Cambia MCP_DRY_RUN por" >&2
+    echo "CONTAINMENT_DRY_RUN y elimina las demás; sin ella, la contención se simula." >&2
+  fi
 else
   # PostgreSQL solo aplica la contraseña al crear su volumen. Con uno anterior, una clave
   # nueva impediría la conexión.
@@ -56,5 +60,5 @@ else
   echo "Para analizar alertas, completa AGENT_MODEL y OPENAI_API_KEY."
 fi
 
-docker compose run --rm mcp-keygen
+docker compose run --rm keygen
 echo "Listo. Inicia el laboratorio con: docker compose up -d --build"

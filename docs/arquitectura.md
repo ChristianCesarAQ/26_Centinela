@@ -19,8 +19,8 @@ flowchart TB
   P -->|requiere aprobación| H[Administrador]
   P -->|escalada| H
   H -->|aprueba| E
-  E --> Q[Red de cuarentena]
-  W[Proceso de TTL] -->|libera al vencer| Q
+  E --> K[Servicio de<br/>contención]
+  K -->|aísla y libera al vencer| Q[Red de cuarentena]
 ```
 
 | Pieza | Responsabilidad | Lo que no puede hacer |
@@ -30,7 +30,8 @@ flowchart TB
 | [Agente](../backend/app/agent/README.md) | Reúne contexto, consulta al modelo de lenguaje y formula una propuesta | Ejecutar acciones o elegir a quién se aísla |
 | [RAG](../backend/app/rag/README.md) | Aporta incidentes y políticas internas parecidos al caso | Actuar como control de seguridad |
 | [Motor de políticas](../backend/app/policy/README.md) | Decide con reglas fijas | Acceder a la red, a la base de datos o a Docker |
-| [Contención](../backend/app/mcp/README.md) | Firma, verifica y ejecuta la orden; la revierte al vencer | Actuar sin una decisión registrada |
+| [Órdenes](../backend/app/containment/README.md) | Comprueba la autorización, firma la orden y refleja su resultado | Modificar la red |
+| [Servicio de contención](../containment/README.md) | Verifica la orden, aísla el equipo y lo libera al vencer | Emitir órdenes o aislar equipos protegidos |
 | Panel | Muestra la alerta, los motivos y la decisión; permite aprobar, mantener o liberar | Saltarse los permisos de la API |
 
 ## Recorrido de una alerta
@@ -48,8 +49,9 @@ Un equipo de la red lanza un escaneo de mil puertos:
    modelo una valoración con formato fijo: confianza, duración, justificación y documentos citados.
 5. **Decidir.** El motor de políticas combina score, confianza, número de puertos, tipo de equipo
    y límite horario. El resultado es una de las decisiones de la tabla siguiente.
-6. **Contener.** Si procede, se registra y firma una orden para ese equipo, se verifica y se
-   ejecuta. Después se comprueba en Docker que el equipo está solo en la red de cuarentena.
+6. **Contener.** Si procede, el backend registra y firma una orden para ese equipo. El servicio de
+   contención la verifica, la ejecuta y comprueba en Docker que el equipo está solo en la red de
+   cuarentena.
 7. **Liberar.** Al vencer el plazo, 30 minutos como máximo, el equipo vuelve a su red con la misma
    dirección. Un administrador puede liberarlo antes o mantenerlo aislado.
 
@@ -100,11 +102,12 @@ equipo que no lo está.
   recibe herramientas ni elige el equipo afectado: lo fija la alerta y lo clasifica el inventario.
 - **La decisión es determinista.** Con los mismos datos se obtiene el mismo resultado, y puede
   probarse sin red ni modelo ([ADR 1](adr/0001-la-ia-recomienda-las-reglas-deciden.md)).
-- **La ejecución desconfía de la decisión.** Vuelve a comprobar el inventario, la firma, el plazo
-  y que la orden no se haya usado.
-- **El backend es la pieza más sensible.** Tiene la clave privada y acceso al socket de Docker. Un
-  servicio separado que concentre ese acceso está propuesto, no implementado
+- **La ejecución desconfía de la decisión.** La realiza otro proceso, con su propio inventario y su
+  propio registro. Comprueba la firma, la vigencia y el equipo, y no ejecuta dos veces una orden
   ([ADR 6](adr/0006-servicio-de-contencion-separado.md)).
+- **El backend no controla Docker.** Tiene la clave que firma las órdenes, pero no acceso al motor. El
+  servicio de contención sí lo tiene, a través de un filtro que solo permite listar contenedores y
+  moverlos entre dos redes.
 
 El análisis de ataques y riesgos residuales está en el [modelo de amenazas](modelo-amenazas.md).
 
@@ -117,18 +120,22 @@ El análisis de ataques y riesgos residuales está en el [modelo de amenazas](mo
 | No hay modelo configurado | Las reglas deciden y siempre exigen aprobación |
 | El RAG no está disponible | Se analiza sin contexto, con la confianza limitada para impedir una acción autónoma |
 | El backend se reinicia durante un análisis | Otro intento retoma la alerta al vencer su plazo |
+| El servicio de contención no responde | La orden se repite durante un minuto, sin ejecutarse dos veces; después, un administrador puede reintentarla |
+| El backend o la base de datos se detienen con un equipo aislado | El servicio de contención lo libera a su hora |
 | Docker falla al aislar | Se restaura la red original y se registra el error |
-| Un equipo aislado reaparece en su red | Se detecta en 30 segundos, se cierra la contención y se audita |
+| Un equipo aislado reaparece en su red | Se detecta en unos segundos, se cierra la contención y se audita |
 
 ## Despliegue de laboratorio
 
-Docker Compose crea tres redes:
+Docker Compose crea estas redes:
 
 | Red | Contenido |
 |---|---|
 | `vlan-corp` | Equipos vigilados, con dirección fija registrada en `backend/inventory.json` |
 | `vlan-quarantine` | Equipos aislados: sin salida y sin comunicación entre ellos ([ADR 2](adr/0002-cuarentena-con-macvlan.md)) |
 | `vlan-mgmt` | Base de datos, API y panel |
+| `vlan-control` | API y servicio de contención |
+| `docker-api` | Servicio de contención y filtro del socket de Docker |
 
 Las direcciones son fijas porque el inventario identifica a cada equipo por su IP; cambiar una
 exige actualizar ambos archivos. El sensor usa la red del anfitrión para observar la interfaz de
@@ -140,6 +147,7 @@ exige actualizar ambos archivos. El sensor usa la red del anfitrión para observ
 | Parte | Comando |
 |---|---|
 | Backend | `./scripts/test-backend.sh` |
+| Servicio de contención | `./scripts/test-containment.sh` |
 | Sensor | `./scripts/test-sensor.sh` |
 | Calidad del detector | `./scripts/evaluate-detector.sh --check` |
 | Decisiones de la política | `./scripts/evaluate-decisions.sh --check` |

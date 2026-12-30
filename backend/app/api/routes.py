@@ -23,7 +23,17 @@ from app.auth.dependencies import (
     require_csrf,
     require_user,
 )
-from app.config import ContainmentSettings
+from app.containment import (
+    ActionAuthorizationError,
+    ContainmentClient,
+    ContainmentError,
+    ContainmentGateway,
+    contain,
+    gateway_from_env,
+    is_simulated,
+    keep_action,
+    release_action,
+)
 from app.db.database import get_engine
 from app.db.models import (
     Action,
@@ -42,18 +52,6 @@ from app.db.repository import (
     UnknownAlertError,
     is_contained,
     transition_alert,
-)
-from app.mcp import (
-    ActionAuthorizationError,
-    ActionExecutionError,
-    CommandSigner,
-    SignedCommandExecutor,
-    create_signed_action,
-    execute_persisted_action,
-    is_simulated,
-    keep_action,
-    quarantine_executor_from_env,
-    release_action,
 )
 
 from .schemas import (
@@ -84,6 +82,17 @@ OPEN_STATUSES = ("pending_approval", "escalated", "approved", "contained")
 def get_session():
     with Session(get_engine()) as session:
         yield session
+
+
+def get_gateway() -> ContainmentGateway:
+    try:
+        return gateway_from_env()
+    except (ValueError, OSError) as error:
+        raise HTTPException(status_code=503, detail="Falta la clave de firma") from error
+
+
+def get_client(gateway: ContainmentGateway = Depends(get_gateway)) -> ContainmentClient:
+    return gateway.client
 
 
 def _page(page: int, page_size: int, total: int, items: list) -> PageResponse:
@@ -465,6 +474,7 @@ def approve_alert(
     body: ReviewRequest,
     user: AuthUser = Depends(require_admin_csrf),
     session: Session = Depends(get_session),
+    gateway: ContainmentGateway = Depends(get_gateway),
 ):
     try:
         # La revisión se confirma en su propia transacción, antes de la contención: si
@@ -500,7 +510,7 @@ def approve_alert(
             )
             transition_alert(session, alert_id, "approved", body.comment, user.user_id)
             decision_id = decision.decision_id
-        return _contain(session, alert_id, decision_id)
+        return _contain(session, alert_id, decision_id, gateway)
     except InvalidAlertTransition as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
@@ -510,6 +520,7 @@ def retry_containment(
     alert_id: UUID,
     user: AuthUser = Depends(require_admin_csrf),
     session: Session = Depends(get_session),
+    gateway: ContainmentGateway = Depends(get_gateway),
 ):
     """Repite una contención autorizada que no llegó a completarse."""
     with session.begin():
@@ -530,7 +541,7 @@ def retry_containment(
             )
         )
         decision_id = decision.decision_id
-    return _contain(session, alert_id, decision_id)
+    return _contain(session, alert_id, decision_id, gateway)
 
 
 def _latest_decision(session: Session, alert_id: UUID) -> PolicyDecision | None:
@@ -543,37 +554,26 @@ def _latest_decision(session: Session, alert_id: UUID) -> PolicyDecision | None:
     )
 
 
-def _contain(session: Session, alert_id: UUID, decision_id: int) -> ReviewResponse:
-    """Firma y ejecuta la contención en su propia transacción."""
+def _contain(
+    session: Session, alert_id: UUID, decision_id: int, gateway: ContainmentGateway
+) -> ReviewResponse:
     try:
-        signer = CommandSigner.from_env()
-        executor = SignedCommandExecutor(signer, quarantine_executor_from_env())
-    except (ValueError, OSError) as error:
-        raise HTTPException(status_code=503, detail="Contención MCP no disponible") from error
-    execution_error = None
-    try:
-        with session.begin():
-            # create_signed_action no confía en esta ruta: vuelve a exigir una autorización
-            # persistida antes de firmar.
-            action, command = create_signed_action(
-                session, decision_id, signer, allow_reviewed=True
-            )
-            action_id = action.action_id
-            try:
-                execute_persisted_action(session, command, executor)
-            except ActionExecutionError as error:
-                # Se relanza tras confirmar el estado failed y su auditoría.
-                execution_error = error
+        action_id, status = contain(session, decision_id, gateway, allow_reviewed=True)
     except ActionAuthorizationError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    if execution_error is not None:
-        raise HTTPException(status_code=503, detail="La contención falló") from execution_error
+    if status == "pending":
+        raise HTTPException(
+            status_code=503,
+            detail="La contención no se ha confirmado; su estado se actualizará en un minuto",
+        )
+    if status != "executed":
+        raise HTTPException(status_code=503, detail="La contención falló")
     return ReviewResponse(
         alert_id=alert_id,
         decision_id=decision_id,
         action_id=action_id,
         alert_status="contained",
-        action_status="executed",
+        action_status=status,
     )
 
 
@@ -592,6 +592,14 @@ def reject_alert(
         # Una alerta aprobada también puede descartarse mientras su contención no se complete.
         if decision is None or alert.status not in ("pending_approval", "approved"):
             raise HTTPException(status_code=409, detail="La alerta no requiere aprobación")
+        if session.scalar(
+            select(Action.action_id)
+            .where(Action.decision_id == decision.decision_id, Action.status == "pending")
+            .limit(1)
+        ):
+            raise HTTPException(
+                status_code=409, detail="La contención está en curso; espera a que se confirme"
+            )
         session.add(
             DecisionReview(
                 decision_id=decision.decision_id,
@@ -666,9 +674,14 @@ def retry_alert_analysis(
 
 
 @router.get("/containment", response_model=ContainmentMode)
-def containment_mode():
+def containment_mode(client: ContainmentClient = Depends(get_client)):
     """Informa de si las próximas contenciones cambiarán la red o solo se simularán."""
-    return ContainmentMode(simulated=ContainmentSettings().dry_run)
+    try:
+        return ContainmentMode(simulated=client.is_simulated())
+    except ContainmentError as error:
+        raise HTTPException(
+            status_code=503, detail="El servicio de contención no responde"
+        ) from error
 
 
 @router.get("/actions", response_model=PageResponse)
@@ -706,14 +719,19 @@ def keep_containment(
     action_id: int = Path(gt=0),
     user: AuthUser = Depends(require_admin_csrf),
     session: Session = Depends(get_session),
+    gateway: ContainmentGateway = Depends(get_gateway),
 ):
     try:
-        with session.begin():
-            action = keep_action(session, action_id, user.user_id)
-            if action is None:
-                raise HTTPException(status_code=404, detail="Acción no encontrada")
+        action = keep_action(session, action_id, gateway, user.user_id)
     except ActionAuthorizationError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    except ContainmentError as error:
+        log.error("No se pudo mantener la acción %s: %s", action_id, error)
+        raise HTTPException(
+            status_code=503, detail="No se pudo mantener la contención; puede reintentarse"
+        ) from error
+    if action is None:
+        raise HTTPException(status_code=404, detail="Acción no encontrada")
     return _action_item(session, action)
 
 
@@ -725,25 +743,19 @@ def release_containment(
     action_id: int = Path(gt=0),
     user: AuthUser = Depends(require_admin_csrf),
     session: Session = Depends(get_session),
+    gateway: ContainmentGateway = Depends(get_gateway),
 ):
     try:
-        with session.begin():
-            try:
-                releaser = quarantine_executor_from_env()
-            except ValueError as error:
-                raise HTTPException(
-                    status_code=503, detail="Contención MCP no disponible"
-                ) from error
-            action, execution_error = release_action(session, action_id, releaser, user.user_id)
-            if action is None:
-                raise HTTPException(status_code=404, detail="Acción no encontrada")
+        action = release_action(session, action_id, gateway, user.user_id)
     except ActionAuthorizationError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    if execution_error is not None:
-        log.error("No se pudo liberar la acción %s: %s", action_id, execution_error)
+    except ContainmentError as error:
+        log.error("No se pudo liberar la acción %s: %s", action_id, error)
         raise HTTPException(
             status_code=503, detail="No se pudo liberar el host; puede reintentarse"
-        ) from execution_error
+        ) from error
+    if action is None:
+        raise HTTPException(status_code=404, detail="Acción no encontrada")
     return _action_item(session, action)
 
 

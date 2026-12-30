@@ -9,4 +9,4 @@ Cada archivo explica una decisión: qué problema había, qué se eligió, qué 
 | [3](0003-se-aisla-al-origen.md) | Se aísla al origen de la actividad, nunca al destino | Aceptada |
 | [4](0004-cola-en-postgresql.md) | La cola de análisis vive en PostgreSQL | Aceptada |
 | [5](0005-busqueda-hibrida.md) | Búsqueda híbrida en la base de conocimiento | Aceptada |
-| [6](0006-servicio-de-contencion-separado.md) | Servicio de contención separado, con MCP | Propuesta, sin implementar |
+| [6](0006-servicio-de-contencion-separado.md) | Servicio de contención separado | Aceptada |

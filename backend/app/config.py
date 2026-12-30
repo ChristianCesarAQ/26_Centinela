@@ -35,8 +35,8 @@ def _strict_flag(value: object) -> bool:
     return normalized == "true"
 
 
-# Pydantic también admite "yes", "0" u "off". Se rechazan porque estas opciones deciden si
-# se modifica la red o se protege una sesión, y no deben depender de una interpretación.
+# Pydantic también admite "yes", "0" u "off". Se rechazan porque estas opciones deciden cómo
+# se protege una sesión y no deben depender de una interpretación.
 Flag = Annotated[bool, BeforeValidator(_strict_flag)]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -91,14 +91,10 @@ class AgentSettings(BaseSettings):
 
 
 class ContainmentSettings(BaseSettings):
-    model_config = _area("MCP_")
+    model_config = _area("CONTAINMENT_")
 
-    dry_run: Flag = True
+    url: Text = "http://containment:8000"
     private_key_path: Path | None = None
-    public_key_path: Path | None = None
-    ttl_check_interval_s: int = Field(default=30, ge=1)
-    corporate_network: Text = "vlan-corp"
-    quarantine_network: Text = "vlan-quarantine"
 
 
 class NetworkSettings(BaseSettings):

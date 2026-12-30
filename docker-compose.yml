@@ -57,12 +57,8 @@ services:
       AGENT_MAX_RETRIES:
       OPENAI_API_KEY:
       OPENAI_BASE_URL:
-      MCP_DRY_RUN:
-      MCP_CORPORATE_NETWORK:
-      MCP_QUARANTINE_NETWORK:
       INTERNAL_NETWORKS:
-      MCP_PRIVATE_KEY_PATH: /run/secrets/mcp-private-key.pem
-      MCP_PUBLIC_KEY_PATH: /run/secrets/mcp-public-key.pem
+      CONTAINMENT_PRIVATE_KEY_PATH: /run/secrets/containment-private-key.pem
       AUTH_COOKIE_SECURE:
       AUTH_SESSION_TTL_HOURS:
       AUTH_ALLOWED_ORIGINS:
@@ -76,8 +72,12 @@ services:
     volumes:
       - chroma-data:/app/chroma_data   # conserva el índice vectorial entre reinicios
       - knowledge-data:/app/knowledge  # documentos administrados desde la API
-      - ./secrets:/run/secrets:ro      # claves de firma, excluidas del repositorio
-      - /var/run/docker.sock:/var/run/docker.sock
+      # Firma las órdenes de contención. Solo la recibe este servicio.
+      - type: bind
+        source: ./secrets/containment-private-key.pem
+        target: /run/secrets/containment-private-key.pem
+        read_only: true
+        bind: { create_host_path: false } # sin la clave, falla en vez de crear una carpeta
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -90,39 +90,80 @@ services:
       vlan-corp:
         ipv4_address: 172.30.0.2
       vlan-mgmt: {}
+      vlan-control: {}
 
-  mcp-worker:
-    build: ./backend
-    container_name: centinela-mcp-worker
+  # Único servicio que modifica la red. Solo ejecuta órdenes firmadas por el backend y libera
+  # los equipos al vencer su plazo, aunque el backend o la base de datos estén detenidos.
+  containment:
+    build: ./containment
+    container_name: containment
+    read_only: true
+    tmpfs: [ /tmp ]
     security_opt: [ "no-new-privileges:true" ]
     cap_drop: [ ALL ]
-    command: python -m app.mcp.worker
+    restart: on-failure
     environment:
-      <<: *database
-      MCP_DRY_RUN:
-      MCP_CORPORATE_NETWORK:
-      MCP_QUARANTINE_NETWORK:
-      MCP_TTL_CHECK_INTERVAL_S:
-    depends_on:
-      postgres:
-        condition: service_healthy
-      backend: # aplica las migraciones de las que depende este servicio
-        condition: service_healthy
+      CONTAINMENT_DRY_RUN:
+      CONTAINMENT_CORPORATE_NETWORK:
+      CONTAINMENT_QUARANTINE_NETWORK:
     volumes:
-      - ./secrets:/run/secrets:ro
-      - /var/run/docker.sock:/var/run/docker.sock
+      - containment-data:/data
+      - ./backend/inventory.json:/app/inventory.json:ro
+      - type: bind
+        source: ./secrets/containment-public-key.pem
+        target: /run/secrets/containment-public-key.pem
+        read_only: true
+        bind: { create_host_path: false }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/status', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - docker-proxy
     networks:
-      vlan-corp:
-        ipv4_address: 172.30.0.3
-      vlan-mgmt: {}
-      vlan-quarantine: {}
+      - vlan-control
+      - docker-api
+
+  # Filtro del socket de Docker, cuyo control equivale al del anfitrión. Admite listar
+  # contenedores y moverlos entre las dos redes de la contención; rechaza lo demás, incluida
+  # la inspección, que revelaría las variables de entorno de los otros servicios.
+  docker-proxy:
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    container_name: docker-proxy
+    user: "0:0" # propietario del socket; sin capacidades ni escritura en disco
+    read_only: true
+    security_opt: [ "no-new-privileges:true" ]
+    cap_drop: [ ALL ]
+    restart: on-failure
+    command:
+      - -listenip=0.0.0.0
+      - -allowfrom=containment
+      - -allowGET=/version
+      - -allowGET=/v[0-9.]+/containers/json
+      - -allowPOST=/v[0-9.]+/networks/(${CONTAINMENT_CORPORATE_NETWORK:-vlan-corp}|${CONTAINMENT_QUARANTINE_NETWORK:-vlan-quarantine})/(connect|disconnect)
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-api
+
+  # Mantiene creada la red de cuarentena: Compose omite las que no usa ningún servicio.
+  quarantine:
+    image: alpine:3.25
+    container_name: quarantine
+    command: sleep infinity
+    init: true
+    read_only: true
+    cap_drop: [ ALL ]
+    networks:
+      - vlan-quarantine
 
   # Tarea de instalación que genera en ./secrets el par de claves de firma:
-  #   docker compose run --rm mcp-keygen
-  mcp-keygen:
+  #   docker compose run --rm keygen
+  keygen:
     build: ./backend
     profiles: [ "setup" ] # excluido del arranque normal
-    command: python -m app.mcp.keygen /keys
+    command: python -m app.containment.keygen /keys
     network_mode: none
     volumes:
       - ./secrets:/keys
@@ -179,8 +220,8 @@ services:
       - vlan-mgmt
 
 networks:
-  # El nombre se fija de forma explícita porque Compose antepone el del proyecto, y
-  # DockerQuarantineExecutor (backend/app/mcp/execution.py) localiza las redes por nombre.
+  # El nombre se fija de forma explícita porque Compose antepone el del proyecto, y el
+  # servicio de contención localiza las redes por nombre.
   vlan-corp:
     name: vlan-corp
     driver: bridge
@@ -192,17 +233,24 @@ networks:
           gateway: 172.30.0.1
   vlan-quarantine:
     name: vlan-quarantine
-    # En modo private, el kernel impide la comunicación entre los hosts aislados y con
-    # mcp-worker. Se descartó un bridge con enable_icc=false porque depende de iptables y
-    # no es efectivo en todos los motores; en OrbStack, por ejemplo, no aísla.
+    # En modo private, el kernel impide la comunicación entre los hosts aislados. Se
+    # descartó un bridge con enable_icc=false porque depende de iptables y no es efectivo en
+    # todos los motores; en OrbStack, por ejemplo, no aísla.
     driver: macvlan
     driver_opts:
       macvlan_mode: private
     internal: true # impide también la salida a Internet
   vlan-mgmt:
     driver: bridge
+  # Entre el backend y el servicio de contención.
+  vlan-control:
+    internal: true
+  # Entre el servicio de contención y el filtro de Docker.
+  docker-api:
+    internal: true
 
 volumes:
+  containment-data:                    # contenciones activas y su vencimiento
   chroma-data:
   knowledge-data:
   postgres-data:

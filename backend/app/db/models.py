@@ -281,7 +281,8 @@ class DecisionReview(Base):
 class Action(Base):
     """Contención derivada de una decisión, con el comando firmado que la autoriza.
 
-    La unicidad de ``command_nonce`` impide asociar un mismo comando a dos acciones.
+    ``command_nonce`` identifica la contención ante el servicio que la ejecuta y ``signature``
+    conserva la orden firmada, que permite reenviarla y comprobar quién la autorizó.
     ``expires_at`` es NULL si no hay una liberación automática pendiente.
     """
 
