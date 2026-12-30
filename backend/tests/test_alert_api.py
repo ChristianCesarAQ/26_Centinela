@@ -8,8 +8,8 @@ from unittest import mock
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
-from app import main
 from app.api import ingest
+from app.api.sensor_server import sensor_app
 from app.auth.dependencies import require_sensor
 
 
@@ -37,12 +37,12 @@ def payload(**overrides):
 
 class AlertEndpointTests(unittest.TestCase):
     def setUp(self):
-        dependency_overrides = main.app.dependency_overrides.copy()
-        main.app.dependency_overrides[require_sensor] = lambda: None
+        dependency_overrides = sensor_app.dependency_overrides.copy()
+        sensor_app.dependency_overrides[require_sensor] = lambda: None
 
         def restore_dependency_overrides():
-            main.app.dependency_overrides.clear()
-            main.app.dependency_overrides.update(dependency_overrides)
+            sensor_app.dependency_overrides.clear()
+            sensor_app.dependency_overrides.update(dependency_overrides)
 
         self.addCleanup(restore_dependency_overrides)
         patcher = mock.patch.object(
@@ -50,7 +50,7 @@ class AlertEndpointTests(unittest.TestCase):
         )
         self.get_engine = patcher.start()
         self.addCleanup(patcher.stop)
-        self.client = TestClient(main.app)
+        self.client = TestClient(sensor_app)
 
     def test_iso_dates_in_json_pass_the_contract(self):
         # Superar la validación conduce a la base de datos, aquí no disponible.
@@ -87,7 +87,7 @@ class SensorAuthenticationTests(unittest.TestCase):
             mock.patch.dict(os.environ, {"SENSOR_API_KEY": configured}),
             mock.patch.object(ingest, "get_engine") as get_engine,
         ):
-            response = TestClient(main.app).post(
+            response = TestClient(sensor_app).post(
                 "/alerts", content=json.dumps(payload()), headers=headers
             )
         get_engine.assert_not_called()

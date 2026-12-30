@@ -77,9 +77,20 @@ services:
         source: ./secrets/containment-private-key.pem
         target: /run/secrets/containment-private-key.pem
         read_only: true
-        bind: { create_host_path: false } # sin la clave, falla en vez de crear una carpeta
+        bind: &required { create_host_path: false } # si falta, falla en vez de crear una carpeta
+      - type: bind
+        source: ./secrets/api-private-key.pem
+        target: /run/secrets/api-private-key.pem
+        read_only: true
+        bind: *required
+      - type: bind
+        source: ./secrets/api-certificate.pem
+        target: /run/secrets/api-certificate.pem
+        read_only: true
+        bind: *required
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8000:8000" # panel
+      - "127.0.0.1:8443:8443" # sensores: solo TLS 1.3 y solo recepción de alertas
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
       interval: 10s
@@ -113,7 +124,7 @@ services:
         source: ./secrets/containment-public-key.pem
         target: /run/secrets/containment-public-key.pem
         read_only: true
-        bind: { create_host_path: false }
+        bind: *required
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/status', timeout=3)"]
       interval: 10s
@@ -158,12 +169,13 @@ services:
     networks:
       - vlan-quarantine
 
-  # Tarea de instalación que genera en ./secrets el par de claves de firma:
+  # Tarea de instalación que genera en ./secrets las claves de firma y los certificados.
+  # Repetirla conserva las claves y renueva el certificado si está próximo a vencer:
   #   docker compose run --rm keygen
   keygen:
     build: ./backend
     profiles: [ "setup" ] # excluido del arranque normal
-    command: python -m app.containment.keygen /keys
+    command: sh -c "python -m app.containment.keygen /keys && python -m app.tls /keys"
     network_mode: none
     volumes:
       - ./secrets:/keys
@@ -198,6 +210,11 @@ services:
     cap_add: [ NET_RAW ] # captura de paquetes, incluido el modo promiscuo
     volumes:
       - sensor-spool:/app/spool # alertas pendientes de entrega
+      - type: bind
+        source: ./secrets/ca-certificate.pem
+        target: /run/secrets/ca-certificate.pem
+        read_only: true
+        bind: *required
 
   attacker:
     build: ./attacker

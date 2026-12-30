@@ -97,6 +97,13 @@ class ContainmentSettings(BaseSettings):
     private_key_path: Path | None = None
 
 
+class SensorServerSettings(BaseSettings):
+    model_config = _area("API_")
+
+    certificate_path: Path = Path("/run/secrets/api-certificate.pem")
+    private_key_path: Path = Path("/run/secrets/api-private-key.pem")
+
+
 class NetworkSettings(BaseSettings):
     model_config = _area("")
 
@@ -178,6 +185,7 @@ AREAS: tuple[type[BaseSettings], ...] = (
     DatabaseSettings,
     AgentSettings,
     ContainmentSettings,
+    SensorServerSettings,
     NetworkSettings,
     AuthSettings,
     BootstrapSettings,

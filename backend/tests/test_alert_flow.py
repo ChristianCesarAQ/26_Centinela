@@ -17,6 +17,7 @@ from app import main
 from app.alerts import queue
 from app.alerts.processor import AlertProcessor
 from app.api import ingest, routes
+from app.api.sensor_server import sensor_app
 from app.auth.dependencies import AuthUser, require_csrf, require_user
 from app.auth.passwords import hash_password
 from app.db.database import get_engine
@@ -82,11 +83,12 @@ class AlertFlowTestCase(DatabaseTestCase):
         ):
             target.start()
             self.addCleanup(target.stop)
-        self.client = TestClient(main.app, headers={"X-Sensor-Key": SENSOR_KEY})
+        self.client = TestClient(main.app)
+        self.sensor = TestClient(sensor_app, headers={"X-Sensor-Key": SENSOR_KEY})
 
     def _post(self, **overrides):
         alert = self._alert(**{"source_ip": SOURCE, "target_ip": TARGET, **overrides})
-        return self.client.post("/alerts", content=alert.model_dump_json())
+        return self.sensor.post("/alerts", content=alert.model_dump_json())
 
     def _processor(self, model=None, kb=EMPTY_KB, lab=None, **overrides):
         self.opened = []

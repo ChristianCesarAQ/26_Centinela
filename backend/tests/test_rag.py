@@ -287,6 +287,10 @@ class KnowledgeBaseTests(TempDirTest):
 
 class ApiTests(TempDirTest):
     def setUp(self):
+        # La entrada de los sensores necesita certificados; tiene sus propias pruebas.
+        sensors = mock.patch.object(main, "build_sensor_server")
+        sensors.start()
+        self.addCleanup(sensors.stop)
         super().setUp()
         main.app.dependency_overrides[require_user] = lambda: None
         self.addCleanup(main.app.dependency_overrides.pop, require_user, None)

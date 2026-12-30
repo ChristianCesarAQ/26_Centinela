@@ -1,4 +1,7 @@
-"""Pruebas de la entrega de alertas contra un servidor HTTP local."""
+"""Pruebas de la entrega de alertas contra un servidor HTTP local.
+
+El cifrado se comprueba junto con el backend, en backend/tests/test_sensor_channel.py.
+"""
 
 import json
 import threading
@@ -51,7 +54,7 @@ class DeliveryTests(unittest.TestCase):
 
     def _client(self):
         url = f"http://127.0.0.1:{self.server.server_port}"
-        return AlertClient(url, "sensor-test", "clave", self.spool_dir)
+        return AlertClient(None, url, "sensor-test", "clave", self.spool_dir)
 
     def _send(self, client, *targets):
         for target in targets:
@@ -87,7 +90,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(self._pending(), 0)
 
     def test_unreachable_backend_keeps_the_alert(self):
-        client = AlertClient("http://127.0.0.1:1", "sensor-test", "clave", self.spool_dir)
+        client = AlertClient(None, "http://127.0.0.1:1", "sensor-test", "clave", self.spool_dir)
         self._send(client, "172.30.0.11")
         self.assertFalse(client.deliver_pending())
         self.assertEqual(self._pending(), 1)

@@ -4,10 +4,11 @@ import time
 
 from alert_client import AlertClient
 from capture import capture
-from config import CAPTURE_FILTER, INTERFACE
+from config import BACKEND_URL, CA_PATH, CAPTURE_FILTER, INTERFACE
 from episodes import EpisodeTracker
 from features import WINDOW_SECONDS, FlowAggregator
 from model import score_vector, usual_max
+from transport import tls_context
 
 SETTLE_SECONDS = 3
 REMINDER_SECONDS = 15 * 60
@@ -44,7 +45,10 @@ class Detector:
 
 
 def main():
-    client = AlertClient()
+    try:
+        client = AlertClient(tls_context(BACKEND_URL, CA_PATH))
+    except (ValueError, OSError) as error:
+        raise SystemExit(f"No se puede conectar con el backend de forma segura: {error}") from error
     aggregator = FlowAggregator(Detector(client).on_window_update)
     print(f"Sensor escuchando en {INTERFACE} (filtro: {CAPTURE_FILTER})")
     client.start()
