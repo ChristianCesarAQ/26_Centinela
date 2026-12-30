@@ -206,6 +206,21 @@ print(", ".join(allowed) or "ninguna")')
 [ "$allowed" = ninguna ] || fail "el filtro de Docker permite: $allowed"
 ok "el filtro de Docker solo permite mover contenedores entre las dos redes"
 
+echo "Se altera la auditoría"
+audit() { compose exec -T backend python -m app.audit 2>&1; }
+# Da tiempo a que el testigo reciba la última huella.
+sleep 11
+result=$(audit) || fail "la auditoría intacta no se da por válida: $result"
+query "UPDATE audit_events SET entity_id = 'otro' WHERE chain_position = 2" >/dev/null
+if result=$(audit); then fail "no se detectó un registro modificado"; fi
+case $result in *ALTERADA*) ;; *) fail "la comprobación falló por otro motivo: $result" ;; esac
+ok "se detecta un registro modificado"
+query "UPDATE audit_events SET chain_position = NULL, chain_hash = NULL" >/dev/null
+query "SELECT seal_audit_event(audit_id) FROM (SELECT audit_id FROM audit_events ORDER BY 1) e" >/dev/null
+if result=$(audit); then fail "no se detectó una cadena rehecha"; fi
+case $result in *"se rehízo"*) ;; *) fail "la comprobación falló por otro motivo: $result" ;; esac
+ok "se detecta aunque se rehaga la cadena completa"
+
 echo "Tiempos del primer caso, desde la observación"
 query "SELECT '  recepción ' || round(extract(epoch FROM a.received_at - a.observed_at), 2)
            || ' s · decisión ' || round(extract(epoch FROM d.evaluated_at - a.observed_at), 2)

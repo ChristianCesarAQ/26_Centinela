@@ -19,6 +19,7 @@ from mechanism import DockerNetworks, MechanismError
 from orders import InvalidOrder, OrderVerifier
 from registry import Containment, Registry
 from service import ContainmentService, OrderRejected, UnknownContainment
+from witness import Anchor, AnchorConflict, Witness
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
 logging.getLogger("containment").setLevel(logging.INFO)
@@ -34,6 +35,10 @@ class SignedOrder(BaseModel):
 
 class ServiceStatus(BaseModel):
     simulated: bool
+
+
+class AnchorList(BaseModel):
+    anchors: list[Anchor]
 
 
 def docker_connector(url: str):
@@ -79,6 +84,7 @@ async def lifespan(app: FastAPI):
     settings = Settings()
     app.state.verifier = OrderVerifier(settings.public_key_path.read_bytes())
     app.state.service = build_service(settings)
+    app.state.witness = Witness(settings.registry_path)
     stop = threading.Event()
     reviewer = threading.Thread(target=_review_until, args=(stop, app.state.service), daemon=True)
     reviewer.start()
@@ -120,3 +126,18 @@ def read(containment_id: str, request: Request) -> Containment:
         return request.app.state.service.get(containment_id)
     except UnknownContainment as error:
         raise HTTPException(status_code=404, detail="Contención desconocida") from error
+
+
+@app.post("/audit/anchors")
+def record_anchor(anchor: Anchor, request: Request) -> Anchor:
+    try:
+        request.app.state.witness.record(anchor)
+    except AnchorConflict as error:
+        log.error("%s", error)
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return anchor
+
+
+@app.get("/audit/anchors")
+def list_anchors(request: Request) -> AnchorList:
+    return AnchorList(anchors=request.app.state.witness.anchors())

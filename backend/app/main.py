@@ -12,6 +12,7 @@ from app.agent.adapters import OpenAIChatModel
 from app.alerts.processor import AlertProcessor
 from app.api import SensorServer, health_router, knowledge_router, rag_router
 from app.api import router as api_router
+from app.audit import AuditWitness
 from app.auth import auth_router
 from app.config import AgentSettings, AuthSettings, SensorServerSettings
 from app.containment import ContainmentMonitor
@@ -57,12 +58,15 @@ async def lifespan(app: FastAPI):
         log.exception("No se pudo iniciar la base de conocimiento (RAG)")
     processor = build_processor(app.state.kb)
     monitor = ContainmentMonitor(lambda: Session(get_engine()))
+    witness = AuditWitness(lambda: Session(get_engine()))
     sensors = build_sensor_server()
     processor.start()
     monitor.start()
+    witness.start()
     sensors.start()
     yield
     sensors.stop()
+    witness.stop()
     monitor.stop()
     processor.stop()
 

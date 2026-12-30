@@ -12,6 +12,7 @@ Solo es accesible desde el backend, por una red propia.
 | `POST /orders` | Ejecuta una orden firmada: `isolate`, `keep` (anula el vencimiento) o `release` |
 | `GET /containments/{id}` | Estado de una contención |
 | `GET /status` | Indica si la contención es simulada |
+| `POST /audit/anchors`, `GET /audit/anchors` | Añade o consulta huellas de la auditoría del backend. No pueden modificarse |
 
 La orden es un JWT firmado con ES256 y válido durante un minuto. Contiene la operación, el
 identificador de la contención y, al aislar, la dirección y el plazo.
@@ -46,6 +47,7 @@ identificador de la contención y, al aislar, la dirección y el plazo.
 | `registry.py` | Registro en SQLite |
 | `mechanism.py` | Cambios en la red |
 | `inventory.py` | Equipos que pueden aislarse |
+| `witness.py` | Huellas de la auditoría ([ADR 8](../docs/adr/0008-auditoria-encadenada-con-testigo.md)) |
 
 Otro mecanismo, como un switch, implementa las cuatro operaciones de `Mechanism`
 ([`mechanism.py`](mechanism.py)).

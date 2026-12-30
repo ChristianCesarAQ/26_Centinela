@@ -9,7 +9,7 @@ cómo viaja una alerta y dónde están los límites de confianza.
 ```mermaid
 flowchart TB
   T[Tráfico de red] --> S[Sensor<br/>mezcla gaussiana]
-  S -->|alerta autenticada| A[API]
+  S -->|alerta autenticada<br/>TLS 1.3| A[API]
   A --> C[(Cola<br/>PostgreSQL)]
   C --> G[Agente<br/>LangGraph]
   R[(RAG<br/>políticas e incidentes)] --> G
@@ -55,7 +55,12 @@ Un equipo de la red lanza un escaneo de mil puertos:
 7. **Liberar.** Al vencer el plazo, 30 minutos como máximo, el equipo vuelve a su red con la misma
    dirección. Un administrador puede liberarlo antes o mantenerlo aislado.
 
-Todo lo anterior queda en la auditoría.
+Todo lo anterior queda en la auditoría. Cada registro incluye una huella que depende del anterior, y el
+servicio de contención conserva copia de las huellas. Para comprobar que nadie la ha alterado:
+
+```bash
+docker compose exec backend python -m app.audit
+```
 
 ## Decisiones posibles
 
@@ -98,6 +103,8 @@ equipo que no lo está.
 
 - **Lo que observa el sensor es hostil.** Lo produce, en parte, el atacante. Al análisis llegan
   números y direcciones, no el contenido de los paquetes.
+- **El sensor y el panel entran por puertas distintas.** El puerto de los sensores solo admite TLS 1.3 y
+  solo recibe alertas ([ADR 7](adr/0007-entrada-cifrada-para-los-sensores.md)).
 - **El modelo de lenguaje no es de confianza.** Devuelve datos que se validan campo a campo. No
   recibe herramientas ni elige el equipo afectado: lo fija la alerta y lo clasifica el inventario.
 - **La decisión es determinista.** Con los mismos datos se obtiene el mismo resultado, y puede

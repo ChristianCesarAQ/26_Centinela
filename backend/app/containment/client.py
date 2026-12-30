@@ -93,6 +93,19 @@ class ContainmentClient:
             raise OutcomeUnknown("El servicio de contención no informó de su modo")
         return simulated
 
+    def anchor(self, position: int, digest: str) -> None:
+        """Entrega una huella de la auditoría; se rechaza si contradice las anteriores."""
+        self._request("POST", "/audit/anchors", json={"position": position, "hash": digest})
+
+    def anchors(self) -> dict[int, str]:
+        try:
+            return {
+                int(item["position"]): str(item["hash"])
+                for item in self._request("GET", "/audit/anchors")["anchors"]
+            }
+        except (KeyError, TypeError, ValueError) as error:
+            raise OutcomeUnknown("Las huellas recibidas no son válidas") from error
+
     def _request(self, method: str, path: str, **options) -> dict[str, Any]:
         try:
             response = self.http.request(method, path, **options)

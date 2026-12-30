@@ -19,6 +19,7 @@ import api
 import mechanism
 import registry
 import service
+import witness
 from orders import OrderVerifier
 
 HOSTS = ("172.31.0.66", "172.31.5.1", "172.31.5.2")
@@ -60,6 +61,7 @@ class ContainmentLab:
         self.service = service.ContainmentService(
             registry.Registry(":memory:"), self.network, frozenset(hosts), simulate=simulate
         )
+        self._witness = witness.Witness(":memory:")
         self._verifier = OrderVerifier(
             key.public_key().public_bytes(
                 serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
@@ -80,6 +82,7 @@ class ContainmentLab:
             raise httpx2.ConnectError("conexión rechazada")
         self.orders += method == "POST"
         api.app.state.service, api.app.state.verifier = self.service, self._verifier
+        api.app.state.witness = self._witness
         response = TestClient(api.app).request(method, path, **options)
         if self.outage == "mute":
             raise httpx2.ReadTimeout("sin respuesta")

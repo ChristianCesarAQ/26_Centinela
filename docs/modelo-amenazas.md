@@ -31,6 +31,8 @@ lenguaje.
 | Manipular al modelo con instrucciones en los datos | Solo recibe cifras, direcciones y documentos internos; formato estricto, sin herramientas y con reglas que no controla | Un documento manipulado puede alterar la confianza o la justificación. No se ha medido con ataques dirigidos |
 | Que el modelo invente datos | Se rechazan precedentes inexistentes, campos desconocidos y valores fuera de rango | La justificación es texto libre y puede contener errores |
 | Enviar alertas falsas | Credencial del sensor de 32 caracteres o más, comparada en tiempo constante | Quien robe la credencial puede inventar alertas, sujetas a la política |
+| Leer la credencial del sensor o hacerse pasar por la API | TLS 1.3 con una autoridad propia; el sensor rechaza certificados ajenos, vencidos o de otro nombre, y no envía nada sin cifrar ([ADR 7](adr/0007-entrada-cifrada-para-los-sensores.md)) | Quien obtenga la clave de la autoridad puede emitir certificados válidos |
+| Borrar o cambiar la auditoría | Registros encadenados y huellas en un servicio que no permite modificarlas ([ADR 8](adr/0008-auditoria-encadenada-con-testigo.md)) | Se detecta, no se impide. Los últimos segundos antes de una intrusión pueden no tener huella |
 | Alterar o reutilizar una orden | Firma ECDSA de todas las órdenes, comprobada por un servicio que no puede emitirlas; caducan en un minuto y no se ejecutan dos veces | Quien controle el backend puede firmar órdenes, dentro de los límites del servicio |
 | Agotar el sistema o el presupuesto del modelo | Una alerta por episodio, cola con intentos limitados y cola en disco acotada | Muchos orígenes falsos generarían muchas consultas. Conviene fijar un límite de gasto en el proveedor |
 | Evadir la detección | Ventanas deslizantes y aviso si el alcance crece | Un escaneo de menos de un puerto por segundo puede dar una sola alerta con poca evidencia |
@@ -54,8 +56,8 @@ lenguaje.
 2. **El filtro de Docker es una pieza crítica.** Tiene acceso al socket, y un fallo suyo daría control
    sobre el anfitrión. Quien controle el servicio de contención podría además mover cualquier contenedor
    entre las redes corporativa y de cuarentena.
-3. **La auditoría no es inalterable.** Quien pueda escribir en la base de datos puede modificarla. No
-   está cifrada ni encadenada.
+3. **Quien controle el backend puede escribir auditoría falsa.** No puede cambiar la anterior sin que
+   se note, pero sí añadir registros nuevos con contenido inventado.
 4. **La suplantación de IP** depende de controles de la red que Centinela no aplica.
 5. **La identidad de un equipo es su IP.** Es válido con direcciones fijas; con DHCP hace falta otra
    ([redes-reales.md](redes-reales.md#identidad-de-los-equipos)).
