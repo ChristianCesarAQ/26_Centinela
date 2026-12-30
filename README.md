@@ -79,7 +79,7 @@ Without a language model, every relevant alert waits for your approval. To enabl
 
 ## Try an attack
 
-1. Containment is simulated by default. To move containers for real, set `MCP_DRY_RUN=false` in `.env` and
+1. Containment is simulated by default. To move containers for real, set `CONTAINMENT_DRY_RUN=false` in `.env` and
    run `docker compose up -d`.
 2. Scan one lab device from another:
 
@@ -114,7 +114,7 @@ This part is design and has not been tested on physical equipment. What would be
 - It only detects network exploration, not stolen credentials or data exfiltration.
 - Very slow scans, under one port per second, may produce a single weak alert.
 - A forged source IP can cause the wrong device to be isolated; the network must prevent it.
-- The backend has access to the Docker socket, which amounts to controlling the host.
+- Whoever controls the backend can sign orders and isolate ordinary devices, though not protected ones.
   [Threat model](docs/modelo-amenazas.md)
 
 ## Documentation

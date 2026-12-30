@@ -25,7 +25,7 @@ Son las que incluye `.env.example`.
 | `SENSOR_API_KEY` | Para recibir alertas | Credencial compartida entre el sensor y la API; mínimo 32 caracteres. Sin ella, la API rechaza las alertas |
 | `AGENT_MODEL` | Para el análisis con IA | Nombre exacto del modelo de lenguaje. Sin él, las alertas se resuelven con reglas y requieren revisión humana |
 | `OPENAI_API_KEY` | Para el análisis con IA | Credencial del proveedor. Un servidor local compatible puede aceptar cualquier texto |
-| `MCP_DRY_RUN` | No | `true` (por defecto) simula la contención; `false` cambia de red los contenedores |
+| `CONTAINMENT_DRY_RUN` | No | `true` (por defecto) simula la contención; `false` cambia de red los contenedores |
 
 ## Opciones avanzadas
 
@@ -47,9 +47,8 @@ veces. Después queda como «Análisis fallido» y puede reintentarse desde el p
 
 | Variable | Por defecto | Descripción |
 |---|---|---|
-| `MCP_TTL_CHECK_INTERVAL_S` | `30` | Segundos entre las revisiones que liberan las contenciones vencidas y cierran las que ya no están vigentes |
-| `MCP_CORPORATE_NETWORK` | `vlan-corp` | Red de Docker en la que están los equipos vigilados |
-| `MCP_QUARANTINE_NETWORK` | `vlan-quarantine` | Red de Docker a la que se trasladan los equipos aislados |
+| `CONTAINMENT_CORPORATE_NETWORK` | `vlan-corp` | Red de Docker en la que están los equipos vigilados |
+| `CONTAINMENT_QUARANTINE_NETWORK` | `vlan-quarantine` | Red de Docker a la que se trasladan los equipos aislados |
 | `INTERNAL_NETWORKS` | Rangos privados (RFC 1918 y RFC 4193) | Redes propias en notación CIDR, separadas por comas. Un origen interno que falta en el inventario se escala con prioridad alta; uno externo, con prioridad normal |
 
 ### Acceso al panel
@@ -96,20 +95,37 @@ la red. PostgreSQL no publica ningún puerto.
 | Servicio | Usuario | Capacidades de Linux |
 |---|---|---|
 | `frontend` | Sin privilegios | Ninguna; sistema de archivos de solo lectura |
-| `backend`, `mcp-worker` | `root` | Ninguna |
+| `containment` | Sin privilegios | Ninguna; sistema de archivos de solo lectura |
+| `docker-proxy` | `root` | Ninguna; sistema de archivos de solo lectura |
+| `backend` | `root` | Ninguna |
 | `sensor` | `root` | Solo `NET_RAW` |
 
-`backend` y `mcp-worker` usan `root` porque acceden al socket de Docker, que concede control
-sobre el motor con independencia del usuario del contenedor. El sensor lo necesita para
-capturar paquetes. Por ello el laboratorio debe ejecutarse en un equipo de confianza.
+Solo `docker-proxy` accede al socket de Docker, que concede control sobre el anfitrión. Es un filtro:
+admite listar contenedores y moverlos entre las dos redes de la contención, y rechaza lo demás. El
+sensor usa `root` para capturar paquetes. El laboratorio debe ejecutarse en un equipo de confianza.
 
 ## Claves de firma
 
 `scripts/setup.sh` genera en `secrets/` el par de claves que firma las órdenes de contención.
-Para sustituirlo:
+El backend recibe solo la privada y el servicio de contención, solo la pública. Para sustituirlo:
 
 ```bash
-docker compose run --rm mcp-keygen python -m app.mcp.keygen /keys --force
+docker compose run --rm keygen python -m app.containment.keygen /keys --force
+docker compose up -d --force-recreate backend containment
 ```
 
-Las acciones pendientes firmadas con la clave anterior dejan de ser válidas.
+Las órdenes pendientes firmadas con la clave anterior dejan de ser válidas.
+
+## Actualizar desde la versión 1.1
+
+1. Libera desde el panel los equipos aislados: el servicio nuevo no conoce las contenciones anteriores.
+2. En `.env`, cambia `MCP_DRY_RUN` por `CONTAINMENT_DRY_RUN` y elimina las demás variables `MCP_*`. Sin
+   este cambio, la contención se simula.
+3. Genera las claves con su nombre nuevo y sustituye los contenedores:
+
+```bash
+docker compose run --rm --build keygen
+docker compose up -d --build --remove-orphans
+```
+
+Los archivos `secrets/mcp-*.pem` ya no se utilizan y pueden borrarse.

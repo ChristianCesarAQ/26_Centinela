@@ -1,36 +1,45 @@
-# 6. Servicio de contención separado, con MCP
+# 6. Servicio de contención separado
 
-**Estado:** propuesta. **No está implementada.**
+**Estado:** aceptada.
 
 ## Contexto
 
-Mover un equipo de red exige acceso al socket de Docker, que equivale a controlar el anfitrión. Hoy
-lo tienen dos servicios: `backend`, que ejecuta las órdenes, y `mcp-worker`, que las revierte. El
-backend atiende además al panel, consulta al modelo de lenguaje y guarda la clave privada: es
-demasiado poder en un solo proceso.
+Mover un equipo de red exige acceso al socket de Docker, que equivale a controlar el anfitrión. En la
+versión 1.1 lo tenían dos servicios: `backend`, que ejecutaba las órdenes, y otro que las revertía. El
+backend atiende además al panel, consulta al modelo de lenguaje y guarda la clave privada: era
+demasiado poder en un solo proceso. La firma de las órdenes tampoco aportaba mucho, porque firmaba y
+verificaba el mismo programa.
 
-Existe un servidor MCP (`backend/app/mcp/server.py`), pero está escrito para la versión 1 de la
-biblioteca, no arranca con la instalada y ningún componente lo usa.
+## Decisión
 
-## Decisión propuesta
+Un servicio `containment` independiente es el único que modifica la red:
 
-Un servicio `containment` independiente, accesible mediante MCP, que sea el único con acceso a
-Docker:
-
-- solo tendría la clave pública: podría comprobar órdenes, pero no emitirlas;
-- ofrecería tres operaciones: aislar, liberar y consultar el estado;
-- rechazaría por su cuenta las órdenes repetidas, vencidas o dirigidas a equipos protegidos;
-- asumiría la liberación al vencer el plazo, hoy en `mcp-worker`.
+- **Solo tiene la clave pública.** Puede comprobar órdenes, pero no emitirlas. Son JWT firmados con
+  ES256 que caducan en un minuto.
+- **Aplica sus propios límites.** Rechaza equipos protegidos o sin registrar y plazos de más de 30
+  minutos, aunque la firma sea válida.
+- **Guarda su propio registro**, en SQLite. No depende de PostgreSQL, que controla el backend.
+- **Libera los equipos por su cuenta** al vencer el plazo, aunque el backend o la base de datos estén
+  detenidos.
+- **Repetir una orden no la ejecuta dos veces:** devuelve el estado de su contención. Si se pierde una
+  respuesta, el backend puede preguntar o reintentar.
+- **No accede al socket directamente.** Un filtro solo le permite listar contenedores y moverlos entre
+  las dos redes de la contención.
 
 ## Alternativas
 
-- **Mantenerlo dentro del backend.** Es lo que hay: sencillo, pero un fallo en el panel o la API
-  expone el control de Docker.
-- **API HTTP propia.** Daría el mismo aislamiento. MCP aporta un contrato estándar que otros agentes
-  podrían usar.
+- **Mantenerlo dentro del backend.** Más sencillo, pero un fallo en el panel o la API expone Docker.
+- **MCP.** Es un protocolo para que un modelo de lenguaje descubra y use herramientas. Aquí el modelo
+  no ejecuta acciones: el emisor es un programa con cuatro operaciones conocidas. Habría añadido una
+  dependencia al servicio más delicado sin aumentar el aislamiento.
+- **Compartir PostgreSQL.** Evita sincronizar dos registros, pero quien controlara el backend podría
+  alterar los plazos o los equipos protegidos.
 
-## Consecuencias esperadas
+## Consecuencias
 
-- Con el backend comprometido no se podría aislar un equipo protegido ni usar Docker libremente.
-- La firma ECDSA alcanzaría su sentido completo, con emisor y verificador separados.
-- Habría un servicio más que desplegar y vigilar.
+- Con el backend comprometido no se puede aislar un equipo protegido ni usar Docker. Sí se podría
+  aislar un equipo registrado corriente, porque la clave que firma está en el backend.
+- El panel puede tardar unos segundos en reflejar una liberación: consulta al servicio cada cinco.
+- Hay dos registros. Manda el del servicio; si se elimina su volumen con equipos aislados, hay que
+  devolverlos a su red a mano.
+- Hay más piezas que desplegar, aunque la imagen del servicio ocupa una fracción de la del backend.

@@ -77,7 +77,7 @@ Sin un modelo de lenguaje, cada alerta relevante espera tu aprobación. Para act
 
 ## Probar un ataque
 
-1. La contención es simulada por defecto. Para mover contenedores de verdad, define `MCP_DRY_RUN=false` en `.env` y
+1. La contención es simulada por defecto. Para mover contenedores de verdad, define `CONTAINMENT_DRY_RUN=false` en `.env` y
    ejecuta `docker compose up -d`.
 2. Escanea un equipo del laboratorio desde otro:
 
@@ -111,7 +111,7 @@ Esta parte es diseño y no se ha probado en equipos físicos. Lo que faltaría s
 - Solo detecta la exploración de la red, no el uso de credenciales robadas ni la fuga de datos.
 - Un escaneo muy lento, de menos de un puerto por segundo, puede dar una sola alerta con poca evidencia.
 - Falsificar la IP de origen puede provocar el aislamiento de otro equipo; debe impedirlo la propia red.
-- El backend accede al socket de Docker, lo que equivale a controlar el anfitrión.
+- Quien controle el backend puede firmar órdenes y aislar equipos corrientes, aunque no los protegidos.
   [Modelo de amenazas](docs/modelo-amenazas.md)
 
 ## Documentación

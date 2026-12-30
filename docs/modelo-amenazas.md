@@ -27,11 +27,11 @@ lenguaje.
 |---|---|---|
 | Escanear un servidor para que lo aíslen | Se aísla al origen, nunca al destino ([ADR 3](adr/0003-se-aisla-al-origen.md)) | — |
 | Falsificar la IP de origen para aislar a un tercero | Equipos protegidos, tres aislamientos autónomos por hora y liberación automática | **No se impide.** Corresponde al switch: DHCP Snooping e IP Source Guard |
-| Aislar un equipo esencial | Los protegidos se escalan, nunca se aíslan; se comprueba al decidir y al firmar | Un equipo esencial sin marcar en el inventario |
+| Aislar un equipo esencial | Los protegidos se escalan, nunca se aíslan; se comprueba al decidir, al firmar y, con un inventario propio, al ejecutar | Un equipo esencial sin marcar en el inventario |
 | Manipular al modelo con instrucciones en los datos | Solo recibe cifras, direcciones y documentos internos; formato estricto, sin herramientas y con reglas que no controla | Un documento manipulado puede alterar la confianza o la justificación. No se ha medido con ataques dirigidos |
 | Que el modelo invente datos | Se rechazan precedentes inexistentes, campos desconocidos y valores fuera de rango | La justificación es texto libre y puede contener errores |
 | Enviar alertas falsas | Credencial del sensor de 32 caracteres o más, comparada en tiempo constante | Quien robe la credencial puede inventar alertas, sujetas a la política |
-| Alterar o reutilizar una orden | Firma ECDSA, identificador único, caducidad y registro previo | Quien controle el backend puede firmar órdenes. La liberación no se firma |
+| Alterar o reutilizar una orden | Firma ECDSA de todas las órdenes, comprobada por un servicio que no puede emitirlas; caducan en un minuto y no se ejecutan dos veces | Quien controle el backend puede firmar órdenes, dentro de los límites del servicio |
 | Agotar el sistema o el presupuesto del modelo | Una alerta por episodio, cola con intentos limitados y cola en disco acotada | Muchos orígenes falsos generarían muchas consultas. Conviene fijar un límite de gasto en el proveedor |
 | Evadir la detección | Ventanas deslizantes y aviso si el alcance crece | Un escaneo de menos de un puerto por segundo puede dar una sola alerta con poca evidencia |
 | Enseñar al modelo tráfico malicioso | La línea base se recoge de forma manual y forma parte de la imagen; no se reentrena sola | Una línea base grabada con un ataque en curso lo daría por normal |
@@ -48,12 +48,12 @@ lenguaje.
 
 ## Riesgos abiertos
 
-1. **`backend` y `mcp-worker` acceden al socket de Docker.** Comprometer cualquiera de los dos da
-   control sobre el anfitrión. La solución propuesta es un servicio de contención separado
-   ([ADR 6](adr/0006-servicio-de-contencion-separado.md)). Mientras tanto, el laboratorio debe
-   ejecutarse en un equipo de confianza y sin exposición a la red.
-2. **La firma aporta menos de lo que aportará.** Detecta órdenes alteradas en la base de datos, pero
-   emisor y verificador comparten proceso. Su valor completo llega cuando estén separados.
+1. **El backend puede firmar órdenes.** Quien lo controle podría aislar equipos registrados que no
+   estén protegidos, o mantenerlos aislados. No podría aislar los protegidos ni usar Docker
+   ([ADR 6](adr/0006-servicio-de-contencion-separado.md)).
+2. **El filtro de Docker es una pieza crítica.** Tiene acceso al socket, y un fallo suyo daría control
+   sobre el anfitrión. Quien controle el servicio de contención podría además mover cualquier contenedor
+   entre las redes corporativa y de cuarentena.
 3. **La auditoría no es inalterable.** Quien pueda escribir en la base de datos puede modificarla. No
    está cifrada ni encadenada.
 4. **La suplantación de IP** depende de controles de la red que Centinela no aplica.

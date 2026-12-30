@@ -47,7 +47,7 @@ oficina, pero solo donde haya agente: no cubre impresoras, cámaras ni equipos d
 
 - El contrato de la alerta (`AnomalyAlert`), que no menciona Docker.
 - El agente, la política, la firma, la cola, la auditoría y el panel.
-- La interfaz [`QuarantineExecutor`](../backend/app/mcp/execution.py): aislar, liberar y comprobar.
+- La interfaz [`Mechanism`](../containment/mechanism.py): localizar, aislar, liberar y comprobar.
   Un mecanismo nuevo implementa esas tres operaciones.
 
 Hoy el identificador que se guarda con cada contención es el del contenedor y el objetivo se indica
@@ -89,7 +89,7 @@ a los usuarios según la normativa aplicable y limitar cuánto tiempo se guardan
 ## Orden de adopción recomendado
 
 1. **Observar.** Sensor y línea base propia, sin decisiones.
-2. **Alertar.** `MCP_DRY_RUN=true`: se registra qué se habría aislado y se revisan los errores.
+2. **Alertar.** `CONTAINMENT_DRY_RUN=true`: se registra qué se habría aislado y se revisan los errores.
 3. **Aprobar.** Aislamiento real, siempre con la aprobación de una persona. Con el código actual se
    consigue sin configurar un modelo de lenguaje.
 4. **Automatizar** solo los casos que en las fases anteriores no produjeron ningún error.
