@@ -30,6 +30,8 @@ class Containment:
     simulated: bool
     state: State
     requested_at: datetime
+    kind: str = "isolate"  # o "block", si es un bloqueo en el firewall
+    # Contenedor aislado o, en un bloqueo, la propia dirección.
     container_id: str | None = None
     isolated_at: datetime | None = None
     expires_at: datetime | None = None  # None: hasta que se ordene la liberación
@@ -58,6 +60,11 @@ class Registry:
                     container_id TEXT, isolated_at TEXT, expires_at TEXT, closed_at TEXT, error TEXT
                 )"""
             )
+            columns = {row["name"] for row in self._db.execute("PRAGMA table_info(containments)")}
+            if "kind" not in columns:  # registro creado antes de que existieran los bloqueos
+                self._db.execute(
+                    "ALTER TABLE containments ADD COLUMN kind TEXT NOT NULL DEFAULT 'isolate'"
+                )
 
     def get(self, containment_id: str) -> Containment | None:
         row = self._db.execute(

@@ -10,8 +10,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Host
-from app.db.repository import is_contained, recent_autonomous_decision_times
-from app.policy import ActionProposal, PolicyConfig, PolicyDecision, PolicyEngine
+from app.db.repository import is_blocked, is_contained, recent_autonomous_decision_times
+from app.policy import (
+    ActionProposal,
+    ContainmentAction,
+    PolicyConfig,
+    PolicyDecision,
+    PolicyEngine,
+)
 
 from ..ports import utc_now
 
@@ -45,6 +51,11 @@ class PostgreSQLPolicyEvaluator:
         host_id = self._session.scalar(
             select(Host.host_id).where(Host.hostname == proposal.host_id)
         )
-        if host_id is not None and is_contained(self._session, host_id):
+        contained = (
+            is_blocked(self._session, proposal.host_id)
+            if proposal.action == ContainmentAction.BLOCK_IP
+            else host_id is not None and is_contained(self._session, host_id)
+        )
+        if contained:
             proposal = replace(proposal, already_contained=True)
         return PolicyEngine(self.config, recent, self._clock).evaluate(proposal)

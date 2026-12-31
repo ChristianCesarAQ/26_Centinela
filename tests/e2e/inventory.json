@@ -2,6 +2,7 @@
   "hosts": [
     { "ip": "172.31.250.1", "hostname": "gateway", "protected": true },
     { "ip": "172.31.250.2", "hostname": "backend", "protected": true },
+    { "ip": "172.31.250.254", "hostname": "firewall", "protected": true },
     { "ip": "172.31.250.11", "hostname": "client-a" },
     { "ip": "172.31.250.12", "hostname": "client-b" },
     { "ip": "172.31.250.13", "hostname": "client-c" },

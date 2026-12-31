@@ -21,8 +21,7 @@ services:
 
   client-d:
     container_name: !reset null
-    cap_add: [ NET_ADMIN ]
-    command: sh -c "ip route add 203.0.113.0/24 via 172.31.250.254 && exec sleep infinity"
+    command: sh -c "ip route add 198.51.100.0/24 via 172.31.250.254 && exec sleep infinity"
     networks:
       vlan-corp:
         ipv4_address: 172.31.250.14
@@ -33,26 +32,20 @@ services:
       vlan-corp:
         ipv4_address: 172.31.250.66
 
-  # Red externa simulada con un rango reservado para documentación (RFC 5737). El router no
-  # traduce direcciones, por lo que el sensor observa la IP externa.
-  router:
-    image: alpine:3.25
-    command: sleep infinity
-    sysctls:
-      net.ipv4.ip_forward: 1
+  firewall:
+    container_name: !reset null
     networks:
       internet:
-        ipv4_address: 203.0.113.254
+        ipv4_address: 198.51.100.254
       vlan-corp:
         ipv4_address: 172.31.250.254
 
   outsider:
-    image: alpine:3.25
-    cap_add: [ NET_ADMIN ]
-    command: sh -c "ip route add 172.31.250.0/24 via 203.0.113.254 && exec sleep infinity"
+    container_name: !reset null
+    command: sh -c "ip route add 172.31.250.0/24 via 198.51.100.254 && exec sleep infinity"
     networks:
       internet:
-        ipv4_address: 203.0.113.66
+        ipv4_address: 198.51.100.66
 
   backend:
     container_name: !reset null
@@ -62,9 +55,12 @@ services:
       OPENAI_BASE_URL: http://llm:9000/v1
     volumes:
       - ${E2E_SECRETS:?}/containment-private-key.pem:/run/secrets/containment-private-key.pem:ro
+      - ${E2E_SECRETS:?}/api-private-key.pem:/run/secrets/api-private-key.pem:ro
+      - ${E2E_SECRETS:?}/api-certificate.pem:/run/secrets/api-certificate.pem:ro
       - ./tests/e2e/inventory.json:/app/inventory.json:ro
     ports: !override
       - "127.0.0.1:18000:8000"
+      - "127.0.0.1:18443:8443"
     networks:
       vlan-corp:
         ipv4_address: 172.31.250.2
@@ -91,9 +87,11 @@ services:
   sensor:
     container_name: !reset null
     environment:
-      BACKEND_URL: http://localhost:18000
+      BACKEND_URL: https://localhost:18443
       SENSOR_INTERFACE: br-e2e
-      SENSOR_CAPTURE_FILTER: ip and not (host 172.31.250.1 and host 172.31.250.2 and tcp port 8000)
+      SENSOR_CAPTURE_FILTER: ip and not (host 172.31.250.1 and host 172.31.250.2 and tcp port (8000 or 8443))
+    volumes:
+      - ${E2E_SECRETS:?}/ca-certificate.pem:/run/secrets/ca-certificate.pem:ro
 
   llm:
     image: python:3.11-slim
@@ -115,6 +113,6 @@ networks:
   vlan-quarantine:
     name: e2e-vlan-quarantine
   internet:
-    ipam:
+    ipam: !override
       config:
-        - subnet: 203.0.113.0/24
+        - subnet: 198.51.100.0/24

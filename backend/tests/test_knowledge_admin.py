@@ -124,6 +124,10 @@ class KnowledgeAdminTests(TempDirTest):
 
 class KnowledgeApiTests(TempDirTest):
     def setUp(self):
+        # La entrada de los sensores necesita certificados; tiene sus propias pruebas.
+        sensors = mock.patch.object(main, "build_sensor_server")
+        sensors.start()
+        self.addCleanup(sensors.stop)
         super().setUp()
         self.kb = KnowledgeBase(self.config(threshold=0.0), embedder=FakeEmbedder())
         patcher = mock.patch.object(main, "build_knowledge_base", return_value=self.kb)

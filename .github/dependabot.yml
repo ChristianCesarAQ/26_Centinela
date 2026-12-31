@@ -44,7 +44,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: docker
-    directories: [/backend, /containment, /sensor, /frontend, /attacker]
+    directories: [/backend, /containment, /firewall, /sensor, /frontend, /attacker]
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     ignore:

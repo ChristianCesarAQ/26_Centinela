@@ -471,13 +471,18 @@ class PolicyTests(AgentTestCase):
         for source_ip, kind in (
             ("172.19.0.2", HostKind.REGISTERED),  # protegido por la lista de la política
             ("172.19.0.99", HostKind.UNREGISTERED),
-            ("203.0.113.25", HostKind.EXTERNAL),
         ):
             with self.subTest(source_ip=source_ip):
                 record = self.run_alert(valid_alert(source_ip=source_ip))
                 self.assertIs(self.policy.proposals[0].host_kind, kind)
                 self.assertEqual(record.decision_type, DecisionType.ESCALATED)
                 self.assertIsNone(record.target_host_id)
+
+    def test_external_origin_is_proposed_for_blocking(self):
+        record = self.run_alert(valid_alert(source_ip="203.0.113.25"))
+        self.assertEqual((record.action, record.host_name), ("block_ip", None))
+        self.assertEqual(self.policy.proposals[0].host_id, "203.0.113.25")
+        self.assertEqual(record.decision_type, DecisionType.APPROVAL_REQUIRED)
 
     def test_protected_target_does_not_prevent_containing_the_origin(self):
         record = self.run_alert(valid_alert(target_ip="172.19.0.2"))

@@ -20,7 +20,7 @@ obtiene el tráfico y cómo se aísla.
 | Captura | Interfaz puente de Docker | Puerto espejo (SPAN) o TAP conectado al sensor |
 | Identidad del equipo | IP fija en `inventory.json` | MAC, puerto del switch o identidad 802.1X |
 | Aislar un equipo interno | Mover el contenedor de red | NAC por RADIUS, configuración del switch o aislamiento desde el EDR |
-| Frenar un origen externo | No implementado: se escala | Regla temporal en el firewall perimetral |
+| Frenar un origen externo | Regla temporal en un contenedor con `nftables` | Regla temporal en el firewall perimetral, mediante su API |
 | Red de cuarentena | `macvlan` privada sin salida | VLAN restringida que solo alcanza los servicios de reparación |
 | Verificación | Consultar el estado a Docker | Consultar al switch, NAC, firewall o EDR |
 | Liberación | Al vencer el plazo o por un administrador | Igual, tras comprobar que el equipo está limpio |
@@ -48,10 +48,10 @@ oficina, pero solo donde haya agente: no cubre impresoras, cámaras ni equipos d
 - El contrato de la alerta (`AnomalyAlert`), que no menciona Docker.
 - El agente, la política, la firma, la cola, la auditoría y el panel.
 - La interfaz [`Mechanism`](../containment/mechanism.py): localizar, aislar, liberar y comprobar.
-  Un mecanismo nuevo implementa esas tres operaciones.
+  Un mecanismo nuevo implementa esas cuatro operaciones. Ya hay dos: el cambio de red en Docker y el
+  bloqueo en el [firewall](../containment/perimeter.py).
 
-Hoy el identificador que se guarda con cada contención es el del contenedor y el objetivo se indica
-por IP. Ambos deberían generalizarse.
+En ambos el objetivo se indica por IP, algo que debería generalizarse.
 
 ## Qué falta
 

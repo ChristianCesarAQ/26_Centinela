@@ -20,7 +20,7 @@ class MechanismError(RuntimeError):
 
 class Mechanism(Protocol):
     def locate(self, ip: str) -> str:
-        """Identifica el equipo de esa dirección si es posible aislarlo por completo.
+        """Identifica el objetivo de esa dirección si es posible aislarlo por completo.
 
         En cuarentena el equipo tiene otra dirección, por lo que las demás operaciones
         utilizan este identificador.

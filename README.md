@@ -40,8 +40,9 @@ flowchart LR
   R[(Policies and<br/>past incidents)] --> G
   G -->|proposal| P{Policy engine<br/>decides}
   P -->|clear case| Q[Quarantine<br/>30 min at most]
-  P -->|doubt| H[Administrator]
+  P -->|doubt or external source| H[Administrator]
   H -->|approves| Q
+  H -->|approves, if external| F[Firewall block<br/>30 min at most]
 ```
 
 The sensor learns only from normal traffic and measures ports, contacted devices and failed connections.
@@ -93,6 +94,14 @@ Without a language model, every relevant alert waits for your approval. To enabl
 4. Under *Hosts*, `attacker` is in quarantine and `client-b` keeps working. Release it, or wait for the time to
    expire.
 
+To try an attack from outside the network, use `outsider`, which can only reach it through the firewall. The alert
+waits for your approval and, once given, the firewall blocks its address:
+
+```bash
+docker compose --profile attack up -d --build outsider
+docker exec -it outsider ./scan.sh 172.30.0.14
+```
+
 Only scan networks you are authorised to test.
 
 ## From the lab to a real network
@@ -104,6 +113,7 @@ Detection and decision do not depend on Docker. The two ends change:
 | Capture | Docker bridge | Mirror port or TAP |
 | Device identity | Fixed IP | MAC address, switch port or 802.1X |
 | Isolation | Move the container to another network | NAC over RADIUS, switch or EDR |
+| Blocking an external source | Container running `nftables` | The perimeter firewall's API |
 
 This part is design and has not been tested on physical equipment. What would be missing is explained in
 [redes-reales.md](docs/redes-reales.md).

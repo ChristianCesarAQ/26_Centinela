@@ -1,6 +1,6 @@
 #!/bin/sh
 # Prepara la primera ejecución: crea .env con claves aleatorias y genera las claves de
-# firma. Conserva todo lo que ya exista, por lo que puede repetirse sin riesgo.
+# firma y los certificados. Conserva lo que ya exista, por lo que puede repetirse sin riesgo.
 # Uso: scripts/setup.sh [correo del administrador]
 set -eu
 umask 077

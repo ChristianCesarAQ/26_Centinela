@@ -35,8 +35,14 @@ class AlertClient:
     """Envía las alertas pendientes con reintentos y espera exponencial."""
 
     def __init__(
-        self, backend_url=BACKEND_URL, sensor_id=SENSOR_ID, api_key=API_KEY, spool_dir=SPOOL_DIR
+        self,
+        tls,
+        backend_url=BACKEND_URL,
+        sensor_id=SENSOR_ID,
+        api_key=API_KEY,
+        spool_dir=SPOOL_DIR,
     ):
+        self._tls = tls
         self._url = backend_url.rstrip("/") + "/alerts"
         self._sensor_id = sensor_id
         self._api_key = api_key
@@ -120,7 +126,7 @@ class AlertClient:
         request = urllib.request.Request(self._url, data=body, headers=headers, method="POST")
 
         try:
-            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S):
+            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S, context=self._tls):
                 return "entregada"
         except urllib.error.HTTPError as error:
             detail = error.read(300).decode("utf-8", errors="replace")

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import BeforeValidator, StringConstraints
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BeforeValidator, Field, StringConstraints, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 def _strict_flag(value: object) -> bool:
@@ -37,3 +38,20 @@ class Settings(BaseSettings):
     public_key_path: Path = Path("/run/secrets/containment-public-key.pem")
     inventory_path: Path = Path("/app/inventory.json")
     registry_path: Path = Path("/data/containments.db")
+    firewall_socket: Path = Path("/run/firewall/control.sock")
+    # La misma variable y los mismos valores por defecto que el backend (RFC 1918 y RFC 4193).
+    # NoDecode: la lista se expresa separada por comas, no en JSON.
+    internal_networks: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = Field(
+        default=tuple(
+            ip_network(value)
+            for value in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+        ),
+        validation_alias="INTERNAL_NETWORKS",
+    )
+
+    @field_validator("internal_networks", mode="before")
+    @classmethod
+    def _split_networks(cls, value: object) -> object:
+        if isinstance(value, str):
+            return tuple(item.strip() for item in value.split(",") if item.strip())
+        return value

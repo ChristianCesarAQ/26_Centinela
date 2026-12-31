@@ -314,7 +314,7 @@ class Action(Base):
 class AuditEvent(Base):
     """Registro de auditoría de las operaciones relevantes para la seguridad.
 
-    Las columnas ``details_*`` están reservadas: ningún componente las escribe.
+    PostgreSQL asigna ``chain_*`` al confirmar la transacción; véase ``app.audit``.
     """
 
     __tablename__ = "audit_events"
@@ -323,13 +323,14 @@ class AuditEvent(Base):
     event_type: Mapped[str] = mapped_column(String(64))
     entity_type: Mapped[str] = mapped_column(String(32))
     entity_id: Mapped[str] = mapped_column(String(64))
-    details_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
-    details_nonce: Mapped[bytes | None] = mapped_column(LargeBinary)
     occurred_at: Mapped[datetime] = mapped_column(TZ, server_default=NOW)
+    chain_position: Mapped[int | None] = mapped_column(BigInteger)
+    chain_hash: Mapped[str | None] = mapped_column(String(64))
     __table_args__ = (
         Index("ix_audit_events_entity", "entity_type", "entity_id"),
         Index("ix_audit_events_occurred_at", "occurred_at"),
         Index("ix_audit_events_user_id", "user_id"),
+        Index("ux_audit_events_chain_position", "chain_position", unique=True),
     )
 
 

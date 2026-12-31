@@ -18,6 +18,13 @@ test("un modo desconocido no se presenta como real ni como simulado", () => {
   assert.equal(containmentNote({ status: "contained", containment_simulated: null }, true), null);
 });
 
+test("un origen externo se bloquea en el firewall, no pasa a cuarentena", () => {
+  const external = { status: "pending_approval", blocks_ip: true };
+  assert.match(containmentNote(external, false).text, /firewall/);
+  assert.match(containmentNote({ ...external, status: "contained", containment_simulated: false }, false).text, /firewall/);
+  assert.doesNotMatch(containmentNote({ status: "pending_approval" }, false).text, /firewall/);
+});
+
 test("las alertas sin contención no muestran el modo", () => {
   assert.equal(containmentNote({ status: "logged" }, false), null);
 });

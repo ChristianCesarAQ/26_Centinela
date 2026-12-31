@@ -17,6 +17,7 @@ from app import main
 from app.alerts import queue
 from app.alerts.processor import AlertProcessor
 from app.api import ingest, routes
+from app.api.sensor_server import sensor_app
 from app.auth.dependencies import AuthUser, require_csrf, require_user
 from app.auth.passwords import hash_password
 from app.db.database import get_engine
@@ -82,11 +83,12 @@ class AlertFlowTestCase(DatabaseTestCase):
         ):
             target.start()
             self.addCleanup(target.stop)
-        self.client = TestClient(main.app, headers={"X-Sensor-Key": SENSOR_KEY})
+        self.client = TestClient(main.app)
+        self.sensor = TestClient(sensor_app, headers={"X-Sensor-Key": SENSOR_KEY})
 
     def _post(self, **overrides):
         alert = self._alert(**{"source_ip": SOURCE, "target_ip": TARGET, **overrides})
-        return self.client.post("/alerts", content=alert.model_dump_json())
+        return self.sensor.post("/alerts", content=alert.model_dump_json())
 
     def _processor(self, model=None, kb=EMPTY_KB, lab=None, **overrides):
         self.opened = []
@@ -599,6 +601,55 @@ class EscalationTests(OperatorTestCase):
                 self.assertEqual(self.client.get("/containment").json(), {"simulated": simulated})
         with self._containment(ContainmentLab(outage="down")):
             self.assertEqual(self.client.get("/containment").status_code, 503)
+
+
+class PerimeterTests(OperatorTestCase):
+    OUTSIDER = "203.0.113.25"
+
+    def _pending(self, **overrides):
+        alert_id = self._post(source_ip=self.OUTSIDER, **overrides).json()["alert_id"]
+        self._processor(ScriptedModel(VALID_ANSWER)).process_next()
+        return alert_id
+
+    def test_external_origin_is_blocked_only_after_approval(self):
+        lab = ContainmentLab()
+        alert_id = self._pending()
+        self.assertEqual(self._status(), "pending_approval")
+        self.assertEqual(lab.orders, 0)
+        with self._containment(lab):
+            response = self._post_action(alert_id, "approve")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(lab.perimeter.isolated, {f"contenedor-{self.OUTSIDER}"})
+            self.assertEqual(lab.network.isolated, set())
+            action = self.client.get(f"/actions/{response.json()['action_id']}").json()
+            self.assertEqual((action["action_type"], action["simulated"]), ("block_ip", False))
+            released = self.client.post(f"/actions/{action['action_id']}/release")
+        self.assertEqual(released.status_code, 200)
+        self.assertEqual(lab.perimeter.isolated, set())
+        self.assertEqual(self._status(), "reverted")
+
+    def test_blocked_address_is_not_blocked_twice(self):
+        lab = ContainmentLab()
+        first = self._pending()
+        end = FUTURE + timedelta(minutes=1)
+        window = {
+            "window_start": end - timedelta(seconds=10),
+            "observed_at": end - timedelta(seconds=5),
+            "window_end": end,
+        }
+        self.now = end
+        second = self._pending(**window)
+        with self._containment(lab):
+            self.assertEqual(self._post_action(first, "approve").status_code, 200)
+            self.assertEqual(self._post_action(second, "approve").status_code, 409)
+        self.assertEqual(lab.orders, 1)
+
+    def test_address_registered_after_the_alert_is_not_blocked(self):
+        alert_id = self._pending()
+        self._register_host(self.OUTSIDER, "sede-remota")
+        with self._containment():
+            self.assertEqual(self._post_action(alert_id, "approve").status_code, 409)
+        self.assertEqual(self._actions(), [])
 
 
 class ConcurrentClaimTests(DatabaseTestCase):

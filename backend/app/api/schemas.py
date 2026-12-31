@@ -72,6 +72,7 @@ class DecisionItem(BaseModel):
     decision_id: int
     decision_type: str
     confidence: float | None
+    proposed_action: str
     ttl_min: int | None
     reason: str
     evaluated_at: datetime

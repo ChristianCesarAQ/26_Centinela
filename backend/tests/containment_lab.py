@@ -4,6 +4,7 @@ Las pruebas atraviesan el contrato completo entre ambos servicios: firma, HTTP y
 """
 
 import sys
+from ipaddress import ip_address
 from pathlib import Path
 
 import httpx2
@@ -11,14 +12,17 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
+from app.config import NetworkSettings
 from app.containment import ContainmentClient, ContainmentGateway, OrderSigner
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "containment"))
 
 import api
+import inventory
 import mechanism
 import registry
 import service
+import witness
 from orders import OrderVerifier
 
 HOSTS = ("172.31.0.66", "172.31.5.1", "172.31.5.2")
@@ -57,9 +61,18 @@ class ContainmentLab:
         key = ec.generate_private_key(ec.SECP256R1())
         self.outage = outage
         self.network = FakeNetwork(failing)
+        self.perimeter = FakeNetwork(failing)
         self.service = service.ContainmentService(
-            registry.Registry(":memory:"), self.network, frozenset(hosts), simulate=simulate
+            registry.Registry(":memory:"),
+            {"isolate": self.network, "block": self.perimeter},
+            inventory.Limits(
+                registered=frozenset(map(ip_address, hosts)),
+                protected=frozenset(),
+                internal=NetworkSettings().internal_networks,
+            ),
+            simulate=simulate,
         )
+        self._witness = witness.Witness(":memory:")
         self._verifier = OrderVerifier(
             key.public_key().public_bytes(
                 serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
@@ -80,6 +93,7 @@ class ContainmentLab:
             raise httpx2.ConnectError("conexión rechazada")
         self.orders += method == "POST"
         api.app.state.service, api.app.state.verifier = self.service, self._verifier
+        api.app.state.witness = self._witness
         response = TestClient(api.app).request(method, path, **options)
         if self.outage == "mute":
             raise httpx2.ReadTimeout("sin respuesta")

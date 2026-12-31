@@ -30,6 +30,8 @@ export function alertFromApi(item, { hostsById = new Map(), actionsByAlert = new
     source_host: item.source_hostname ?? item.source_ip ?? null,
     origin_kind: item.origin_kind ?? null,
     priority: item.priority ?? "normal",
+    // Un origen externo no es un equipo del inventario: se bloquea su dirección.
+    blocks_ip: decision?.proposed_action === "block_ip",
     action_host_id: actionHostId,
     action_host:
       decision?.action_host_name ??

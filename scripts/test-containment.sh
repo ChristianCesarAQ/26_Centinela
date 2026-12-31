@@ -15,6 +15,6 @@ RUN pip install --no-cache-dir --root-user-action ignore httpx2==2.18.2
 USER containment
 DOCKERFILE
 
-docker run --rm --network none -v "$root/containment:/src:ro" -w /src \
+docker run --rm --network none -v "$root/containment:/src:ro" -v "$root/firewall:/firewall:ro" -w /src \
   -e PYTHONPATH=/src:/src/tests -e PYTHONDONTWRITEBYTECODE=1 \
   centinela-containment-tests python -m unittest discover -s tests
